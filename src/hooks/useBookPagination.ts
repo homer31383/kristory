@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { useBook, useBookEntries, useBookExtraPhotos, useBookItems, useBookMilestones } from './useBooks'
-import { buildItemView, type BookMilestone, type BookPhoto, type ItemView } from '../book/model'
+import { bookPhotoById, useBook, useBookEntries, useBookExtraPhotos, useBookItems, useBookMilestones, useBookPhotos } from './useBooks'
+import { buildItemView, customEntry, isBookPhotoId, type BookMilestone, type BookPhoto, type ItemView } from '../book/model'
 import { paginate } from '../book/paginate'
 import { buildCoverData } from '../book/cover'
 import { useTextFitter } from '../book/fit'
@@ -20,6 +20,8 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
   const entriesQ = useBookEntries(book)
   const itemsQ = useBookItems(bookId)
   const { data: milestones = [] } = useBookMilestones()
+  const bookPhotosQ = useBookPhotos(bookId)
+  const bookPhotoRows = bookPhotosQ.data
   const fit = useTextFitter()
   const entries = entriesQ.data
   const savedItems = itemsQ.data
@@ -32,7 +34,7 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
   // Photos placed from nearby days or the library live outside the book's entries.
   const known = useMemo(() => new Set((entries ?? []).flatMap((e) => e.photos.map((p) => p.id))), [entries])
   const extraIds = useMemo(
-    () => (entries ? [...new Set((items ?? []).flatMap((i) => i.photo_ids.map((s) => s.photo_id)))].filter((id) => !known.has(id)) : []),
+    () => (entries ? [...new Set((items ?? []).flatMap((i) => i.photo_ids.map((s) => s.photo_id)))].filter((id) => !known.has(id) && !isBookPhotoId(id)) : []),
     [entries, items, known],
   )
   const extraQ = useBookExtraPhotos(extraIds)
@@ -43,12 +45,14 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
     const entryById = new Map((entries ?? []).map((e) => [e.id, e]))
     for (const e of entries ?? []) for (const p of e.photos) photoById.set(p.id, { ...p, entry_date: e.entry_date })
     for (const p of extraPhotos ?? []) if (!photoById.has(p.id)) photoById.set(p.id, p)
+    for (const [id, p] of bookPhotoById(bookPhotoRows)) photoById.set(id, p)
     const milestoneByEntry = new Map<string, BookMilestone>(milestones.map((m) => [m.entry_id, m]))
 
     const views: ItemView[] = []
     if (book) {
       for (const item of items ?? []) {
-        const entry = entryById.get(item.entry_id)
+        // A custom item reads a stand-in entry; an entry item its journal entry (when in range).
+        const entry = item.kind === 'custom' ? customEntry(item) : item.entry_id ? entryById.get(item.entry_id) : undefined
         if (entry) views.push(buildItemView(item, entry, book, photoById, milestoneByEntry))
       }
       views.sort((a, b) => a.item.sort_key - b.item.sort_key || a.entry.entry_date.localeCompare(b.entry.entry_date))
@@ -66,13 +70,14 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
       pagination: ready ? paginate(book, views, bookTrip, fit) : null,
       coverData: ready ? buildCoverData(book, views, photoById) : null,
     }
-  }, [book, entries, items, milestones, fit, extraPhotos])
+  }, [book, entries, items, milestones, fit, extraPhotos, bookPhotoRows])
 
   return {
     book,
     entries,
     items,
-    isLoading: bookQ.isLoading || (!!book && (entriesQ.isLoading || itemsQ.isLoading)),
+    bookPhotos: bookPhotoRows,
+    isLoading: bookQ.isLoading || (!!book && (entriesQ.isLoading || itemsQ.isLoading || bookPhotosQ.isLoading)),
     error: (bookQ.error ?? entriesQ.error ?? itemsQ.error) as Error | null,
     measured: !!fit,
     ...derived,

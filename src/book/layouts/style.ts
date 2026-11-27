@@ -21,6 +21,8 @@ export function pad(side: 'left' | 'right', top: number, bottom: number) {
 
 /** The colored rule beside each author's text. */
 export function ruleColor(COLOR: BookPalette, author: AuthorKey | null, tone: Tone): string {
+  // Custom pages by both or no one: a neutral rule.
+  if (!author) return tone === 'light' ? COLOR.ruleMid : COLOR.creamSoft
   if (tone === 'light') return author === 'krista' ? COLOR.krista : COLOR.chris
   if (tone === 'mid') return author === 'krista' ? COLOR.kristaLight : COLOR.chrisMid
   return author === 'krista' ? COLOR.krista : COLOR.chrisMid

@@ -7,14 +7,19 @@ import {
   invalidateBookPhotos,
   useBookItems,
   useBookItemsRealtime,
+  useDeleteCustomItem,
   useJournalPhotos,
   useKristoryUsers,
   useReplaceWithOriginal,
   useUpdateBookItems,
+  useUploadBookPhotos,
 } from '../hooks/useBooks'
+import RichTextEditor from '../components/RichTextEditor'
+import { getStorageUrl, sanitizeHtml } from '../lib/helpers'
+import { keyForDate } from '../book/custom'
+import { sectionRich } from '../book/text'
 import { BookThemeContext, bookTheme } from '../book/tokens'
 import { useBookPagination } from '../hooks/useBookPagination'
-import { getStorageUrl } from '../lib/helpers'
 import { LAYOUTS, isEntryLayout, matTone, rankLayouts, type LayoutId } from '../book/catalog'
 import { cropOf, type CropValue } from '../book/crop'
 import { CropControl } from '../book/CropControl'
@@ -24,7 +29,7 @@ import { ScaledPage } from '../book/ScaledPage'
 import { useElementWidth } from '../book/useElementWidth'
 import { useTextFitter } from '../book/fit'
 import { paginate, type BookPage } from '../book/paginate'
-import type { BookPhoto, ItemSectionView, ItemView } from '../book/model'
+import { bookPhotoAsPhoto, heroIdFor, isBookPhotoId, type BookPhoto, type ItemSectionView, type ItemView } from '../book/model'
 import {
   applyCrops,
   cropsOf,
@@ -37,10 +42,24 @@ import {
   withCrop,
   withoutCrops,
 } from '../book/editing'
-import type { Book, BookHiddenRange, BookItem, BookPhotoSlot } from '../types'
+import type { Book, BookCustomAuthor, BookHiddenRange, BookItem, BookPhotoRow, BookPhotoSlot } from '../types'
 
-/** What the editor changes; include and done save at once, outside the draft. */
-type Fields = Pick<BookItem, 'photo_ids' | 'hero_photo_id' | 'hidden_text' | 'layout_override' | 'caption_override'>
+/**
+ * What the editor changes; include and done save at once, outside the
+ * draft, and so does sort_key when a custom page's date moves it.
+ */
+type Fields = Pick<
+  BookItem,
+  | 'photo_ids'
+  | 'hero_photo_id'
+  | 'hidden_text'
+  | 'layout_override'
+  | 'caption_override'
+  | 'custom_date'
+  | 'custom_title'
+  | 'custom_author'
+  | 'custom_body'
+>
 
 const fieldsOf = (i: BookItem): Fields => ({
   photo_ids: i.photo_ids,
@@ -48,6 +67,10 @@ const fieldsOf = (i: BookItem): Fields => ({
   hidden_text: i.hidden_text,
   layout_override: i.layout_override,
   caption_override: i.caption_override,
+  custom_date: i.custom_date,
+  custom_title: i.custom_title,
+  custom_author: i.custom_author,
+  custom_body: i.custom_body,
 })
 
 const SAVE_DEBOUNCE_MS = 700
@@ -90,8 +113,10 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
   // pages here, so dragging a crop does not repaginate the book.
   const structJson = saved && current ? JSON.stringify(withoutCrops({ ...saved, ...current })) : null
   const structural = useParsed<BookItem>(structJson)
-  const { book, isLoading, error, views, viewById, pagination, coverData, photoById, entryById } =
+  const { book, isLoading, error, views, viewById, pagination, coverData, photoById, entryById, bookPhotos } =
     useBookPagination(bookId, structural)
+  const deleteCustom = useDeleteCustomItem(bookId)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   const savedJson = saved ? JSON.stringify(fieldsOf(saved)) : null
   const fieldsJson = current ? JSON.stringify(current) : null
@@ -150,8 +175,16 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
   if (!book) return <Shell>This book does not exist.</Shell>
   if (!saved || !current || !coverData) return <Shell>This entry is not in the book.</Shell>
 
-  const entry = entryById.get(saved.entry_id)
-  const date = entry ? parse(entry.entry_date, 'yyyy-MM-dd', new Date()) : null
+  const isCustom = saved.kind === 'custom'
+  const isChapter = isCustom && saved.custom_style === 'chapter'
+  const entry = saved.entry_id ? entryById.get(saved.entry_id) : undefined
+  const dayStr = isCustom ? current.custom_date : entry?.entry_date ?? null
+  const date = dayStr ? parse(dayStr, 'yyyy-MM-dd', new Date()) : null
+  const heading = isCustom
+    ? current.custom_title?.trim() || (date ? format(date, 'EEE, MMM d, yyyy') : isChapter ? 'Chapter' : 'Custom page')
+    : date
+      ? format(date, 'EEE, MMM d, yyyy')
+      : 'Entry'
   const order = views.map((v) => v.item.id)
   const at = order.indexOf(itemId)
   const prev = at > 0 ? order[at - 1] : null
@@ -163,7 +196,7 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
   const selectedId = selected && used.has(selected) ? selected : slots[0]?.photo_id ?? null
 
   const setSlots = (next: BookPhotoSlot[]) =>
-    edit((f) => ({ ...f, photo_ids: next, hero_photo_id: next[0]?.photo_id ?? null }))
+    edit((f) => ({ ...f, photo_ids: next, hero_photo_id: heroIdFor(next) }))
   const move = (from: number, to: number) => {
     if (to < 0 || to >= slots.length || from === to) return
     const next = [...slots]
@@ -175,7 +208,16 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
     if (used.has(photo.id)) return
     setSlots([...slots, { photo_id: photo.id }])
     setSelected(photo.id)
-    if (!photo.width || !photo.height) ensurePhotoSize(photo).then(() => invalidateBookPhotos(queryClient))
+    if (!isBookPhotoId(photo.id) && (!photo.width || !photo.height)) ensurePhotoSize(photo).then(() => invalidateBookPhotos(queryClient))
+  }
+
+  // A custom page's date also moves it to that day (saved at once).
+  const setCustomDate = (value: string | null) => {
+    edit((f) => ({ ...f, custom_date: value }))
+    if (!value || !itemsQ.data) return
+    const plan = keyForDate(itemsQ.data, itemId, value)
+    for (const m of plan.moves) updateItems.mutate({ ids: [m.id], patch: { sort_key: m.sort_key } })
+    updateItems.mutate({ ids: [itemId], patch: { sort_key: plan.key } })
   }
   const setCrop = (photoId: string, crop: CropValue) =>
     edit((f) => ({ ...f, photo_ids: f.photo_ids.map((s) => (s.photo_id === photoId ? withCrop(s, crop) : s)) }))
@@ -200,7 +242,10 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
               </svg>
             </button>
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-semibold truncate">{date ? format(date, 'EEE, MMM d, yyyy') : 'Entry'}</div>
+              <div className="text-sm font-semibold truncate flex items-center gap-1.5">
+                {isCustom && <CustomTag />}
+                <span className="truncate">{heading}</span>
+              </div>
               <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
                 {book.title}
                 {pages.length > 0 && ` · p. ${pages[0].number}${pages.length > 1 ? `-${pages[pages.length - 1].number}` : ''}`}
@@ -255,7 +300,7 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
                 </button>
               </Banner>
             )}
-            {!saved.included && <Banner>This entry is skipped. Turn on "In book" to place it.</Banner>}
+            {!saved.included && <Banner>This {isCustom ? 'page' : 'entry'} is skipped. Turn on "In book" to place it.</Banner>}
           </div>
 
           {/* Live pages */}
@@ -285,9 +330,23 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
           </div>
 
           <div className="space-y-4 min-w-0">
+            {isCustom && (
+              <CustomFields
+                chapter={isChapter}
+                value={current}
+                onTitle={(v) => edit((f) => ({ ...f, custom_title: v }))}
+                onDate={setCustomDate}
+                onAuthor={(v) => edit((f) => ({ ...f, custom_author: v }))}
+                onBody={(v) => edit((f) => ({ ...f, custom_body: v }))}
+              />
+            )}
+
             <PhotoTray
-              entryDate={entry?.entry_date ?? null}
+              bookId={bookId}
+              custom={isCustom}
+              entryDate={dayStr}
               entryPhotos={(entry?.photos ?? []).map((p) => ({ ...p, entry_date: entry!.entry_date }))}
+              bookPhotos={bookPhotos ?? []}
               slots={slots}
               photoById={photoById}
               selectedId={selectedId}
@@ -295,6 +354,12 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
               onMove={move}
               onRemove={(i) => setSlots(slots.filter((_, k) => k !== i))}
               onAdd={addPhoto}
+              onAddMany={(photos) => {
+                const fresh = photos.filter((p) => !used.has(p.id))
+                if (fresh.length === 0) return
+                setSlots([...slots, ...fresh.map((p) => ({ photo_id: p.id }))])
+                setSelected(fresh[0].id)
+              }}
             />
 
             {selectedId && (
@@ -309,7 +374,7 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
               />
             )}
 
-            {view && (
+            {view && !isChapter && (
               <LayoutPicker
                 view={view}
                 book={book}
@@ -321,21 +386,23 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
               />
             )}
 
-            <Section title="Caption">
-              <textarea
-                value={current.caption_override ?? ''}
-                onChange={(e) => edit((f) => ({ ...f, caption_override: e.target.value || null }))}
-                rows={2}
-                placeholder="A line for the photo"
-                className="w-full px-3 py-2 rounded-lg border text-sm"
-                style={{ backgroundColor: 'var(--input-bg)', borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
-              />
-              <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-                Shows on Full photo and Navy framed portrait pages, and as the quote on Arch photo pages.
-              </p>
-            </Section>
+            {!isChapter && (
+              <Section title="Caption">
+                <textarea
+                  value={current.caption_override ?? ''}
+                  onChange={(e) => edit((f) => ({ ...f, caption_override: e.target.value || null }))}
+                  rows={2}
+                  placeholder="A line for the photo"
+                  className="w-full px-3 py-2 rounded-lg border text-sm"
+                  style={{ backgroundColor: 'var(--input-bg)', borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
+                />
+                <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  Shows on Full photo and Navy framed portrait pages, and as the quote on Arch photo pages.
+                </p>
+              </Section>
+            )}
 
-            {view && (
+            {view && !isCustom && (
               <TextEditor
                 sections={view.sections}
                 hiddenText={current.hidden_text}
@@ -343,6 +410,34 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
                   edit((f) => ({ ...f, hidden_text: rewriteHidden(f.hidden_text, sectionId, text, change) }))
                 }
               />
+            )}
+
+            {isCustom && (
+              <Section title={isChapter ? 'Delete this chapter' : 'Delete this page'}>
+                <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
+                  Removes it from this book only. Its photos stay in the book's photo tray.
+                </p>
+                {confirmDelete ? (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => deleteCustom.mutate(itemId, { onSuccess: () => navigate(`/book/${bookId}`, { replace: true }) })}
+                      disabled={deleteCustom.isPending}
+                      className="px-3 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+                      style={{ backgroundColor: '#E0504A' }}
+                    >
+                      {deleteCustom.isPending ? 'Deleting...' : 'Delete for good'}
+                    </button>
+                    <button onClick={() => setConfirmDelete(false)} className={smallButton} style={{ borderColor: 'var(--border-card)' }}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button onClick={() => setConfirmDelete(true)} className={smallButton} style={{ borderColor: 'var(--border-card)', color: '#E0504A' }}>
+                    Delete
+                  </button>
+                )}
+                {deleteCustom.isError && <p className="text-[11px] mt-1" style={{ color: '#B23A35' }}>{(deleteCustom.error as Error).message}</p>}
+              </Section>
             )}
           </div>
         </div>
@@ -384,6 +479,101 @@ function Section({ title, right, children }: { title: string; right?: ReactNode;
   )
 }
 
+function CustomTag() {
+  return (
+    <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium flex-shrink-0" style={{ backgroundColor: 'var(--accent)', color: 'white' }}>
+      Custom
+    </span>
+  )
+}
+
+const AUTHOR_CHOICES: { value: BookCustomAuthor; label: string }[] = [
+  { value: 'none', label: 'No one' },
+  { value: 'chris', label: 'Chris' },
+  { value: 'krista', label: 'Krista' },
+  { value: 'both', label: 'Both' },
+]
+
+const fieldStyle = { backgroundColor: 'var(--input-bg)', borderColor: 'var(--border-card)', color: 'var(--text-primary)' }
+
+/** A custom page's own words: title, date, author badge and text (book only, never the journal). */
+function CustomFields({
+  chapter,
+  value,
+  onTitle,
+  onDate,
+  onAuthor,
+  onBody,
+}: {
+  chapter: boolean
+  value: Fields
+  onTitle: (v: string | null) => void
+  onDate: (v: string | null) => void
+  onAuthor: (v: BookCustomAuthor) => void
+  onBody: (v: string | null) => void
+}) {
+  return (
+    <Section title={chapter ? 'Chapter' : 'Page'} right={<CustomTag />}>
+      <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
+        {chapter
+          ? 'A divider page on the right, like a trip opener: title, optional date and the first photo below.'
+          : 'This page lives in the book only. It never shows in the journal or the Babory.'}
+      </p>
+      <div className="space-y-2">
+        <input
+          type="text"
+          value={value.custom_title ?? ''}
+          onChange={(e) => onTitle(e.target.value || null)}
+          placeholder={chapter ? 'Chapter title' : 'Title (optional, shows in place of the date)'}
+          className="w-full px-3 py-2 rounded-lg border text-sm"
+          style={fieldStyle}
+        />
+        <div className="flex items-center gap-2">
+          <input
+            type="date"
+            value={value.custom_date ?? ''}
+            onChange={(e) => onDate(e.target.value || null)}
+            className="px-3 py-2 rounded-lg border text-sm"
+            style={fieldStyle}
+            aria-label="Date"
+          />
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {value.custom_date ? 'Moves the page to that day.' : 'Optional. Without a date it stays where you put it.'}
+          </span>
+        </div>
+        {!chapter && (
+          <>
+            <div className="flex gap-1.5">
+              {AUTHOR_CHOICES.map((a) => (
+                <button
+                  key={a.value}
+                  onClick={() => onAuthor(a.value)}
+                  className="flex-1 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+                  style={{
+                    borderColor: value.custom_author === a.value ? 'var(--accent)' : 'var(--border-card)',
+                    backgroundColor: value.custom_author === a.value ? 'var(--accent)' : 'transparent',
+                    color: value.custom_author === a.value ? 'white' : 'var(--text-primary)',
+                  }}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+            <RichTextEditor
+              content={value.custom_body ?? ''}
+              placeholder="Write the page. Paragraphs, bold and italic."
+              onChange={(html) => {
+                const clean = sanitizeHtml(html)
+                onBody(sectionRich(clean).text ? clean : null)
+              }}
+            />
+          </>
+        )}
+      </div>
+    </Section>
+  )
+}
+
 // ── Photos ───────────────────────────────────────────────────────────────────
 
 function Thumb({ photo, size = 72, children }: { photo: BookPhoto | undefined; size?: number; children?: ReactNode }) {
@@ -402,10 +592,10 @@ function AddGrid({ photos, onAdd, empty }: { photos: BookPhoto[]; onAdd: (p: Boo
   return (
     <div className="flex flex-wrap gap-2">
       {photos.map((p) => (
-        <button key={p.id} onClick={() => onAdd(p)} className="cursor-pointer text-left" title={`Add (${p.entry_date})`}>
+        <button key={p.id} onClick={() => onAdd(p)} className="cursor-pointer text-left" title={p.entry_date ? `Add (${p.entry_date})` : 'Add'}>
           <Thumb photo={p}>
             <span className="absolute bottom-0 inset-x-0 text-[10px] text-white text-center py-0.5" style={{ backgroundColor: 'rgba(0,0,0,0.45)' }}>
-              + {format(parse(p.entry_date, 'yyyy-MM-dd', new Date()), 'MMM d')}
+              + {p.entry_date ? format(parse(p.entry_date, 'yyyy-MM-dd', new Date()), 'MMM d') : ''}
             </span>
           </Thumb>
         </button>
@@ -415,8 +605,11 @@ function AddGrid({ photos, onAdd, empty }: { photos: BookPhoto[]; onAdd: (p: Boo
 }
 
 function PhotoTray({
+  bookId,
+  custom,
   entryDate,
   entryPhotos,
+  bookPhotos,
   slots,
   photoById,
   selectedId,
@@ -424,9 +617,13 @@ function PhotoTray({
   onMove,
   onRemove,
   onAdd,
+  onAddMany,
 }: {
+  bookId: string
+  custom: boolean
   entryDate: string | null
   entryPhotos: BookPhoto[]
+  bookPhotos: BookPhotoRow[]
   slots: BookPhotoSlot[]
   photoById: Map<string, BookPhoto>
   selectedId: string | null
@@ -434,6 +631,7 @@ function PhotoTray({
   onMove: (from: number, to: number) => void
   onRemove: (index: number) => void
   onAdd: (photo: BookPhoto) => void
+  onAddMany: (photos: BookPhoto[]) => void
 }) {
   const used = new Set(slots.map((s) => s.photo_id))
   const day = entryDate ? parse(entryDate, 'yyyy-MM-dd', new Date()) : null
@@ -450,6 +648,9 @@ function PhotoTray({
     libraryOpen && monthOk ? format(endOfMonth(monthDay), 'yyyy-MM-dd') : null,
   )
   const dragFrom = useRef<number | null>(null)
+  const upload = useUploadBookPhotos(bookId)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const unusedBook = bookPhotos.map(bookPhotoAsPhoto).filter((p) => !used.has(p.id))
 
   const unusedOwn = entryPhotos.filter((p) => !used.has(p.id)).sort((a, b) => a.display_order - b.display_order)
   const nearby = (nearbyQ.data ?? []).filter((p) => p.entry_date !== entryDate && !used.has(p.id))
@@ -505,9 +706,42 @@ function PhotoTray({
         Removing a photo only takes it out of the book; it stays in the journal.
       </p>
 
-      <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>From this entry</h3>
+      {!custom && (
+        <>
+          <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>From this entry</h3>
+          <div className="mb-3">
+            <AddGrid photos={unusedOwn} onAdd={onAdd} empty="Every photo from this entry is in the book." />
+          </div>
+        </>
+      )}
+
+      <div className="flex items-center gap-2 mb-1.5">
+        <h3 className="text-xs font-medium flex-1" style={{ color: 'var(--text-secondary)' }}>Book photos</h3>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])]
+            e.target.value = ''
+            if (files.length)
+              upload.mutate(files, {
+                onSuccess: (rows) => {
+                  const added = rows.map(bookPhotoAsPhoto)
+                  if (added.length) onAddMany(added)
+                },
+              })
+          }}
+        />
+        <button onClick={() => fileRef.current?.click()} disabled={upload.isPending} className={smallButton} style={{ borderColor: 'var(--border-card)' }}>
+          {upload.isPending ? 'Uploading...' : 'Add from device'}
+        </button>
+      </div>
       <div className="mb-3">
-        <AddGrid photos={unusedOwn} onAdd={onAdd} empty="Every photo from this entry is in the book." />
+        <AddGrid photos={unusedBook} onAdd={onAdd} empty="Photos that belong to this book, not the journal, show here." />
+        {upload.isError && <p className="text-[11px] mt-1" style={{ color: '#B23A35' }}>{(upload.error as Error).message}</p>}
       </div>
 
       <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Nearby days</h3>
@@ -597,7 +831,7 @@ function CropPanel({
         </>
       )}
 
-      {photo && isHero && !photo.print_path && (
+      {photo && isHero && !photo.print_path && !isBookPhotoId(photo.id) && (
         <div className="mt-3 pt-3 border-t" style={{ borderColor: 'var(--border-divider)' }}>
           <p className="text-[11px] mb-1.5" style={{ color: 'var(--text-secondary)' }}>
             This photo was saved before print copies. Pick the original file to print it sharper; the journal photo stays as it is.

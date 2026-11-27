@@ -13,7 +13,7 @@ export default function TextDay({ page }: LayoutProps) {
         <Sprig x={642} y={650} r={-10} s={0.8} color={COLOR.gold} fill />
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: pad(page.side, 40, 40), display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} badges={page.badges} tone="dark" marginBottom={14} />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="dark" marginBottom={14} />
         <TextBlocks blocks={page.blocks} tone="dark" dropCap={page.dropCap} />
         {page.photos[0] && <Photo photo={page.photos[0]} width={564} height={190} style={{ marginTop: 20, borderRadius: 2 }} />}
         <Facts facts={page.facts} tone="dark" marginTop={14} border={alpha(COLOR.cream, 0.3)} />

@@ -1,4 +1,4 @@
-import type { Book, BookAuthors, BookItem, BookPhotoSlot, EntryPhoto } from '../types'
+import type { Book, BookAuthors, BookItem, BookPhotoRow, BookPhotoSlot, EntryPhoto } from '../types'
 import { hiddenTextChanged, sectionRich, tokensText, visibleTokens, wordCount, type RichText, type Token } from './text'
 
 // ── What the book reads from the journal ────────────────────────────────────
@@ -28,8 +28,53 @@ export interface BookEntry {
   trip_entries: { trip: BookTrip | null }[]
 }
 
-/** A photo the book can place, with the date of the entry it belongs to. */
-export type BookPhoto = EntryPhoto & { entry_date: string }
+/**
+ * A photo the book can place, with the date of the entry it belongs to.
+ * Book photos (book_photos, migration 037) use the same shape: id "b:<id>",
+ * entry_id '', entry_date the day they were taken ('' when unknown).
+ */
+export type BookPhoto = EntryPhoto & { entry_date: string; book_photo?: BookPhotoRow }
+
+/** Book photo ids in photo_ids and cover_choice carry this prefix; journal photo ids are bare uuids. */
+export const BOOK_PHOTO_PREFIX = 'b:'
+
+export function isBookPhotoId(id: string | null | undefined): boolean {
+  return !!id && id.startsWith(BOOK_PHOTO_PREFIX)
+}
+
+export function bookPhotoKey(rowId: string): string {
+  return BOOK_PHOTO_PREFIX + rowId
+}
+
+/** The row id behind a "b:" key. */
+export function bookPhotoRowId(key: string): string {
+  return key.slice(BOOK_PHOTO_PREFIX.length)
+}
+
+/** A book_photos row as a photo the layouts can place. */
+export function bookPhotoAsPhoto(row: BookPhotoRow): BookPhoto {
+  return {
+    id: bookPhotoKey(row.id),
+    entry_id: '',
+    user_id: row.created_by ?? '',
+    storage_path: row.path,
+    display_order: 0,
+    created_at: row.created_at,
+    width: row.width,
+    height: row.height,
+    print_path: row.print_path,
+    print_width: row.print_width,
+    print_height: row.print_height,
+    entry_date: row.taken_at ? row.taken_at.slice(0, 10) : '',
+    book_photo: row,
+  }
+}
+
+/** hero_photo_id references entry_photos, so a book photo hero is stored as null. */
+export function heroIdFor(slots: BookPhotoSlot[]): string | null {
+  const first = slots[0]?.photo_id ?? null
+  return first && !isBookPhotoId(first) ? first : null
+}
 
 export interface BookMilestone {
   entry_id: string
@@ -89,7 +134,10 @@ export interface ItemSectionView {
 
 export interface ItemView {
   item: BookItem
+  /** For a custom item, a stand-in built by customEntry(): its date, one section of its body, no photos or tags. */
   entry: BookEntry
+  /** True for custom pages and chapters (book_items.kind 'custom'). */
+  custom: boolean
   sections: ItemSectionView[]
   authors: AuthorKey[]
   words: number
@@ -132,6 +180,48 @@ function entrySections(entry: BookEntry, include: BookAuthors) {
     .sort((a, b) => (a.s.user?.name ?? '').localeCompare(b.s.user?.name ?? ''))
 }
 
+const CUSTOM_AUTHOR_NAME = { chris: 'Chris', krista: 'Krista', both: 'Chris & Krista', none: '' } as const
+
+/** The section id of a custom item's body; hidden text and the fitter key on it. */
+export function customSectionId(itemId: string): string {
+  return `custom:${itemId}`
+}
+
+/**
+ * A custom item as the entry shape the rest of the book code reads: its
+ * date, its body as one section, no photos (they come from photo_ids), no
+ * tags, no trip. Nothing here is a journal row.
+ */
+export function customEntry(item: BookItem): BookEntry {
+  const name = CUSTOM_AUTHOR_NAME[item.custom_author] ?? ''
+  return {
+    id: customSectionId(item.id),
+    entry_date: item.custom_date ?? '',
+    sections:
+      item.custom_style === 'chapter' || !item.custom_body
+        ? []
+        : [
+            {
+              id: customSectionId(item.id),
+              user_id: '',
+              content: item.custom_body,
+              updated_at: item.updated_at,
+              user: name ? { id: '', name } : null,
+            },
+          ],
+    photos: [],
+    tagged_items: [],
+    trip_entries: [],
+  }
+}
+
+const CUSTOM_AUTHORS: Record<BookItem['custom_author'], AuthorKey[]> = {
+  chris: ['chris'],
+  krista: ['krista'],
+  both: ['chris', 'krista'],
+  none: [],
+}
+
 export function buildItemView(
   item: BookItem,
   entry: BookEntry,
@@ -139,7 +229,12 @@ export function buildItemView(
   photoById: Map<string, BookPhoto>,
   milestoneByEntry: Map<string, BookMilestone>,
 ): ItemView {
-  const sections: ItemSectionView[] = entrySections(entry, book.include_authors).map(({ s, author, rich, text }) => {
+  const custom = item.kind === 'custom'
+  // A custom page prints whatever the book's author setting; its author is only the badge.
+  const sources = custom
+    ? entry.sections.map((s) => ({ s, author: authorKey(s.user?.name), rich: richOf(s), text: richOf(s).text })).filter((x) => x.text)
+    : entrySections(entry, book.include_authors)
+  const sections: ItemSectionView[] = sources.map(({ s, author, rich, text }) => {
     const ranges = item.hidden_text.filter((r) => r.section_id === s.id)
     const tokens = visibleTokens(rich, ranges)
     return {
@@ -161,8 +256,11 @@ export function buildItemView(
   return {
     item,
     entry,
+    custom,
     sections,
-    authors: [...new Set(sections.filter((s) => s.words > 0).map((s) => s.author).filter((a): a is AuthorKey => !!a))],
+    authors: custom
+      ? CUSTOM_AUTHORS[item.custom_author] ?? []
+      : [...new Set(sections.filter((s) => s.words > 0).map((s) => s.author).filter((a): a is AuthorKey => !!a))],
     words: sections.reduce((n, s) => n + s.words, 0),
     photos,
     portraitCount: photos.filter((p) => isPortrait(p.photo)).length,
@@ -176,9 +274,26 @@ export function buildItemView(
 
 // ── Auto-draft ───────────────────────────────────────────────────────────────
 
-/** Sort key from the entry date (yyyymmdd * 10), leaving room to reorder. */
+/**
+ * Sort key from the entry date: yyyymmdd * 10000 (migration 037 scaled the
+ * old * 10 keys). Custom items take keys between, see customSortKey().
+ */
+export const DAY_SORT_SPAN = 10000
+
 export function dateSortKey(entryDate: string): number {
-  return Number(entryDate.replace(/-/g, '')) * 10
+  return Number(entryDate.replace(/-/g, '')) * DAY_SORT_SPAN
+}
+
+/**
+ * A key strictly between `before` and `after` (either may be missing). Null
+ * when there is no integer left between them; the caller then respaces.
+ */
+export function keyBetween(before: number | null, after: number | null): number | null {
+  if (before === null && after === null) return 0
+  if (before === null) return after! - DAY_SORT_SPAN / 2
+  if (after === null) return before + DAY_SORT_SPAN / 2
+  if (after - before < 2) return null
+  return before + Math.floor((after - before) / 2)
 }
 
 export type DraftItem = Pick<

@@ -13,7 +13,7 @@ export default function NavyTop({ page }: LayoutProps) {
       <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column' }}>
         <Photo photo={page.photos[0]} width={672} height={360} />
         <div data-fit-box="" style={{ boxSizing: 'border-box', flex: 1, minHeight: 0, padding: pad(page.side, 22, 40), display: 'flex', flexDirection: 'column' }}>
-          <EntryHeader entryDate={page.entryDate} badges={page.badges} tone="dark" />
+          <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="dark" />
           <TextBlocks blocks={page.blocks} tone="dark" baseStyle={{ color: COLOR.cream }} />
           <Folio page={page} color={COLOR.folioDark} />
         </div>

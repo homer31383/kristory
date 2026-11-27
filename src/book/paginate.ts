@@ -69,8 +69,12 @@ export interface BookPage {
   caption?: string | null
   quote?: string | null
   dropCap?: boolean
-  /** Folio label: the trip, or the month. */
+  /** Folio label: the trip, the custom chapter, or the month. */
   chapter: string
+  /** A custom page's title, shown in the header in place of the date. */
+  heading?: string | null
+  /** What an opener page prints: trip openers and custom chapter dividers. */
+  opener?: { label: string; title: string; dateLine: string }
   milestone?: { title: string } | null
   trip?: BookTrip
   quiet?: QuietHalf[]
@@ -89,7 +93,7 @@ export interface BookPage {
  */
 export type FitFn = (page: BookPage) => number
 
-export type FlagKind = 'no-photo' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -131,8 +135,11 @@ function estimateFit(page: BookPage): number {
   return Math.max(0, Math.min(total, cap))
 }
 
-function chapterLabel(v: ItemView): string {
-  return v.trip?.title ?? format(parse(v.entry.entry_date, 'yyyy-MM-dd', new Date()), 'MMMM yyyy')
+/** The folio label: the trip, else the custom chapter in force, else the month (or nothing for an undated page). */
+function chapterLabel(v: ItemView, customChapter: string | null): string {
+  if (v.trip) return v.trip.title
+  if (customChapter) return customChapter
+  return v.entry.entry_date ? format(parse(v.entry.entry_date, 'yyyy-MM-dd', new Date()), 'MMMM yyyy') : ''
 }
 
 function firstSentence(text: string): string {
@@ -242,6 +249,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     page.blocks = take(cursor, atLeastOne ? Math.max(1, n) : n)
   }
 
+  // The title of the last custom chapter divider, used as the folio label after it.
+  let customChapter: string | null = null
+
   const placeEntry = (v: ItemView) => {
     const withText = v.sections.filter((s) => s.words > 0)
     const allPhotos = v.photos.map((p) => p.photo)
@@ -249,7 +259,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       v.item.split_authors && withText.length > 1
         ? withText.map((s, k) => ({ sections: [s], photos: k === 0 ? allPhotos : [] }))
         : [{ sections: withText, photos: allPhotos }]
-    const chapter = chapterLabel(v)
+    const chapter = chapterLabel(v, customChapter)
     const entryBadges = v.authors
 
     parts.forEach((part, k) => {
@@ -278,8 +288,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
       const base = {
         itemIds: [v.item.id],
-        entryDate: v.entry.entry_date,
+        entryDate: v.entry.entry_date || undefined,
         chapter,
+        heading: v.custom ? v.item.custom_title?.trim() || null : null,
       }
 
       // First page of this part.
@@ -372,6 +383,31 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     })
   }
 
+  // A custom chapter divider: the opener layout on a right page, with the
+  // item's first photo, title and date.
+  const customOpener = (v: ItemView) => {
+    ensureSide('right')
+    const title = v.item.custom_title?.trim() || ''
+    const first = v.photos[0]
+    push({
+      kind: 'chapter',
+      layout: 'opener',
+      itemIds: [v.item.id],
+      photoIds: first ? [first.photo.id] : [],
+      photos: first ? [slotFor(v, first.photo)] : [],
+      blocks: [],
+      badges: [],
+      facts: [],
+      chapter: title,
+      opener: {
+        label: '',
+        title,
+        dateLine: v.entry.entry_date ? format(parse(v.entry.entry_date, 'yyyy-MM-dd', new Date()), 'MMMM d, yyyy') : '',
+      },
+    })
+    customChapter = title || null
+  }
+
   let currentTrip: string | null = null
   if (book.trip_id && bookTrip) {
     ensureSide('right')
@@ -381,10 +417,19 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
   // A short, photo-free day that could share a page.
   const quietCandidate = (v: ItemView) =>
-    v.photos.length === 0 && !v.milestone && !v.item.layout_override && !v.item.split_authors && !v.item.pin_side && v.words > 0
+    !v.custom && v.photos.length === 0 && !v.milestone && !v.item.layout_override && !v.item.split_authors && !v.item.pin_side && v.words > 0
 
   for (let i = 0; i < included.length; i++) {
     const v = included[i]
+    // Custom items never open or close a trip; they sit inside whatever is around them.
+    if (v.custom) {
+      if (v.item.custom_style === 'chapter') customOpener(v)
+      else {
+        if (v.item.pin_side) ensureSide(v.item.pin_side)
+        placeEntry(v)
+      }
+      continue
+    }
     const tripId = v.trip?.id ?? null
     if (!book.trip_id && tripId !== currentTrip) {
       if (v.trip) {
@@ -417,7 +462,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         blocks: [],
         badges: [],
         facts: [],
-        chapter: chapterLabel(v),
+        chapter: chapterLabel(v, customChapter),
         quiet: [half(v), half(next)],
       })
       const total = blockWords(pageFitBlocks(page))
@@ -505,7 +550,11 @@ function flagItems(book: Book, views: ItemView[], pages: BookPage[]): Map<string
   const out = new Map<string, ItemFlag[]>()
   for (const v of views) {
     const flags: ItemFlag[] = []
-    if (v.photos.length === 0) flags.push({ kind: 'no-photo', severity: 'soft', label: 'No photo' })
+    // Custom text pages and chapters are photo-less by choice; an empty custom page is worth a flag.
+    if (!v.custom && v.photos.length === 0) flags.push({ kind: 'no-photo', severity: 'soft', label: 'No photo' })
+    if (v.custom && v.item.custom_style === 'page' && v.photos.length === 0 && v.words === 0) {
+      flags.push({ kind: 'empty-page', severity: 'soft', label: 'Empty page' })
+    }
     if (v.words > LONG_TEXT_WORDS) flags.push({ kind: 'long-text', severity: 'soft', label: `${v.words} words` })
     const dpi = minDpi.get(v.item.id)
     const dpiF = dpi !== undefined ? dpiFlag(dpi) : null

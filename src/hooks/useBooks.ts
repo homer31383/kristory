@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { getStorageUrl, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY, resizeImageSized } from '../lib/helpers'
+import { getStorageUrl, preparePhotoUpload, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY, resizeImageSized } from '../lib/helpers'
 import { useUser } from './useUser'
-import type { Book, BookItem, EntryPhoto, User } from '../types'
-import { draftItem, photoPixels, type BookEntry, type BookMilestone, type BookPhoto } from '../book/model'
+import type { Book, BookCoverChoice, BookItem, BookPhotoRow, BookPhotoSlot, EntryPhoto, User } from '../types'
+import {
+  bookPhotoKey,
+  bookPhotoAsPhoto,
+  draftItem,
+  isBookPhotoId,
+  photoPixels,
+  type BookEntry,
+  type BookMilestone,
+  type BookPhoto,
+} from '../book/model'
+import { newCustomFields, placeKey, type NewPageType, type Placement } from '../book/custom'
 
 const BOOK_ENTRY_SELECT =
   'id, entry_date, ' +
@@ -35,6 +45,8 @@ function chunk<T>(arr: T[], size: number): T[][] {
 
 /** The journal entries a book draws from: its trip's entries, or its date range. */
 export async function fetchBookEntries(book: Book): Promise<BookEntry[]> {
+  // A book that started blank draws nothing from the journal.
+  if (book.entry_source === 'none') return []
   if (book.trip_id) {
     const { data: links, error } = await supabase.from('trip_entries').select('entry_id').eq('trip_id', book.trip_id)
     if (error) throw error
@@ -82,7 +94,8 @@ export function useBook(bookId: string | undefined) {
 }
 
 export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' | 'include_authors' | 'trim_size' | 'page_limit'> &
-  Partial<BookWording>
+  Partial<BookWording> &
+  Partial<Pick<Book, 'entry_source'>>
 
 /** The words a book prints on its covers, title page and dedication (migration 036). */
 export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line'>
@@ -121,11 +134,14 @@ async function insertDrafts(rows: ReturnType<typeof draftItem>[]) {
 }
 
 /**
- * Copies a book and every one of its items (included, photos, crops, hidden
- * text, layout and caption overrides) into a new book named "Copy of ...",
- * with every done flag reset. Journal entries, sections and photos are only
- * referenced, never copied or changed. If an item insert fails, the new book
- * is deleted again (its items cascade), so a failed copy leaves nothing.
+ * Copies a book, its book photos and every one of its items (included,
+ * photos, crops, hidden text, layout and caption overrides, custom pages)
+ * into a new book named "Copy of ...", with every done flag reset. Book
+ * photo rows get new ids pointing at the same files ("b:" ids in the items
+ * and cover are remapped). Journal entries, sections and photos are only
+ * referenced, never copied or changed. If anything fails, the new book is
+ * deleted again (items and photo rows cascade), so a failed copy leaves
+ * nothing.
  */
 export function useDuplicateBook() {
   const queryClient = useQueryClient()
@@ -147,6 +163,34 @@ export function useDuplicateBook() {
       if (error) throw error
       const copy = data as Book
       try {
+        // Book photos: new rows, same files.
+        const photos = await fetchPaged<BookPhotoRow>(
+          (from, to) => supabase.from('book_photos').select('*').eq('book_id', sourceId).order('created_at').range(from, to),
+          1000,
+        )
+        const idMap = new Map<string, string>()
+        const photoRows = photos.map(({ id: oldId, created_at: _pc, ...p }) => {
+          const id = crypto.randomUUID()
+          idMap.set(bookPhotoKey(oldId), bookPhotoKey(id))
+          return { ...p, id, book_id: copy.id }
+        })
+        for (const part of chunk(photoRows, 200)) {
+          const { error: e } = await supabase.from('book_photos').insert(part)
+          if (e) throw e
+        }
+        const remap = (id: string | null | undefined) => (id && idMap.get(id)) || id
+        const remapSlots = (slots: BookPhotoSlot[]) => slots.map((s) => ({ ...s, photo_id: remap(s.photo_id)! }))
+        if (book.cover_choice && (isBookPhotoId(book.cover_choice.photo_id) || isBookPhotoId(book.cover_choice.back_photo_id))) {
+          const choice: BookCoverChoice = {
+            ...book.cover_choice,
+            photo_id: remap(book.cover_choice.photo_id) ?? null,
+            back_photo_id: remap(book.cover_choice.back_photo_id) ?? null,
+          }
+          const { error: e } = await supabase.from('book_books').update({ cover_choice: choice }).eq('id', copy.id)
+          if (e) throw e
+          copy.cover_choice = choice
+        }
+
         const items = await fetchPaged<BookItem>(
           (from, to) => supabase.from('book_items').select('*').eq('book_id', sourceId).order('sort_key').range(from, to),
           1000,
@@ -154,6 +198,7 @@ export function useDuplicateBook() {
         const now = new Date().toISOString()
         const rows = items.map(({ id: _i, book_id: _bk, updated_at: _ua, updated_by: _ub, done: _d, ...rest }) => ({
           ...rest,
+          photo_ids: remapSlots(rest.photo_ids),
           book_id: copy.id,
           done: false,
           updated_by: user?.id ?? null,
@@ -200,8 +245,14 @@ export function useDeleteBook() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
+      // The book's photo files, before the rows cascade away.
+      const photos = await fetchPaged<Pick<BookPhotoRow, 'path' | 'print_path'>>(
+        (from, to) => supabase.from('book_photos').select('path, print_path').eq('book_id', id).range(from, to),
+        1000,
+      )
       const { error } = await supabase.from('book_books').delete().eq('id', id)
       if (error) throw error
+      await removeUnreferencedFiles(photos)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['books'] })
@@ -209,11 +260,185 @@ export function useDeleteBook() {
   })
 }
 
+/**
+ * Removes book photo files that no book_photos row uses any more. A
+ * duplicated book shares its files with the original, so a file goes only
+ * when its last row is gone. Failures are logged, never thrown: the rows are
+ * already deleted and a stray file is harmless.
+ */
+async function removeUnreferencedFiles(photos: Pick<BookPhotoRow, 'path' | 'print_path'>[]) {
+  const paths = [...new Set(photos.map((p) => p.path))]
+  if (paths.length === 0) return
+  try {
+    const still = new Set<string>()
+    for (const part of chunk(paths, 150)) {
+      const { data, error } = await supabase.from('book_photos').select('path').in('path', part)
+      if (error) throw error
+      for (const r of (data ?? []) as { path: string }[]) still.add(r.path)
+    }
+    const files = photos
+      .filter((p) => !still.has(p.path))
+      .flatMap((p) => [p.path, p.print_path].filter((x): x is string => !!x))
+    for (const part of chunk([...new Set(files)], 100)) {
+      const { error } = await supabase.storage.from('kristory-photos').remove(part)
+      if (error) throw error
+    }
+  } catch (err) {
+    console.error('[book] Could not remove book photo files:', err)
+  }
+}
+
+// ── Book photos (book_photos, migration 037) ─────────────────────────────────
+
+export function useBookPhotos(bookId: string | undefined) {
+  return useQuery({
+    queryKey: ['book-photos', bookId],
+    enabled: !!bookId,
+    staleTime: 0,
+    queryFn: () =>
+      fetchPaged<BookPhotoRow>(
+        (from, to) =>
+          supabase.from('book_photos').select('*').eq('book_id', bookId!).order('taken_at', { nullsFirst: false }).order('created_at').range(from, to),
+        1000,
+      ),
+  })
+}
+
+export interface BookPhotoMeta {
+  /** Local wall time "yyyy-MM-ddTHH:mm:ss" from EXIF, or null. */
+  taken_at: string | null
+}
+
+async function sha256Hex(file: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Stores one photo for a book with the journal's pipeline: a 1600 px
+ * display copy at book/{book_id}/{uuid}.jpg and, when the original is
+ * larger, a 3000 px print copy at print/book/{book_id}/{uuid}.jpg, then the
+ * book_photos row. Both files go up before the row, and anything already
+ * uploaded is removed when a later step fails, so a failure leaves nothing.
+ */
+export async function uploadBookPhoto(bookId: string, file: File, meta: BookPhotoMeta, userId: string | null): Promise<BookPhotoRow> {
+  const [prepared, hash] = await Promise.all([preparePhotoUpload(file), sha256Hex(file)])
+  const uuid = crypto.randomUUID()
+  const path = `book/${bookId}/${uuid}.jpg`
+  const printPath = prepared.print ? `print/book/${bookId}/${uuid}.jpg` : null
+  const bucket = supabase.storage.from('kristory-photos')
+  const uploaded: string[] = []
+  try {
+    const { error: e1 } = await bucket.upload(path, prepared.blob, { contentType: 'image/jpeg' })
+    if (e1) throw e1
+    uploaded.push(path)
+    if (printPath && prepared.print) {
+      const { error: e2 } = await bucket.upload(printPath, prepared.print.blob, { contentType: 'image/jpeg' })
+      if (e2) throw e2
+      uploaded.push(printPath)
+    }
+    const { data, error } = await supabase
+      .from('book_photos')
+      .insert({
+        book_id: bookId,
+        path,
+        print_path: printPath,
+        width: prepared.width,
+        height: prepared.height,
+        print_width: prepared.print?.width ?? null,
+        print_height: prepared.print?.height ?? null,
+        taken_at: meta.taken_at,
+        original_name: file.name || null,
+        original_size: file.size,
+        content_hash: hash,
+        created_by: userId,
+      })
+      .select()
+      .single()
+    if (error) throw error
+    return data as BookPhotoRow
+  } catch (err) {
+    if (uploaded.length) await bucket.remove(uploaded)
+    throw err
+  }
+}
+
+/** Uploads photos from the device into the book (one at a time), for the editor's tray. */
+export function useUploadBookPhotos(bookId: string) {
+  const queryClient = useQueryClient()
+  const { user } = useUser()
+  return useMutation({
+    mutationFn: async (files: File[]) => {
+      const rows: BookPhotoRow[] = []
+      for (const f of files) rows.push(await uploadBookPhoto(bookId, f, { taken_at: null }, user?.id ?? null))
+      return rows
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['book-photos', bookId] }),
+  })
+}
+
+// ── Custom pages (book_items kind 'custom', migration 037) ───────────────────
+
+/**
+ * Adds a custom page or chapter at a place in the book and returns it.
+ * Custom items that had to move to make room are saved first.
+ */
+export function useCreateCustomItem(bookId: string) {
+  const queryClient = useQueryClient()
+  const { user } = useUser()
+  return useMutation({
+    mutationFn: async ({ type, place, items }: { type: NewPageType; place: Placement; items: BookItem[] }) => {
+      const plan = placeKey(items, place)
+      const now = new Date().toISOString()
+      for (const m of plan.moves) {
+        const { error } = await supabase.from('book_items').update({ sort_key: m.sort_key, updated_at: now }).eq('id', m.id)
+        if (error) throw error
+      }
+      const { data, error } = await supabase
+        .from('book_items')
+        .insert({
+          book_id: bookId,
+          entry_id: null,
+          kind: 'custom',
+          sort_key: plan.key,
+          included: true,
+          photo_ids: [],
+          ...newCustomFields(type),
+          updated_by: user?.id ?? null,
+        })
+        .select()
+        .single()
+      if (error) throw error
+      return data as BookItem
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['book-items', bookId] }),
+  })
+}
+
+/** Deletes a custom page or chapter. Entries are only ever skipped, never deleted. */
+export function useDeleteCustomItem(bookId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (itemId: string) => {
+      const { error } = await supabase.from('book_items').delete().eq('id', itemId).eq('kind', 'custom')
+      if (error) throw error
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['book-items', bookId] }),
+  })
+}
+
+/** Book photo rows as placeable photos, keyed "b:<id>". */
+export function bookPhotoById(rows: BookPhotoRow[] | undefined): Map<string, BookPhoto> {
+  const out = new Map<string, BookPhoto>()
+  for (const r of rows ?? []) out.set(bookPhotoKey(r.id), bookPhotoAsPhoto(r))
+  return out
+}
+
 // ── What a book reads ────────────────────────────────────────────────────────
 
 export function useBookEntries(book: Book | null | undefined) {
   return useQuery({
-    queryKey: ['book-entries', book?.id, book?.date_from, book?.date_to, book?.trip_id],
+    queryKey: ['book-entries', book?.id, book?.date_from, book?.date_to, book?.trip_id, book?.entry_source],
     enabled: !!book,
     queryFn: () => fetchBookEntries(book!),
   })
@@ -271,7 +496,7 @@ export function useSyncBookItems(book: Book | null | undefined, entries: BookEnt
   const running = useRef(false)
   useEffect(() => {
     if (!book || !entries || !items || running.current) return
-    const have = new Set(items.map((i) => i.entry_id))
+    const have = new Set(items.map((i) => i.entry_id).filter((id): id is string => !!id))
     const missing = entries.filter((e) => !have.has(e.id))
     if (missing.length === 0) return
     running.current = true
@@ -299,6 +524,10 @@ export type BookItemPatch = Partial<
     | 'caption_override'
     | 'pin_side'
     | 'sort_key'
+    | 'custom_date'
+    | 'custom_title'
+    | 'custom_author'
+    | 'custom_body'
   >
 >
 

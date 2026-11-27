@@ -10,7 +10,7 @@ export default function NavyTrio({ page }: LayoutProps) {
         <Sprig x={636} y={632} r={14} s={0.8} color={COLOR.gold} />
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '40px 48px 40px 48px', display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} badges={page.badges} tone="dark" />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="dark" />
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
           <Photo photo={page.photos[0]} width={184} height={340} style={{ borderRadius: 2 }} />
           <div style={{ marginTop: 28 }}>

@@ -329,9 +329,30 @@ export interface Book {
   cover_date_line: string | null
   /** A key of THEMES in src/book/tokens.ts. */
   theme: string
+  /** 'journal': entries from the range or trip. 'none': the book starts blank (037). */
+  entry_source: 'journal' | 'none'
   created_by: string | null
   created_at: string
   updated_at: string
+}
+
+/** A photo that belongs to a book, not a journal entry (migration 037). */
+export interface BookPhotoRow {
+  id: string
+  book_id: string
+  path: string
+  print_path: string | null
+  width: number | null
+  height: number | null
+  print_width: number | null
+  print_height: number | null
+  /** Local wall time from EXIF, "yyyy-MM-ddTHH:mm:ss", no time zone. */
+  taken_at: string | null
+  original_name: string | null
+  original_size: number | null
+  content_hash: string | null
+  created_by: string | null
+  created_at: string
 }
 
 /** One photo placed in a book item. Focal point is 0..1 on each axis. */
@@ -352,11 +373,25 @@ export interface BookHiddenRange {
   source_hash: string
 }
 
+export type BookItemKind = 'entry' | 'custom'
+/** A custom item is a page (text and/or photos) or a chapter divider. */
+export type BookCustomStyle = 'page' | 'chapter'
+export type BookCustomAuthor = 'chris' | 'krista' | 'both' | 'none'
+
 export interface BookItem {
   id: string
   book_id: string
-  entry_id: string
+  /** Null for custom items (migration 037). */
+  entry_id: string | null
+  /** yyyymmdd * 10000 for entries; custom items sit between (migration 037). */
   sort_key: number
+  kind: BookItemKind
+  custom_style: BookCustomStyle
+  custom_date: string | null
+  custom_title: string | null
+  custom_author: BookCustomAuthor
+  /** Sanitized HTML, paragraphs with bold and italic only. */
+  custom_body: string | null
   included: boolean
   done: boolean
   split_authors: boolean

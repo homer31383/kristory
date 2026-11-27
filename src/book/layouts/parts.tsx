@@ -3,7 +3,7 @@ import { MARK_BOLD, MARK_ITALIC, tokenRuns } from '../text'
 import { photoPixels, type AuthorKey } from '../model'
 import type { BookPage, PageBlock, PagePhoto } from '../paginate'
 import { MeasureContext, PageContext, PhotoSourceContext } from './measure'
-import { photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
+import { lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
 import { FONT, TYPE, useBookTheme, type BookPalette } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
 
@@ -95,11 +95,14 @@ function badgeStyle(color: string): CSSProperties {
 /** Script date, small-caps weekday and author badges, as on every entry page. */
 export function EntryHeader({
   entryDate,
+  heading,
   badges,
   tone,
   marginBottom = 12,
 }: {
   entryDate?: string
+  /** A custom page's title: set in the date's place, with the date small beside it. */
+  heading?: string | null
   badges: AuthorKey[]
   tone: Tone
   marginBottom?: number
@@ -111,11 +114,21 @@ export function EntryHeader({
   // the date never breaks, and the weekday wraps below it when there is no room.
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14, marginBottom }}>
-      <h1 style={{ margin: 0, whiteSpace: 'nowrap', fontFamily: FONT.script, fontWeight: 400, fontSize: 58, lineHeight: 1.1, color: light ? COLOR.dateOnLight : COLOR.gold }}>
-        {scriptDate(entryDate)}
+      <h1
+        style={{
+          margin: 0,
+          whiteSpace: heading ? 'normal' : 'nowrap',
+          fontFamily: FONT.script,
+          fontWeight: 400,
+          fontSize: heading ? Math.round(58 * lengthScale(heading, 16, 0.6)) : 58,
+          lineHeight: 1.1,
+          color: light ? COLOR.dateOnLight : COLOR.gold,
+        }}
+      >
+        {heading || scriptDate(entryDate)}
       </h1>
       <span style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: light ? COLOR.slate : COLOR.creamSoft }}>
-        {scriptDate(entryDate, 'EEEE')}
+        {heading ? scriptDate(entryDate, 'MMMM d, yyyy') : scriptDate(entryDate, 'EEEE')}
       </span>
       {badges.length === 1 ? (
         <span style={{ ...badgeStyle(badgeColor(COLOR, tone, badges[0])), marginLeft: 'auto', alignSelf: 'center' }}>{initial(badges[0])}</span>

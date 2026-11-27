@@ -67,6 +67,7 @@ async function fetchData(onProgress: ProgressCallback) {
     journalMedia,
     books,
     bookItems,
+    bookPhotos,
   ] = await Promise.all([
     fetchAll('users', '*', 'name'),
     fetchAll('journal_entries', '*', 'entry_date'),
@@ -102,6 +103,7 @@ async function fetchData(onProgress: ProgressCallback) {
     fetchAllOptional('journal_media', '*', 'sort_order'),
     fetchAllOptional('book_books', '*', 'created_at'),
     fetchAllOptional('book_items', '*', 'sort_key'),
+    fetchAllOptional('book_photos', '*', 'created_at'),
   ])
 
   return {
@@ -112,7 +114,7 @@ async function fetchData(onProgress: ProgressCallback) {
     familyPosts, familyPostPhotos, nameSuggestions, appSettings,
     showerEvent, showerGuests, showerTasks, showerSchedule, showerHelpers, showerPhotos, showerMenu,
     journalMedia,
-    books, bookItems,
+    books, bookItems, bookPhotos,
   }
 }
 
@@ -122,6 +124,7 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
   const tripMap = new Map(raw.trips.map((t: any) => [t.id, t.title]))
   const entryDateById = new Map<string, string>(raw.entries.map((e: any) => [e.id, e.entry_date]))
   const photoPathById = new Map<string, string>(raw.photos.map((p: any) => [p.id, p.storage_path]))
+  const bookPhotoPathById = new Map<string, string>(raw.bookPhotos.map((p: any) => [p.id, p.path]))
   const sectionAuthorById = new Map<string, string>(raw.sections.map((s: any) => [s.id, s.user?.name]))
 
   // Build entry -> trip lookup
@@ -353,17 +356,40 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       dedication: b.dedication ?? null,
       cover_date_line: b.cover_date_line ?? null,
       theme: b.theme ?? null,
+      entry_source: b.entry_source ?? 'journal',
+      // Photos that belong to the book, not the journal (037). Files are in
+      // photos/ at their path, like journal photos.
+      book_photos: raw.bookPhotos
+        .filter((p: any) => p.book_id === b.id)
+        .map((p: any) => ({
+          path: p.path,
+          print_path: p.print_path,
+          width: p.width,
+          height: p.height,
+          taken_at: p.taken_at,
+          original_name: p.original_name,
+        })),
       items: raw.bookItems
         .filter((i: any) => i.book_id === b.id)
         .map((i: any) => ({
-          entry_date: entryDateById.get(i.entry_id) ?? null,
+          kind: i.kind ?? 'entry',
+          entry_date: i.entry_id ? entryDateById.get(i.entry_id) ?? null : null,
+          custom_style: i.custom_style ?? null,
+          custom_date: i.custom_date ?? null,
+          custom_title: i.custom_title ?? null,
+          custom_author: i.custom_author ?? null,
+          custom_body: i.custom_body ?? null,
           sort_key: i.sort_key,
           included: i.included,
           done: i.done,
           split_authors: i.split_authors,
           hero_photo: i.hero_photo_id ? photoPathById.get(i.hero_photo_id) ?? null : null,
           photos: (i.photo_ids ?? []).map((slot: any) => ({
-            storage_path: photoPathById.get(slot.photo_id) ?? null,
+            storage_path:
+              (typeof slot.photo_id === 'string' && slot.photo_id.startsWith('b:')
+                ? bookPhotoPathById.get(slot.photo_id.slice(2))
+                : photoPathById.get(slot.photo_id)) ?? null,
+            zoom: slot.zoom,
             focal_x: slot.focal_x,
             focal_y: slot.focal_y,
           })),
@@ -1014,7 +1040,7 @@ CREATE INDEX IF NOT EXISTS journal_media_entry_id_idx ON journal_media(entry_id)
 ALTER TABLE journal_media DISABLE ROW LEVEL SECURITY;
 
 -- ============================================
--- BOOK BUILDER (migrations 034 and 036, household only)
+-- BOOK BUILDER (migrations 034, 036 and 037, household only)
 -- ============================================
 
 CREATE TABLE IF NOT EXISTS book_books (
@@ -1034,6 +1060,7 @@ CREATE TABLE IF NOT EXISTS book_books (
   dedication text,
   cover_date_line text,
   theme text NOT NULL DEFAULT 'navy',
+  entry_source text NOT NULL DEFAULT 'journal' CHECK (entry_source IN ('journal', 'none')),
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -1042,8 +1069,14 @@ CREATE TABLE IF NOT EXISTS book_books (
 CREATE TABLE IF NOT EXISTS book_items (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   book_id uuid NOT NULL REFERENCES book_books(id) ON DELETE CASCADE,
-  entry_id uuid NOT NULL REFERENCES journal_entries(id) ON DELETE CASCADE,
-  sort_key integer NOT NULL DEFAULT 0,
+  entry_id uuid REFERENCES journal_entries(id) ON DELETE CASCADE,
+  sort_key bigint NOT NULL DEFAULT 0,
+  kind text NOT NULL DEFAULT 'entry' CHECK (kind IN ('entry', 'custom')),
+  custom_style text NOT NULL DEFAULT 'page' CHECK (custom_style IN ('page', 'chapter')),
+  custom_date date,
+  custom_title text,
+  custom_author text NOT NULL DEFAULT 'none' CHECK (custom_author IN ('chris', 'krista', 'both', 'none')),
+  custom_body text,
   included boolean NOT NULL DEFAULT true,
   done boolean NOT NULL DEFAULT false,
   split_authors boolean NOT NULL DEFAULT false,
@@ -1055,9 +1088,35 @@ CREATE TABLE IF NOT EXISTS book_items (
   pin_side text CHECK (pin_side IN ('left', 'right')),
   updated_by uuid REFERENCES users(id),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (book_id, entry_id)
+  UNIQUE (book_id, entry_id),
+  CONSTRAINT book_items_kind_entry_check
+    CHECK ((kind = 'entry' AND entry_id IS NOT NULL) OR (kind = 'custom' AND entry_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS book_items_book_id_idx ON book_items(book_id, sort_key);
+
+CREATE TABLE IF NOT EXISTS book_photos (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  book_id uuid NOT NULL REFERENCES book_books(id) ON DELETE CASCADE,
+  path text NOT NULL,
+  print_path text,
+  width integer,
+  height integer,
+  print_width integer,
+  print_height integer,
+  taken_at timestamp without time zone,
+  original_name text,
+  original_size bigint,
+  content_hash text,
+  created_by uuid REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS book_photos_book_id_idx ON book_photos(book_id, taken_at);
+CREATE INDEX IF NOT EXISTS book_photos_path_idx ON book_photos(path);
+ALTER TABLE book_photos ENABLE ROW LEVEL SECURITY;
+CREATE POLICY household_only ON book_photos FOR ALL TO authenticated
+  USING (public.is_household()) WITH CHECK (public.is_household());
+grant select, insert, update, delete on public.book_photos to authenticated, service_role;
+revoke truncate, references, trigger on public.book_photos from authenticated, anon, public;
 CREATE INDEX IF NOT EXISTS book_items_entry_id_idx ON book_items(entry_id);
 
 -- Needs public.is_household() (household lockdown). No anon access.
@@ -1388,7 +1447,8 @@ export async function createFullBackup(onProgress: ProgressCallback) {
 
   // 4. Download photos
   if (raw.photos.length > 0) {
-    await downloadPhotos(raw.photos, folder, onProgress)
+    // Journal photos and book photos (display copies; print copies are not in the backup).
+    await downloadPhotos([...raw.photos, ...raw.bookPhotos.map((p: any) => ({ storage_path: p.path }))], folder, onProgress)
   }
   if (raw.journalMedia.length > 0) {
     await downloadMedia(raw.journalMedia, folder, onProgress)

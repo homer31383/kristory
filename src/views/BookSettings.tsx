@@ -73,6 +73,7 @@ function SettingsForm({
     return () => window.clearTimeout(t)
   }, [savedAt])
 
+  const blank = book.entry_source === 'none'
   const rangeOk = !!book.trip_id || (!!dateFrom && !!dateTo && dateFrom <= dateTo)
   const draftFrom = book.trip_id ? book.date_from : rangeOk ? dateFrom : book.date_from
   const draftTo = book.trip_id ? book.date_to : rangeOk ? dateTo : book.date_to
@@ -93,6 +94,8 @@ function SettingsForm({
           include_authors: authors,
           page_limit: pageLimit > 0 ? pageLimit : book.page_limit,
           ...(book.trip_id || !rangeOk ? {} : { date_from: dateFrom, date_to: dateTo }),
+          // A blank book starts drawing journal entries once it has a range.
+          ...(book.entry_source === 'none' && rangeOk && dateFrom && dateTo ? { entry_source: 'journal' as const } : {}),
           cover_title: wording.cover_title?.trim() || null,
           subtitle: wording.subtitle?.trim() ?? '',
           byline: wording.byline?.trim() ?? '',
@@ -131,6 +134,11 @@ function SettingsForm({
           <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border p-2.5 text-sm" style={inputStyle} />
           <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>What the books list calls it.</p>
         </div>
+        {blank && (
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            This book started blank. Add a date range to bring in journal entries from it; your own pages stay where they are.
+          </p>
+        )}
         {!book.trip_id && (
           <div className="flex gap-3">
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="flex-1 min-w-0 rounded-lg border p-2.5 text-sm" style={inputStyle} aria-label="From" />

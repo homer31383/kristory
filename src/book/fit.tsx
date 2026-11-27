@@ -48,6 +48,7 @@ function signature(page: BookPage): string {
       cap: page.caption ?? null,
       d: !!page.dropCap,
       s: page.textScale ?? 1,
+      h: page.heading ?? null,
       b: page.badges,
       m: page.milestone?.title ?? null,
       q: page.quiet?.map((h) => [h.entryDate, h.badges]) ?? null,

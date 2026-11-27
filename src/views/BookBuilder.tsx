@@ -29,6 +29,7 @@ function shortDate(d: string) {
 }
 
 function bookSubtitle(book: Book, tripTitle?: string) {
+  if (book.entry_source === 'none') return 'Started blank'
   if (book.trip_id) return tripTitle ? `Trip: ${tripTitle}` : 'Trip'
   if (book.date_from && book.date_to) return `${shortDate(book.date_from)} to ${shortDate(book.date_to)}`
   return 'All entries'
@@ -44,7 +45,7 @@ export default function BookBuilder() {
   const [copyError, setCopyError] = useState<string | null>(null)
 
   const [title, setTitle] = useState('')
-  const [source, setSource] = useState<'range' | 'trip'>('range')
+  const [source, setSource] = useState<'range' | 'trip' | 'blank'>('range')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [tripId, setTripId] = useState('')
@@ -62,8 +63,8 @@ export default function BookBuilder() {
 
   const tripTitle = new Map(trips.map((t) => [t.id, t.title]))
   const chosenTrip = trips.find((t) => t.id === tripId)
-  const rangeFrom = source === 'trip' ? chosenTrip?.start_date ?? null : dateFrom || null
-  const rangeTo = source === 'trip' ? chosenTrip?.end_date ?? null : dateTo || null
+  const rangeFrom = source === 'blank' ? null : source === 'trip' ? chosenTrip?.start_date ?? null : dateFrom || null
+  const rangeTo = source === 'blank' ? null : source === 'trip' ? chosenTrip?.end_date ?? null : dateTo || null
 
   // The cover and title page as they will print, before there are photos.
   const preview = useMemo(
@@ -87,7 +88,7 @@ export default function BookBuilder() {
   const canCreate =
     title.trim() !== '' &&
     pageLimit > 0 &&
-    (source === 'trip' ? !!tripId : !!dateFrom && !!dateTo && dateFrom <= dateTo)
+    (source === 'blank' || (source === 'trip' ? !!tripId : !!dateFrom && !!dateTo && dateFrom <= dateTo))
 
   const handleCreate = async () => {
     if (!canCreate) return
@@ -95,9 +96,10 @@ export default function BookBuilder() {
     const trip = trips.find((t) => t.id === tripId)
     const input: NewBook = {
       title: title.trim(),
-      date_from: source === 'trip' ? trip?.start_date ?? null : dateFrom,
-      date_to: source === 'trip' ? trip?.end_date ?? null : dateTo,
+      date_from: source === 'blank' ? null : source === 'trip' ? trip?.start_date ?? null : dateFrom,
+      date_to: source === 'blank' ? null : source === 'trip' ? trip?.end_date ?? null : dateTo,
       trip_id: source === 'trip' ? tripId : null,
+      entry_source: source === 'blank' ? 'none' : 'journal',
       include_authors: authors,
       trim_size: trimSize,
       page_limit: pageLimit,
@@ -166,7 +168,7 @@ export default function BookBuilder() {
           <div>
             <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Entries from</label>
             <div className="flex gap-2 mb-2">
-              {(['range', 'trip'] as const).map((s) => (
+              {(['range', 'trip', 'blank'] as const).map((s) => (
                 <button
                   key={s}
                   onClick={() => setSource(s)}
@@ -177,11 +179,15 @@ export default function BookBuilder() {
                     color: source === s ? 'white' : 'var(--text-primary)',
                   }}
                 >
-                  {s === 'range' ? 'Date range' : 'A trip'}
+                  {s === 'range' ? 'Date range' : s === 'trip' ? 'A trip' : 'Start blank'}
                 </button>
               ))}
             </div>
-            {source === 'range' ? (
+            {source === 'blank' ? (
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                No journal entries. Add your own pages and photos; you can add a date range later in the book's settings.
+              </p>
+            ) : source === 'range' ? (
               <div className="flex gap-3">
                 <input
                   type="date"

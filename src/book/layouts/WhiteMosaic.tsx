@@ -10,7 +10,7 @@ export default function WhiteMosaic({ page }: LayoutProps) {
         <Leaf x={636} y={640} r={28} s={0.8} color={COLOR.teal} />
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '40px 48px 40px 48px', display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} badges={page.badges} tone="light" />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="light" />
         <div style={{ display: 'grid', gridTemplateColumns: '283px 283px', gap: 10 }}>
           {[0, 1, 2, 3].map((i) => (
             <Photo key={i} photo={page.photos[i]} width={283} height={215} style={{ borderRadius: 2 }} />

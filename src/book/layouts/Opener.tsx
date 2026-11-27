@@ -3,11 +3,17 @@ import { dateRangeLabel } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Photo, Sprig, type LayoutProps } from './parts'
 import { FONT, useBookTheme } from '../tokens'
 
-/** Opener.dc.html: navy trip chapter opener, always on a right-hand page. */
+/**
+ * Opener.dc.html: navy trip chapter opener, always on a right-hand page.
+ * Custom chapter dividers use it too, with their own label, title and date
+ * (page.opener).
+ */
 export default function Opener({ page }: LayoutProps) {
   const { color: COLOR, bg: BG } = useBookTheme()
   const trip = page.trip
-  const title = trip?.title ?? page.chapter
+  const label = page.opener ? page.opener.label : 'A trip'
+  const title = page.opener?.title ?? trip?.title ?? page.chapter
+  const dateLine = page.opener ? page.opener.dateLine : trip ? dateRangeLabel(trip.start_date, trip.end_date) : ''
   // The design sets "Greenport" (9 letters) at 118 px across the page; longer names step down to fit.
   const size = title.length <= 9 ? 118 : Math.max(56, Math.round((118 * 9) / title.length))
   return (
@@ -21,10 +27,10 @@ export default function Opener({ page }: LayoutProps) {
         <Dot x={620} y={620} color={COLOR.coral} />
       </Decor>
       <div style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '52px 52px 52px 52px', display: 'flex', flexDirection: 'column' }}>
-        <p style={{ margin: '0 0 6px 0', fontSize: 12, letterSpacing: '0.3em', textTransform: 'uppercase', color: COLOR.gold, fontWeight: 600 }}>A trip</p>
+        <p style={{ margin: '0 0 6px 0', minHeight: 15, fontSize: 12, letterSpacing: '0.3em', textTransform: 'uppercase', color: COLOR.gold, fontWeight: 600 }}>{label}</p>
         <h1 style={{ margin: 0, fontFamily: FONT.script, fontWeight: 400, fontSize: size, lineHeight: 1.05, color: COLOR.cream }}>{title}</h1>
-        <p style={{ margin: '0 0 26px 0', fontStyle: 'italic', fontSize: 19, color: COLOR.creamSoft }}>
-          {trip ? dateRangeLabel(trip.start_date, trip.end_date) : ''}
+        <p style={{ margin: '0 0 26px 0', minHeight: 28, fontStyle: 'italic', fontSize: 19, color: COLOR.creamSoft }}>
+          {dateLine}
         </p>
         {page.photos[0] ? (
           <Photo photo={page.photos[0]} width={568} height={340} style={{ borderRadius: 2 }} />

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { format, formatDistanceToNow, parse } from 'date-fns'
 import {
   useBookItemsRealtime,
+  useCreateCustomItem,
   useKristoryUsers,
   usePhotoSizeBackfill,
   useSyncBookItems,
@@ -11,6 +12,7 @@ import {
 import { BookThemeContext, bookTheme } from '../book/tokens'
 import { useBookPagination } from '../hooks/useBookPagination'
 import type { ItemView } from '../book/model'
+import type { NewPageType, Placement } from '../book/custom'
 import type { BookPage, ItemFlag } from '../book/paginate'
 import { AuthorBadge, FlagChip, PageThumb } from '../book/components'
 
@@ -42,7 +44,11 @@ export default function BookReview() {
   const { book, entries, items, isLoading, error: entriesError, views, pagination, bookTrip, measured } = useBookPagination(bookId)
   const { data: users = [] } = useKristoryUsers()
   const updateItems = useUpdateBookItems(bookId ?? '')
+  const createCustom = useCreateCustomItem(bookId ?? '')
   const [filter, setFilter] = useState<Filter>('all')
+  // Where the "Add page" menu is open: 'start', 'end' or an item id.
+  const [addAt, setAddAt] = useState<string | null>(null)
+  const [addError, setAddError] = useState<string | null>(null)
 
   useBookItemsRealtime(bookId)
   useSyncBookItems(book, entries, items)
@@ -92,6 +98,22 @@ export default function BookReview() {
   const setIncluded = (ids: string[], included: boolean) => {
     if (ids.length) updateItems.mutate({ ids, patch: { included } })
   }
+
+  const addPage = (type: NewPageType | 'dedication', place: Placement) => {
+    setAddAt(null)
+    setAddError(null)
+    // One dedication per book: it is a book setting, printed on page 3.
+    if (type === 'dedication') return navigate(`/book/${book.id}/settings`)
+    createCustom.mutate(
+      { type, place, items: items ?? [] },
+      {
+        onSuccess: (item) => navigate(`/book/${book.id}/entry/${item.id}`),
+        onError: (err) => setAddError(err instanceof Error ? err.message : 'Could not add the page.'),
+      },
+    )
+  }
+  const menu = (key: string, place: Placement) =>
+    addAt === key ? <AddPageMenu busy={createCustom.isPending} onPick={(t) => addPage(t, place)} onClose={() => setAddAt(null)} /> : null
 
   const scrollToItem = (itemId: string) => {
     setFilter('all')
@@ -152,7 +174,7 @@ export default function BookReview() {
         {/* Summary and page meter */}
         <div className="rounded-xl border p-4 mb-4" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}>
           <div className="text-sm font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
-            {includedCount} of {views.length} entries, {pageCount} pages
+            {includedCount} of {views.length} in the book, {pageCount} pages
           </div>
           <div className="h-2 rounded-full overflow-hidden mb-1.5" style={{ backgroundColor: 'var(--border-card)' }}>
             <div
@@ -209,25 +231,47 @@ export default function BookReview() {
           Swipe left to skip an entry, right to put it back.
         </p>
 
+        {addError && <p className="text-xs mb-2" style={{ color: '#E0504A' }}>{addError}</p>}
+        {filter === 'all' && (
+          <div className="mb-2">
+            <AddPageButton label={views.length ? '+ Add page at the start' : '+ Add a page'} onClick={() => setAddAt(addAt === 'start' ? null : 'start')} />
+            {menu('start', { at: 'start' })}
+          </div>
+        )}
+
         {visible.length === 0 ? (
           <p className="text-sm text-center py-8" style={{ color: 'var(--text-muted)' }}>
-            {views.length === 0 ? 'No journal entries in this range.' : 'Nothing here.'}
+            {views.length === 0
+              ? book.entry_source === 'none'
+                ? 'This book starts blank. Add a page to begin.'
+                : 'No journal entries in this range.'
+              : 'Nothing here.'}
           </p>
         ) : (
           <div className="space-y-2">
             {visible.map((v) => (
-              <EntryRow
-                key={v.item.id}
-                view={v}
-                flags={flagsOf(v)}
-                pages={pageRange(pagination?.pagesByItem.get(v.item.id))}
-                changedBy={v.item.updated_by ? userName.get(v.item.updated_by) ?? null : null}
-                onToggleIncluded={() => setIncluded([v.item.id], !v.item.included)}
-                onToggleDone={() => updateItems.mutate({ ids: [v.item.id], patch: { done: !v.item.done } })}
-                onOpenJournal={() => navigate(`/journal/${v.entry.entry_date}`)}
-                onEdit={() => navigate(`/book/${book.id}/entry/${v.item.id}`)}
-              />
+              <div key={v.item.id}>
+                <EntryRow
+                  view={v}
+                  flags={flagsOf(v)}
+                  pages={pageRange(pagination?.pagesByItem.get(v.item.id))}
+                  changedBy={v.item.updated_by ? userName.get(v.item.updated_by) ?? null : null}
+                  onToggleIncluded={() => setIncluded([v.item.id], !v.item.included)}
+                  onToggleDone={() => updateItems.mutate({ ids: [v.item.id], patch: { done: !v.item.done } })}
+                  onOpenJournal={() => navigate(`/journal/${v.entry.entry_date}`)}
+                  onEdit={() => navigate(`/book/${book.id}/entry/${v.item.id}`)}
+                  onAddAfter={filter === 'all' ? () => setAddAt(addAt === v.item.id ? null : v.item.id) : undefined}
+                />
+                {menu(v.item.id, { at: 'after', itemId: v.item.id })}
+              </div>
             ))}
+          </div>
+        )}
+
+        {filter === 'all' && views.length > 0 && (
+          <div className="mt-2">
+            <AddPageButton label="+ Add page at the end" onClick={() => setAddAt(addAt === 'end' ? null : 'end')} />
+            {menu('end', { at: 'end' })}
           </div>
         )}
 
@@ -238,6 +282,49 @@ export default function BookReview() {
         )}
       </div>
     </BookThemeContext.Provider>
+  )
+}
+
+// ── Add page ─────────────────────────────────────────────────────────────────
+
+function AddPageButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full py-2 rounded-xl text-xs font-medium border border-dashed cursor-pointer"
+      style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+    >
+      {label}
+    </button>
+  )
+}
+
+const PAGE_TYPES: { value: NewPageType | 'dedication'; label: string; hint: string }[] = [
+  { value: 'text', label: 'Text page', hint: 'Your own words, with an optional title and date' },
+  { value: 'photo', label: 'Photo page', hint: 'Photos from the journal or your device' },
+  { value: 'chapter', label: 'Chapter divider', hint: 'A title page on the right, like a trip opener' },
+  { value: 'dedication', label: 'Dedication', hint: 'One per book, on page 3; opens the book settings' },
+]
+
+function AddPageMenu({ busy, onPick, onClose }: { busy: boolean; onPick: (t: NewPageType | 'dedication') => void; onClose: () => void }) {
+  return (
+    <div className="rounded-xl border p-2 mt-1.5 mb-2 grid grid-cols-2 gap-1.5" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--accent)' }}>
+      {PAGE_TYPES.map((t) => (
+        <button
+          key={t.value}
+          onClick={() => onPick(t.value)}
+          disabled={busy}
+          className="text-left px-3 py-2 rounded-lg border cursor-pointer disabled:opacity-50"
+          style={{ borderColor: 'var(--border-card)', backgroundColor: 'var(--bg-page)' }}
+        >
+          <div className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>{t.label}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t.hint}</div>
+        </button>
+      ))}
+      <button onClick={onClose} className="col-span-2 text-[11px] py-1 cursor-pointer" style={{ color: 'var(--text-muted)' }}>
+        Cancel
+      </button>
+    </div>
   )
 }
 
@@ -295,7 +382,8 @@ function BulkActions({ views, onSetIncluded }: { views: ItemView[]; onSetInclude
 
   const included = views.filter((v) => v.item.included)
   const skipped = views.filter((v) => !v.item.included)
-  const short = included.filter((v) => v.photos.length === 0 && v.words < minWords)
+  // Custom pages and chapters are there on purpose, so "short" never catches them.
+  const short = included.filter((v) => !v.custom && v.photos.length === 0 && v.words < minWords)
   const onlyChris = included.filter((v) => v.authors.length === 1 && v.authors[0] === 'chris')
   const onlyKrista = included.filter((v) => v.authors.length === 1 && v.authors[0] === 'krista')
 
@@ -386,6 +474,7 @@ function EntryRow({
   onToggleDone,
   onOpenJournal,
   onEdit,
+  onAddAfter,
 }: {
   view: ItemView
   flags: ItemFlag[]
@@ -395,6 +484,7 @@ function EntryRow({
   onToggleDone: () => void
   onOpenJournal: () => void
   onEdit: () => void
+  onAddAfter?: () => void
 }) {
   const { item, entry } = view
   const [dx, setDx] = useState(0)
@@ -419,7 +509,12 @@ function EntryRow({
     setDx(0)
   }
 
-  const date = parse(entry.entry_date, 'yyyy-MM-dd', new Date())
+  const date = entry.entry_date ? parse(entry.entry_date, 'yyyy-MM-dd', new Date()) : null
+  const dateLabel = date ? format(date, 'EEE, MMM d, yyyy') : ''
+  const chapter = view.custom && item.custom_style === 'chapter'
+  const title = view.custom
+    ? item.custom_title?.trim() || dateLabel || (chapter ? 'Chapter' : 'Custom page')
+    : dateLabel
   const preview = view.sections.map((s) => s.visible).join(' ').slice(0, 140)
 
   return (
@@ -466,9 +561,23 @@ function EntryRow({
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <button onClick={onOpenJournal} className="text-sm font-semibold cursor-pointer hover:underline" style={{ color: 'var(--text-primary)' }}>
-                {format(date, 'EEE, MMM d, yyyy')}
-              </button>
+              {view.custom ? (
+                <>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium" style={{ backgroundColor: 'var(--accent)', color: 'white' }}>
+                    {chapter ? 'Chapter' : 'Custom'}
+                  </span>
+                  <button onClick={onEdit} className="text-sm font-semibold cursor-pointer hover:underline text-left" style={{ color: 'var(--text-primary)' }}>
+                    {title}
+                  </button>
+                  {item.custom_title?.trim() && dateLabel && (
+                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{dateLabel}</span>
+                  )}
+                </>
+              ) : (
+                <button onClick={onOpenJournal} className="text-sm font-semibold cursor-pointer hover:underline" style={{ color: 'var(--text-primary)' }}>
+                  {title}
+                </button>
+              )}
               {view.authors.map((a) => (
                 <AuthorBadge key={a} author={a} size={18} />
               ))}
@@ -496,13 +605,25 @@ function EntryRow({
             )}
           </div>
 
-          <button
-            onClick={onEdit}
-            className="px-2.5 py-1.5 rounded-lg border text-xs font-medium flex-shrink-0 cursor-pointer"
-            style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
-          >
-            Edit
-          </button>
+          <div className="flex flex-col gap-1 flex-shrink-0">
+            <button
+              onClick={onEdit}
+              className="px-2.5 py-1.5 rounded-lg border text-xs font-medium cursor-pointer"
+              style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
+            >
+              Edit
+            </button>
+            {onAddAfter && (
+              <button
+                onClick={onAddAfter}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer"
+                style={{ color: 'var(--accent)' }}
+                title="Add a custom page after this one"
+              >
+                + Page
+              </button>
+            )}
+          </div>
 
           {/* Done */}
           <label className="flex flex-col items-center gap-0.5 flex-shrink-0 cursor-pointer">
