@@ -1,10 +1,20 @@
-import { format, parse } from 'date-fns'
+import { differenceInCalendarDays, format, parse } from 'date-fns'
 import type { PagePhoto } from '../paginate'
 
-/** What the title page and the covers show. Built in src/book/cover.ts. */
+/** What the title page, dedication and covers show. Built in src/book/cover.ts. */
 export interface CoverData {
-  /** Under the wordmark, e.g. "Summer 2025". */
+  /** The script wordmark, e.g. "The Kristory". */
+  title: string
+  /** Under the wordmark, e.g. "Summer 2025"; empty shows nothing. */
   subtitle: string
+  /** Small caps names, e.g. "Chris & Krista"; empty shows nothing. */
+  byline: string
+  /** e.g. "March to June 2025"; empty shows nothing. */
+  dateLine: string
+  /** The dedication page's text; empty means the book has none. */
+  dedication: string
+  /** A key of THEMES in src/book/tokens.ts. */
+  theme: string
   frontPhoto?: PagePhoto
   backPhoto?: PagePhoto
   /** The back cover line. */
@@ -19,4 +29,22 @@ export function dateRangeLabel(from: string, to: string): string {
   if (a.getFullYear() !== b.getFullYear()) return `${format(a, 'MMMM d, yyyy')} to ${format(b, 'MMMM d, yyyy')}`
   if (a.getMonth() !== b.getMonth()) return `${format(a, 'MMMM d')} to ${format(b, 'MMMM d, yyyy')}`
   return `${format(a, 'MMMM d')} to ${format(b, 'd, yyyy')}`
+}
+
+/**
+ * The cover date line for a book's range: the exact days for a month or
+ * less ("July 16 to 21, 2025"), else months ("March to June 2025"), whole
+ * years as years ("2025", "2024 to 2025"). Empty without both dates.
+ */
+export function bookDateLine(from: string | null | undefined, to: string | null | undefined): string {
+  if (!from || !to || from > to) return ''
+  const a = parse(from, 'yyyy-MM-dd', new Date())
+  const b = parse(to, 'yyyy-MM-dd', new Date())
+  if (differenceInCalendarDays(b, a) <= 31) return dateRangeLabel(from, to)
+  const wholeYears = a.getMonth() === 0 && a.getDate() === 1 && b.getMonth() === 11 && b.getDate() === 31
+  const y1 = a.getFullYear()
+  const y2 = b.getFullYear()
+  if (wholeYears) return y1 === y2 ? String(y1) : `${y1} to ${y2}`
+  if (y1 === y2) return a.getMonth() === b.getMonth() ? format(a, 'MMMM yyyy') : `${format(a, 'MMMM')} to ${format(b, 'MMMM yyyy')}`
+  return `${format(a, 'MMMM yyyy')} to ${format(b, 'MMMM yyyy')}`
 }

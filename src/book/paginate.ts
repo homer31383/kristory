@@ -29,7 +29,7 @@ import {
  * numbered pages; see src/book/layouts/.
  */
 
-export type PageKind = 'title' | 'chapter' | 'entry' | 'continued' | 'blank'
+export type PageKind = 'title' | 'dedication' | 'chapter' | 'entry' | 'continued' | 'blank'
 
 export interface PageBlock {
   sectionId: string
@@ -345,6 +345,11 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   const included = views.filter((v) => v.item.included)
 
   push({ kind: 'title', layout: 'title', itemIds: [], photoIds: [], photos: [], blocks: [], badges: [], facts: [], chapter: '' })
+  // A dedication goes on page 3, a right page, with page 2 left blank.
+  if (book.dedication?.trim()) {
+    push(blank())
+    push({ kind: 'dedication', layout: 'dedication', itemIds: [], photoIds: [], photos: [], blocks: [], badges: [], facts: [], chapter: '' })
+  }
 
   // The opener shows the trip's cover photo, else the trip's first photo.
   const photoByPath = new Map<string, BookPhoto>()

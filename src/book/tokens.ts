@@ -1,10 +1,19 @@
+import { createContext, useContext } from 'react'
+
 /**
  * Book design tokens: every color and font the page layouts use, copied from
  * the design files in docs/book-layouts/. Change a value here, not in a
  * layout. Names describe the role a color plays in the designs.
+ *
+ * Colors, shades, mats, page backgrounds and the default cover style belong
+ * to a theme (THEMES, chosen by book_books.theme). Layouts never import a
+ * palette: they call useBookTheme(), so a new theme is one more entry in
+ * THEMES and no layout changes. Fonts and type sizes are shared by every
+ * theme, which keeps text fitting (fit.tsx) the same whatever the theme.
  */
 
-export const COLOR = {
+/** The navy theme's palette, the colors of the design files. */
+const NAVY = {
   // Navy pages: radial gradient stops, center to edge, and the flat fill
   // behind full-bleed photos.
   navy1: '#22376E',
@@ -61,7 +70,9 @@ export const COLOR = {
   lavender: '#D6CEF3',
 } as const
 
-export type BookColor = keyof typeof COLOR
+/** Every theme fills the same color roles. */
+export type BookPalette = Record<keyof typeof NAVY, string>
+export type BookColor = keyof BookPalette
 
 /** A token at an alpha, as rgba(). */
 export function alpha(hex: string, a: number): string {
@@ -70,23 +81,92 @@ export function alpha(hex: string, a: number): string {
 }
 
 /** Shades with no matching token: photo shadows and the empty photo slot. */
-export const SHADE = {
+export interface BookShade {
+  shadowSoft: string
+  shadowDeep: string
+  emptySlot: string
+}
+
+const NAVY_SHADE: BookShade = {
   shadowSoft: 'rgba(5,10,40,0.45)',
   shadowDeep: 'rgba(3,6,24,0.55)',
   emptySlot: 'rgba(127,140,170,0.18)',
-} as const
+}
 
 /**
  * The mat behind a photo zoomed out below fill: the page color, with a thin
  * edge and a soft shadow on the photo, as on the Milestone frame. Light
  * pages (white, pale) get a white mat, dark pages a navy one.
  */
-export const MAT = {
-  light: { color: COLOR.white, edge: COLOR.ruleSoft, edgeWidth: 1, shadow: `0 6px 16px ${alpha(COLOR.ink, 0.16)}` },
-  dark: { color: COLOR.navyDeep, edge: COLOR.white, edgeWidth: 3, shadow: `0 10px 28px ${SHADE.shadowSoft}` },
-} as const
+export type MatTone = 'light' | 'dark'
 
-export type MatTone = keyof typeof MAT
+export interface MatStyle {
+  color: string
+  edge: string
+  edgeWidth: number
+  shadow: string
+}
+
+function matsFor(c: BookPalette, shade: BookShade): Record<MatTone, MatStyle> {
+  return {
+    light: { color: c.white, edge: c.ruleSoft, edgeWidth: 1, shadow: `0 6px 16px ${alpha(c.ink, 0.16)}` },
+    dark: { color: c.navyDeep, edge: c.white, edgeWidth: 3, shadow: `0 10px 28px ${shade.shadowSoft}` },
+  }
+}
+
+/** Page backgrounds: the navy and mid blue gradients and the pale wash. */
+export interface BookBackgrounds {
+  navy: (at?: string, size?: string) => string
+  mid: string
+  pale: (at?: string) => string
+}
+
+function backgroundsFor(c: BookPalette): BookBackgrounds {
+  return {
+    navy: (at = '50% 45%', size = '80% 70%') =>
+      `radial-gradient(ellipse ${size} at ${at}, ${c.navy1} 0%, ${c.navy2} 36%, ${c.navy3} 68%, ${c.navy4} 100%)`,
+    mid: `radial-gradient(ellipse 80% 70% at 50% 42%, ${c.mid1} 0%, ${c.mid2} 34%, ${c.mid3} 66%, ${c.mid4} 100%)`,
+    pale: (at = '50% 45%') => `radial-gradient(ellipse 85% 75% at ${at}, ${c.pale0} 0%, ${c.pale1} 70%, ${c.pale2} 100%)`,
+  }
+}
+
+/** 'b' (CoverScript, BackScript) or 'a' (Main, BackCover). */
+export type CoverStyle = 'a' | 'b'
+
+export interface BookTheme {
+  id: string
+  label: string
+  color: BookPalette
+  shade: BookShade
+  mat: Record<MatTone, MatStyle>
+  bg: BookBackgrounds
+  /** The cover a book gets until someone picks one (cover_choice.style). */
+  coverStyle: CoverStyle
+}
+
+function makeTheme(id: string, label: string, color: BookPalette, shade: BookShade, coverStyle: CoverStyle): BookTheme {
+  return { id, label, color, shade, mat: matsFor(color, shade), bg: backgroundsFor(color), coverStyle }
+}
+
+export const DEFAULT_THEME = 'navy'
+
+/** Every theme a book can use, by book_books.theme. */
+export const THEMES: Record<string, BookTheme> = {
+  navy: makeTheme('navy', 'Navy', NAVY, NAVY_SHADE, 'b'),
+}
+
+/** The theme for a book_books.theme value; unknown or empty values get the default. */
+export function bookTheme(id: string | null | undefined): BookTheme {
+  return (id && THEMES[id]) || THEMES[DEFAULT_THEME]
+}
+
+/** Set by BookPageView and BookCoverView from the book's theme. */
+export const BookThemeContext = createContext<BookTheme>(THEMES[DEFAULT_THEME])
+
+/** The current page's theme: { color, shade, mat, bg, coverStyle }. */
+export function useBookTheme(): BookTheme {
+  return useContext(BookThemeContext)
+}
 
 export const FONT = {
   script: "'Great Vibes', cursive",

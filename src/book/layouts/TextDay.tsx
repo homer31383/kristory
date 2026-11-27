@@ -1,9 +1,10 @@
 import { Decor, EntryHeader, Facts, Folio, Leaf, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { BG, pad } from './style'
-import { COLOR, alpha } from '../tokens'
+import { pad } from './style'
+import { alpha, useBookTheme } from '../tokens'
 
 /** TextDay.dc.html: navy, text-led, one wide photo, gold drop cap. Also the continuation page (no photo, no drop cap). */
 export default function TextDay({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   return (
     <PageFrame background={BG.navy('45% 45%')} color={COLOR.cream}>
       <Decor>

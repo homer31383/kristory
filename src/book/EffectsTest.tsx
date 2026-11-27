@@ -1,6 +1,9 @@
 import { useMemo, type CSSProperties, type ReactNode } from 'react'
 import { PageFrame } from './layouts/parts'
-import { COLOR, FONT, alpha } from './tokens'
+import { DEFAULT_THEME, FONT, alpha, bookTheme, useBookTheme } from './tokens'
+
+/** The proof sheet's canvas photo uses the default theme's colors. */
+const COLOR = bookTheme(DEFAULT_THEME).color
 
 /**
  * A test sheet for the print route (?test=effects). Each cell isolates one
@@ -48,6 +51,7 @@ function useTestImage(): string {
 }
 
 function Cell({ label, children, dark = false }: { label: string; children: ReactNode; dark?: boolean }) {
+  const { color: COLOR } = useBookTheme()
   return (
     <div style={{ position: 'relative', border: `1px solid ${COLOR.pale2}`, background: dark ? COLOR.ink : COLOR.white, overflow: 'hidden' }}>
       <svg viewBox="0 0 200 150" width="100%" height="138" style={{ display: 'block' }} aria-hidden="true">
@@ -59,6 +63,7 @@ function Cell({ label, children, dark = false }: { label: string; children: Reac
 }
 
 function HtmlCell({ label, children, dark = false, style }: { label: string; children: ReactNode; dark?: boolean; style?: CSSProperties }) {
+  const { color: COLOR } = useBookTheme()
   return (
     <div style={{ position: 'relative', height: 140, border: `1px solid ${COLOR.pale2}`, background: dark ? COLOR.ink : COLOR.white, overflow: 'hidden', ...style }}>
       {children}
@@ -68,6 +73,7 @@ function HtmlCell({ label, children, dark = false, style }: { label: string; chi
 }
 
 export function EffectsTest() {
+  const { color: COLOR } = useBookTheme()
   const img = useTestImage()
   return (
     <PageFrame background={COLOR.white} color={COLOR.ink}>

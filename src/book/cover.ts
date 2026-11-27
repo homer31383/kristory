@@ -1,5 +1,7 @@
 import type { Book } from '../types'
 import type { CoverStyle, CoverData } from './layouts'
+import { bookDateLine } from './layouts/cover'
+import { bookTheme } from './tokens'
 import type { BookPhoto, ItemView } from './model'
 import type { PagePhoto } from './paginate'
 
@@ -19,6 +21,26 @@ function lastSentence(text: string): string {
   return s.length > 160 ? s.slice(0, 157).trimEnd() + '...' : s
 }
 
+export const DEFAULT_COVER_TITLE = 'The Kristory'
+export const DEFAULT_BYLINE = 'Chris & Krista'
+
+export type BookWordingFields = Pick<
+  Book,
+  'title' | 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'theme' | 'date_from' | 'date_to'
+>
+
+/** The words a book prints on its covers, title page and dedication. */
+export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 'subtitle' | 'byline' | 'dateLine' | 'dedication' | 'theme'> {
+  return {
+    title: (book.cover_title ?? '').trim() || book.title.trim(),
+    subtitle: (book.subtitle ?? '').trim(),
+    byline: (book.byline ?? '').trim(),
+    dateLine: book.cover_date_line == null ? bookDateLine(book.date_from, book.date_to) : book.cover_date_line.trim(),
+    dedication: (book.dedication ?? '').trim(),
+    theme: book.theme,
+  }
+}
+
 /**
  * What the title page and covers show. cover_choice wins; otherwise the
  * front photo is the first included day's hero, the back photo the last
@@ -35,9 +57,9 @@ export function buildCoverData(book: Book, views: ItemView[], photoById: Map<str
     front
   const lastText = [...included].reverse().find((v) => v.words > 0)
   return {
-    style: choice.style === 'a' ? 'a' : 'b',
+    style: choice.style === 'a' || choice.style === 'b' ? choice.style : bookTheme(book.theme).coverStyle,
     cover: {
-      subtitle: choice.subtitle || book.title,
+      ...bookWording(book),
       frontPhoto: asSlot(front),
       backPhoto: asSlot(back),
       backQuote: choice.back_quote || (lastText ? lastSentence(lastText.sections.map((s) => s.visible).join(' ')) : ''),

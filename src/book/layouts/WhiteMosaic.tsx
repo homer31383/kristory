@@ -1,8 +1,9 @@
 import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, TextBlocks, type LayoutProps } from './parts'
-import { COLOR } from '../tokens'
+import { useBookTheme } from '../tokens'
 
 /** WhiteMosaic.dc.html: white, four photos in a 2 x 2 grid, one line about the day. */
 export default function WhiteMosaic({ page }: LayoutProps) {
+  const { color: COLOR } = useBookTheme()
   return (
     <PageFrame background={COLOR.white} color={COLOR.ink}>
       <Decor>

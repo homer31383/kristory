@@ -1,9 +1,10 @@
 import { Decor, EntryHeader, Facts, Folio, Leaf, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { BG, pad } from './style'
-import { COLOR } from '../tokens'
+import { pad } from './style'
+import { useBookTheme } from '../tokens'
 
 /** TwoAuthors.dc.html: pale blue-gray, both authors' text, two photos. */
 export default function TwoAuthors({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   return (
     <PageFrame background={BG.pale()} color={COLOR.ink}>
       <Decor>

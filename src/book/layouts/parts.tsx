@@ -4,7 +4,7 @@ import { photoPixels, type AuthorKey } from '../model'
 import type { BookPage, PageBlock, PagePhoto } from '../paginate'
 import { MeasureContext, PageContext, PhotoSourceContext } from './measure'
 import { photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
-import { COLOR, FONT, MAT, SHADE, TYPE } from '../tokens'
+import { FONT, TYPE, useBookTheme, type BookPalette } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
 
 /**
@@ -71,10 +71,9 @@ export function Dot({ x, y, color }: { x: number; y: number; color: string }) {
 
 // ── Header ───────────────────────────────────────────────────────────────────
 
-const BADGE: Record<Tone, Record<AuthorKey, string>> = {
-  light: { chris: COLOR.chris, krista: COLOR.kristaDeep },
-  dark: { chris: COLOR.chrisLight, krista: COLOR.kristaLight },
-  mid: { chris: COLOR.chrisLight, krista: COLOR.kristaLight },
+function badgeColor(COLOR: BookPalette, tone: Tone, author: AuthorKey): string {
+  if (tone === 'light') return author === 'krista' ? COLOR.kristaDeep : COLOR.chris
+  return author === 'krista' ? COLOR.kristaLight : COLOR.chrisLight
 }
 
 function badgeStyle(color: string): CSSProperties {
@@ -105,6 +104,7 @@ export function EntryHeader({
   tone: Tone
   marginBottom?: number
 }) {
+  const { color: COLOR } = useBookTheme()
   const light = tone === 'light'
   const initial = (a: AuthorKey) => (a === 'chris' ? 'C' : 'K')
   // As designed, plus two guards for long dates in narrow columns (BandText):
@@ -118,11 +118,11 @@ export function EntryHeader({
         {scriptDate(entryDate, 'EEEE')}
       </span>
       {badges.length === 1 ? (
-        <span style={{ ...badgeStyle(BADGE[tone][badges[0]]), marginLeft: 'auto', alignSelf: 'center' }}>{initial(badges[0])}</span>
+        <span style={{ ...badgeStyle(badgeColor(COLOR, tone, badges[0])), marginLeft: 'auto', alignSelf: 'center' }}>{initial(badges[0])}</span>
       ) : badges.length > 1 ? (
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignSelf: 'center' }}>
           {badges.map((a) => (
-            <span key={a} style={badgeStyle(BADGE[tone][a])}>{initial(a)}</span>
+            <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a))}>{initial(a)}</span>
           ))}
         </div>
       ) : null}
@@ -171,6 +171,7 @@ export function TextBlocks({
   dropCap?: boolean
   startIndex?: number
 }) {
+  const { color: COLOR } = useBookTheme()
   const scale = useContext(PageContext).textScale
   return (
     <>
@@ -179,7 +180,7 @@ export function TextBlocks({
         const style: CSSProperties = {
           margin: `${i === 0 ? firstMargin : gap}px 0 0 0`,
           paddingLeft: 14,
-          borderLeft: `3px solid ${ruleColor(b.author, tone)}`,
+          borderLeft: `3px solid ${ruleColor(COLOR, b.author, tone)}`,
           fontSize: TYPE.bodySize,
           lineHeight: TYPE.bodyLine,
           whiteSpace: 'pre-line',
@@ -233,6 +234,7 @@ export function Facts({
   marginTop: number
   border: string
 }) {
+  const { color: COLOR } = useBookTheme()
   if (facts.length === 0) return null
   const labelColor = tone === 'light' ? COLOR.labelOnLight : COLOR.gold
   return (
@@ -276,6 +278,7 @@ export function Photo({
   height: number
   style?: CSSProperties
 }) {
+  const { shade: SHADE, mat: MAT } = useBookTheme()
   const measuring = useContext(MeasureContext)
   const { mat } = useContext(PageContext)
   const source = useContext(PhotoSourceContext)

@@ -1,9 +1,10 @@
 import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { BG, pad } from './style'
-import { COLOR, SHADE } from '../tokens'
+import { pad } from './style'
+import { useBookTheme } from '../tokens'
 
 /** NavyFrame.dc.html: navy, one framed portrait with a caption. */
 export default function NavyFrame({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG, shade: SHADE } = useBookTheme()
   return (
     <PageFrame background={BG.navy()} color={COLOR.cream}>
       <Decor>

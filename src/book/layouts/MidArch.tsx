@@ -1,9 +1,10 @@
 import { Decor, Folio, Leaf, PageFrame, Photo, Sprig, type LayoutProps } from './parts'
-import { BG, balance, scriptDate } from './style'
-import { COLOR, FONT } from '../tokens'
+import { balance, scriptDate } from './style'
+import { FONT, useBookTheme } from '../tokens'
 
 /** MidArch.dc.html: mid blue, one arch-cropped portrait, script pull quote. */
 export default function MidArch({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   const sep = ' · '
   return (
     <PageFrame background={BG.mid} color={COLOR.ivory}>

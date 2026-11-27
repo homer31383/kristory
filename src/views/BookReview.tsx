@@ -3,18 +3,16 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { format, formatDistanceToNow, parse } from 'date-fns'
 import {
   useBookItemsRealtime,
-  useDeleteBook,
   useKristoryUsers,
   usePhotoSizeBackfill,
   useSyncBookItems,
-  useUpdateBook,
   useUpdateBookItems,
 } from '../hooks/useBooks'
+import { BookThemeContext, bookTheme } from '../book/tokens'
 import { useBookPagination } from '../hooks/useBookPagination'
 import type { ItemView } from '../book/model'
 import type { BookPage, ItemFlag } from '../book/paginate'
 import { AuthorBadge, FlagChip, PageThumb } from '../book/components'
-import type { Book, BookAuthors } from '../types'
 
 const inputStyle = {
   backgroundColor: 'var(--input-bg)',
@@ -45,7 +43,6 @@ export default function BookReview() {
   const { data: users = [] } = useKristoryUsers()
   const updateItems = useUpdateBookItems(bookId ?? '')
   const [filter, setFilter] = useState<Filter>('all')
-  const [showSettings, setShowSettings] = useState(false)
 
   useBookItemsRealtime(bookId)
   useSyncBookItems(book, entries, items)
@@ -104,142 +101,143 @@ export default function BookReview() {
   }
 
   return (
-    <div className="pb-24">
-      {/* Header */}
-      <div className="flex items-center gap-2 mb-3">
-        <button
-          onClick={() => navigate('/book')}
-          className="w-10 h-10 flex items-center justify-center rounded-lg cursor-pointer flex-shrink-0"
-          style={{ color: 'var(--text-secondary)' }}
-          aria-label="All books"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </button>
-        <h1 className="flex-1 min-w-0 text-xl font-bold truncate" style={{ fontFamily: "'Playfair Display', serif", color: 'var(--text-primary)' }}>
-          {book.title}
-        </h1>
-        <button
-          onClick={() => navigate(`/book/${book.id}/preview`)}
-          className="px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer"
-          style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
-        >
-          Preview
-        </button>
-        <button
-          onClick={() => navigate(`/book/${book.id}/crops`)}
-          className="px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer"
-          style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
-        >
-          Crops
-        </button>
-        <button
-          onClick={() => navigate(`/book/${book.id}/print`)}
-          className="hidden md:block px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer"
-          style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
-        >
-          Print
-        </button>
-        <button
-          onClick={() => setShowSettings(!showSettings)}
-          className="px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer"
-          style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
-        >
-          Settings
-        </button>
-      </div>
-
-      {showSettings && <BookSettings book={book} onDeleted={() => navigate('/book')} />}
-
-      {/* Summary and page meter */}
-      <div className="rounded-xl border p-4 mb-4" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}>
-        <div className="text-sm font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
-          {includedCount} of {views.length} entries, {pageCount} pages
-        </div>
-        <div className="h-2 rounded-full overflow-hidden mb-1.5" style={{ backgroundColor: 'var(--border-card)' }}>
-          <div
-            className="h-full rounded-full transition-all"
-            style={{
-              width: `${Math.min(100, (pageCount / book.page_limit) * 100)}%`,
-              backgroundColor: over ? '#E0504A' : 'var(--accent)',
-            }}
-          />
-        </div>
-        <div className="flex justify-between text-xs" style={{ color: over ? '#E0504A' : 'var(--text-secondary)' }}>
-          <span>
-            {over ? `${pageCount - book.page_limit} pages over the ${book.page_limit} page limit` : `${book.page_limit - pageCount} pages left of ${book.page_limit}`}
-          </span>
-          <span style={{ color: 'var(--text-secondary)' }}>{doneCount} of {includedCount} done</span>
-        </div>
-        {pagination && !measured && (
-          <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
-            Loading the book fonts. Page counts are estimates until they load.
-          </p>
-        )}
-        {measuring && (
-          <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
-            Measuring older photos ({measuring.done} of {measuring.total}). Layouts and DPI flags fill in as it goes.
-          </p>
-        )}
-      </div>
-
-      {pagination && (
-        <Filmstrip pages={pagination.pages} onPick={scrollToItem} />
-      )}
-
-      <BulkActions views={views} onSetIncluded={setIncluded} />
-
-      {/* Filters */}
-      <div className="flex gap-1.5 overflow-x-auto mb-3 -mx-1 px-1">
-        {FILTERS.map((f) => (
+    <BookThemeContext.Provider value={bookTheme(book.theme)}>
+      <div className="pb-24">
+        {/* Header */}
+        <div className="flex items-center gap-2 mb-3">
           <button
-            key={f.value}
-            onClick={() => setFilter(f.value)}
-            className="px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer border"
-            style={{
-              borderColor: filter === f.value ? 'var(--accent)' : 'var(--border-card)',
-              backgroundColor: filter === f.value ? 'var(--accent)' : 'var(--bg-card)',
-              color: filter === f.value ? 'white' : 'var(--text-secondary)',
-            }}
+            onClick={() => navigate('/book')}
+            className="w-10 h-10 flex items-center justify-center rounded-lg cursor-pointer flex-shrink-0"
+            style={{ color: 'var(--text-secondary)' }}
+            aria-label="All books"
           >
-            {f.label}
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
           </button>
-        ))}
-      </div>
+          <h1 className="flex-1 min-w-0 text-xl font-bold truncate" style={{ fontFamily: "'Playfair Display', serif", color: 'var(--text-primary)' }}>
+            {book.title}
+          </h1>
+          <button
+            onClick={() => navigate(`/book/${book.id}/preview`)}
+            className="px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer"
+            style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
+          >
+            Preview
+          </button>
+          <button
+            onClick={() => navigate(`/book/${book.id}/crops`)}
+            className="px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer"
+            style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
+          >
+            Crops
+          </button>
+          <button
+            onClick={() => navigate(`/book/${book.id}/print`)}
+            className="hidden md:block px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer"
+            style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
+          >
+            Print
+          </button>
+          <button
+            onClick={() => navigate(`/book/${book.id}/settings`)}
+            className="px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer"
+            style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
+          >
+            Settings
+          </button>
+        </div>
 
-      <p className="text-xs mb-2 md:hidden" style={{ color: 'var(--text-muted)' }}>
-        Swipe left to skip an entry, right to put it back.
-      </p>
 
-      {visible.length === 0 ? (
-        <p className="text-sm text-center py-8" style={{ color: 'var(--text-muted)' }}>
-          {views.length === 0 ? 'No journal entries in this range.' : 'Nothing here.'}
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {visible.map((v) => (
-            <EntryRow
-              key={v.item.id}
-              view={v}
-              flags={flagsOf(v)}
-              pages={pageRange(pagination?.pagesByItem.get(v.item.id))}
-              changedBy={v.item.updated_by ? userName.get(v.item.updated_by) ?? null : null}
-              onToggleIncluded={() => setIncluded([v.item.id], !v.item.included)}
-              onToggleDone={() => updateItems.mutate({ ids: [v.item.id], patch: { done: !v.item.done } })}
-              onOpenJournal={() => navigate(`/journal/${v.entry.entry_date}`)}
-              onEdit={() => navigate(`/book/${book.id}/entry/${v.item.id}`)}
+        {/* Summary and page meter */}
+        <div className="rounded-xl border p-4 mb-4" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}>
+          <div className="text-sm font-semibold mb-2" style={{ color: 'var(--text-primary)' }}>
+            {includedCount} of {views.length} entries, {pageCount} pages
+          </div>
+          <div className="h-2 rounded-full overflow-hidden mb-1.5" style={{ backgroundColor: 'var(--border-card)' }}>
+            <div
+              className="h-full rounded-full transition-all"
+              style={{
+                width: `${Math.min(100, (pageCount / book.page_limit) * 100)}%`,
+                backgroundColor: over ? '#E0504A' : 'var(--accent)',
+              }}
             />
+          </div>
+          <div className="flex justify-between text-xs" style={{ color: over ? '#E0504A' : 'var(--text-secondary)' }}>
+            <span>
+              {over ? `${pageCount - book.page_limit} pages over the ${book.page_limit} page limit` : `${book.page_limit - pageCount} pages left of ${book.page_limit}`}
+            </span>
+            <span style={{ color: 'var(--text-secondary)' }}>{doneCount} of {includedCount} done</span>
+          </div>
+          {pagination && !measured && (
+            <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+              Loading the book fonts. Page counts are estimates until they load.
+            </p>
+          )}
+          {measuring && (
+            <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
+              Measuring older photos ({measuring.done} of {measuring.total}). Layouts and DPI flags fill in as it goes.
+            </p>
+          )}
+        </div>
+
+        {pagination && (
+          <Filmstrip pages={pagination.pages} onPick={scrollToItem} />
+        )}
+
+        <BulkActions views={views} onSetIncluded={setIncluded} />
+
+        {/* Filters */}
+        <div className="flex gap-1.5 overflow-x-auto mb-3 -mx-1 px-1">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              onClick={() => setFilter(f.value)}
+              className="px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer border"
+              style={{
+                borderColor: filter === f.value ? 'var(--accent)' : 'var(--border-card)',
+                backgroundColor: filter === f.value ? 'var(--accent)' : 'var(--bg-card)',
+                color: filter === f.value ? 'white' : 'var(--text-secondary)',
+              }}
+            >
+              {f.label}
+            </button>
           ))}
         </div>
-      )}
 
-      {bookTrip && (
-        <p className="text-xs mt-4 text-center" style={{ color: 'var(--text-muted)' }}>
-          Entries come from the trip "{bookTrip.title}".
+        <p className="text-xs mb-2 md:hidden" style={{ color: 'var(--text-muted)' }}>
+          Swipe left to skip an entry, right to put it back.
         </p>
-      )}
-    </div>
+
+        {visible.length === 0 ? (
+          <p className="text-sm text-center py-8" style={{ color: 'var(--text-muted)' }}>
+            {views.length === 0 ? 'No journal entries in this range.' : 'Nothing here.'}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {visible.map((v) => (
+              <EntryRow
+                key={v.item.id}
+                view={v}
+                flags={flagsOf(v)}
+                pages={pageRange(pagination?.pagesByItem.get(v.item.id))}
+                changedBy={v.item.updated_by ? userName.get(v.item.updated_by) ?? null : null}
+                onToggleIncluded={() => setIncluded([v.item.id], !v.item.included)}
+                onToggleDone={() => updateItems.mutate({ ids: [v.item.id], patch: { done: !v.item.done } })}
+                onOpenJournal={() => navigate(`/journal/${v.entry.entry_date}`)}
+                onEdit={() => navigate(`/book/${book.id}/entry/${v.item.id}`)}
+              />
+            ))}
+          </div>
+        )}
+
+        {bookTrip && (
+          <p className="text-xs mt-4 text-center" style={{ color: 'var(--text-muted)' }}>
+            Entries come from the trip "{bookTrip.title}".
+          </p>
+        )}
+      </div>
+    </BookThemeContext.Provider>
   )
 }
 
@@ -374,97 +372,6 @@ function BulkActions({ views, onSetIncluded }: { views: ItemView[]; onSetInclude
 }
 
 // ── Book settings ────────────────────────────────────────────────────────────
-
-function BookSettings({ book, onDeleted }: { book: Book; onDeleted: () => void }) {
-  const updateBook = useUpdateBook()
-  const deleteBook = useDeleteBook()
-  const [title, setTitle] = useState(book.title)
-  const [dateFrom, setDateFrom] = useState(book.date_from ?? '')
-  const [dateTo, setDateTo] = useState(book.date_to ?? '')
-  const [authors, setAuthors] = useState<BookAuthors>(book.include_authors)
-  const [pageLimit, setPageLimit] = useState(book.page_limit)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-
-  const save = () => {
-    updateBook.mutate({
-      id: book.id,
-      patch: {
-        title: title.trim() || book.title,
-        include_authors: authors,
-        page_limit: pageLimit > 0 ? pageLimit : book.page_limit,
-        ...(book.trip_id ? {} : dateFrom && dateTo && dateFrom <= dateTo ? { date_from: dateFrom, date_to: dateTo } : {}),
-      },
-    })
-  }
-
-  return (
-    <div className="rounded-xl border p-4 mb-4 space-y-3" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}>
-      <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border p-2.5 text-sm" style={inputStyle} aria-label="Title" />
-      {!book.trip_id && (
-        <div className="flex gap-3">
-          <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="flex-1 min-w-0 rounded-lg border p-2.5 text-sm" style={inputStyle} aria-label="From" />
-          <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="flex-1 min-w-0 rounded-lg border p-2.5 text-sm" style={inputStyle} aria-label="To" />
-        </div>
-      )}
-      <div className="flex gap-2">
-        {(['both', 'chris', 'krista'] as const).map((a) => (
-          <button
-            key={a}
-            onClick={() => setAuthors(a)}
-            className="flex-1 py-2 rounded-lg text-xs font-medium border cursor-pointer"
-            style={{
-              borderColor: authors === a ? 'var(--accent)' : 'var(--border-card)',
-              backgroundColor: authors === a ? 'var(--accent)' : 'transparent',
-              color: authors === a ? 'white' : 'var(--text-primary)',
-            }}
-          >
-            {a === 'both' ? 'Both' : a === 'chris' ? 'Chris only' : 'Krista only'}
-          </button>
-        ))}
-      </div>
-      <div className="flex items-center gap-2">
-        <label className="text-xs" style={{ color: 'var(--text-secondary)' }}>Page limit</label>
-        <input type="number" min={2} step={2} value={pageLimit} onChange={(e) => setPageLimit(Number(e.target.value) || 0)} className="w-24 rounded-lg border p-2 text-sm" style={inputStyle} />
-        <span className="text-xs ml-auto" style={{ color: 'var(--text-muted)' }}>{book.trim_size.replace('x', ' x ')} in</span>
-      </div>
-      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-        A wider range adds the new days to the book. A narrower one hides days outside it but keeps their choices.
-      </p>
-      <div className="flex gap-2">
-        <button
-          onClick={save}
-          disabled={updateBook.isPending}
-          className="flex-1 py-2 rounded-lg text-sm font-medium text-white cursor-pointer disabled:opacity-50"
-          style={{ backgroundColor: 'var(--accent)' }}
-        >
-          {updateBook.isPending ? 'Saving…' : 'Save'}
-        </button>
-        {confirmDelete ? (
-          <button
-            onClick={() => deleteBook.mutate(book.id, { onSuccess: onDeleted })}
-            className="flex-1 py-2 rounded-lg text-sm font-medium text-white cursor-pointer"
-            style={{ backgroundColor: '#E0504A' }}
-          >
-            Delete for good
-          </button>
-        ) : (
-          <button
-            onClick={() => setConfirmDelete(true)}
-            className="py-2 px-3 rounded-lg text-sm font-medium border cursor-pointer"
-            style={{ borderColor: 'var(--border-card)', color: '#E0504A' }}
-          >
-            Delete book
-          </button>
-        )}
-      </div>
-      {confirmDelete && (
-        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Deletes the book and its choices. Journal entries and photos are not touched.
-        </p>
-      )}
-    </div>
-  )
-}
 
 // ── One entry row ────────────────────────────────────────────────────────────
 

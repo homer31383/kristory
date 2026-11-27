@@ -2,11 +2,12 @@ import { useContext } from 'react'
 import { PhotoSourceContext } from './measure'
 import type { CoverData } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Sprig } from './parts'
-import { BG, balance, photoUrl } from './style'
-import { COLOR, FONT, alpha } from '../tokens'
+import { balance, lengthScale, photoUrl } from './style'
+import { FONT, alpha, useBookTheme } from '../tokens'
 
 /** BackScript.dc.html: cover option B, back. The quote's last two words are set in gold script. */
 export default function BackScript({ cover }: { cover: CoverData }) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   const source = useContext(PhotoSourceContext)
   const photo = cover.backPhoto
   const words = cover.backQuote.trim().split(/\s+/)
@@ -56,8 +57,10 @@ export default function BackScript({ cover }: { cover: CoverData }) {
           )}
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <p style={{ margin: 0, fontFamily: FONT.script, fontSize: 44, lineHeight: 1, color: COLOR.gold }}>The Kristory</p>
-          <p style={{ margin: 0, fontSize: 12, letterSpacing: '0.32em', textTransform: 'uppercase', color: COLOR.cream }}>Chris &amp; Krista</p>
+          <p style={{ margin: 0, fontFamily: FONT.script, fontSize: Math.round(44 * lengthScale(cover.title, 14, 0.5)), lineHeight: 1, textAlign: 'center', color: COLOR.gold, ...balance }}>{cover.title}</p>
+          {cover.byline && (
+            <p style={{ margin: 0, fontSize: 12, letterSpacing: '0.32em', textTransform: 'uppercase', color: COLOR.cream }}>{cover.byline}</p>
+          )}
         </div>
       </div>
     </PageFrame>

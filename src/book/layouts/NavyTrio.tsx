@@ -1,9 +1,9 @@
 import { Decor, EntryHeader, Folio, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { BG } from './style'
-import { COLOR } from '../tokens'
+import { useBookTheme } from '../tokens'
 
 /** NavyTrio.dc.html: navy, three tall portrait photos, the middle one dropped 28 px. */
 export default function NavyTrio({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   return (
     <PageFrame background={BG.navy()} color={COLOR.cream}>
       <Decor>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { format, parse } from 'date-fns'
 import { useBookItemsRealtime, useUpdateBookItems } from '../hooks/useBooks'
+import { BookThemeContext, bookTheme } from '../book/tokens'
 import { useBookPagination } from '../hooks/useBookPagination'
 import { LAYOUTS, matTone } from '../book/catalog'
 import { cropOf, type CropValue, type Size } from '../book/crop'
@@ -123,88 +124,90 @@ export default function BookCrops() {
   const active = open ? placed.find((p) => p.key === open) ?? null : null
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: 'var(--bg-page)', color: 'var(--text-primary)' }}>
-      <BookDefs />
-      <div className="sticky top-0 z-20 border-b" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}>
-        <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => navigate(`/book/${book.id}`)}
-            className="w-9 h-9 flex items-center justify-center rounded-lg cursor-pointer flex-shrink-0"
-            style={{ color: 'var(--text-secondary)' }}
-            aria-label="Back to the book"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M15 18l-6-6 6-6" />
-            </svg>
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold truncate">Crops</div>
-            <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-              {book.title} · {placed.length} photos · {flaggedCount} flagged
+    <BookThemeContext.Provider value={bookTheme(book.theme)}>
+      <div className="min-h-screen" style={{ backgroundColor: 'var(--bg-page)', color: 'var(--text-primary)' }}>
+        <BookDefs />
+        <div className="sticky top-0 z-20 border-b" style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}>
+          <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => navigate(`/book/${book.id}`)}
+              className="w-9 h-9 flex items-center justify-center rounded-lg cursor-pointer flex-shrink-0"
+              style={{ color: 'var(--text-secondary)' }}
+              aria-label="Back to the book"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold truncate">Crops</div>
+              <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                {book.title} · {placed.length} photos · {flaggedCount} flagged
+              </div>
             </div>
+            <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+              <input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} style={{ accentColor: 'var(--accent)' }} />
+              Flagged only
+            </label>
           </div>
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
-            <input type="checkbox" checked={onlyFlagged} onChange={(e) => setOnlyFlagged(e.target.checked)} style={{ accentColor: 'var(--accent)' }} />
-            Flagged only
-          </label>
         </div>
-      </div>
 
-      <div className="max-w-6xl mx-auto px-4 py-4">
-        {shown.length === 0 ? (
-          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-            {onlyFlagged ? 'No photo is flagged.' : 'No photos are placed in this book yet.'}
-          </p>
-        ) : (
-          <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
-            {shown.map((p) => (
-              <button
-                key={p.key + p.page.number}
-                onClick={() => setOpen(p.key)}
-                className="flex flex-col items-center gap-1 p-2 rounded-xl border cursor-pointer text-left"
-                style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
-              >
-                <div className="w-full flex items-center justify-center" style={{ height: 130 }}>
-                  <SlotThumb
-                    photo={p.photo}
-                    slotIn={p.slotIn}
-                    crop={cropOfPlaced(p)}
-                    mat={matTone(p.page.layout)}
-                    width={Math.round(Math.min(130, (130 * p.slotIn.w) / p.slotIn.h))}
-                  />
-                </div>
-                <div className="w-full text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                  p. {p.page.number}
-                  {p.page.entryDate && ` · ${format(parse(p.page.entryDate, 'yyyy-MM-dd', new Date()), 'MMM d')}`}
-                </div>
-                {p.flags.length > 0 && (
-                  <div className="w-full flex flex-wrap gap-1">
-                    {p.flags.map((f) => (
-                      <FlagChip key={f.kind} flag={f} />
-                    ))}
+        <div className="max-w-6xl mx-auto px-4 py-4">
+          {shown.length === 0 ? (
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+              {onlyFlagged ? 'No photo is flagged.' : 'No photos are placed in this book yet.'}
+            </p>
+          ) : (
+            <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+              {shown.map((p) => (
+                <button
+                  key={p.key + p.page.number}
+                  onClick={() => setOpen(p.key)}
+                  className="flex flex-col items-center gap-1 p-2 rounded-xl border cursor-pointer text-left"
+                  style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
+                >
+                  <div className="w-full flex items-center justify-center" style={{ height: 130 }}>
+                    <SlotThumb
+                      photo={p.photo}
+                      slotIn={p.slotIn}
+                      crop={cropOfPlaced(p)}
+                      mat={matTone(p.page.layout)}
+                      width={Math.round(Math.min(130, (130 * p.slotIn.w) / p.slotIn.h))}
+                    />
                   </div>
-                )}
-              </button>
-            ))}
-          </div>
+                  <div className="w-full text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    p. {p.page.number}
+                    {p.page.entryDate && ` · ${format(parse(p.page.entryDate, 'yyyy-MM-dd', new Date()), 'MMM d')}`}
+                  </div>
+                  {p.flags.length > 0 && (
+                    <div className="w-full flex flex-wrap gap-1">
+                      {p.flags.map((f) => (
+                        <FlagChip key={f.kind} flag={f} />
+                      ))}
+                    </div>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {active && coverData && (
+          <CropSheet
+            placed={active}
+            crop={cropOfPlaced(active)}
+            onChange={(c) => setCrop(active, c)}
+            onClose={() => {
+              flush.current()
+              setOpen(null)
+            }}
+            onOpenEntry={() => navigate(`/book/${book.id}/entry/${active.itemId}`)}
+            page={applyCrops(active.page, cropsFor(active.page, local))}
+            cover={coverData.cover}
+          />
         )}
       </div>
-
-      {active && coverData && (
-        <CropSheet
-          placed={active}
-          crop={cropOfPlaced(active)}
-          onChange={(c) => setCrop(active, c)}
-          onClose={() => {
-            flush.current()
-            setOpen(null)
-          }}
-          onOpenEntry={() => navigate(`/book/${book.id}/entry/${active.itemId}`)}
-          page={applyCrops(active.page, cropsFor(active.page, local))}
-          cover={coverData.cover}
-        />
-      )}
-    </div>
+    </BookThemeContext.Provider>
   )
 }
 

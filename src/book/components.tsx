@@ -1,20 +1,16 @@
 import { format, parse } from 'date-fns'
 import { getStorageUrl } from '../lib/helpers'
 import { LAYOUTS, type PageTone } from './catalog'
-import { AUTHOR_COLORS, type AuthorKey } from './model'
+import type { AuthorKey } from './model'
 import type { BookPage, ItemFlag } from './paginate'
-import { COLOR, alpha } from './tokens'
-
-export const BOOK_NAVY =
-  `radial-gradient(ellipse 72% 64% at 50% 47%, ${COLOR.navy1} 0%, ${COLOR.navy2} 36%, ${COLOR.navy3} 68%, ${COLOR.navy4} 100%)`
-export const BOOK_CREAM = COLOR.cream
-export const BOOK_GOLD_DARK = COLOR.gold
+import { alpha, useBookTheme, type BookTheme } from './tokens'
 
 export function AuthorBadge({ author, size = 20 }: { author: AuthorKey; size?: number }) {
+  const { color: COLOR } = useBookTheme()
   return (
     <span
       className="inline-flex items-center justify-center rounded-full font-semibold text-white flex-shrink-0"
-      style={{ width: size, height: size, fontSize: size * 0.5, backgroundColor: AUTHOR_COLORS[author] }}
+      style={{ width: size, height: size, fontSize: size * 0.5, backgroundColor: COLOR[author] }}
       title={author === 'chris' ? 'Chris' : 'Krista'}
     >
       {author === 'chris' ? 'C' : 'K'}
@@ -23,6 +19,7 @@ export function AuthorBadge({ author, size = 20 }: { author: AuthorKey; size?: n
 }
 
 export function FlagChip({ flag }: { flag: ItemFlag }) {
+  const { color: COLOR } = useBookTheme()
   const hard = flag.severity === 'hard'
   return (
     <span
@@ -37,13 +34,23 @@ export function FlagChip({ flag }: { flag: ItemFlag }) {
   )
 }
 
-const TONE_BG: Record<PageTone, string> = {
-  white: COLOR.white,
-  pale: `radial-gradient(ellipse 85% 75% at 50% 45%, ${COLOR.pale0} 0%, ${COLOR.pale1} 70%, ${COLOR.pale2} 100%)`,
-  navy: BOOK_NAVY,
-  mid: `radial-gradient(ellipse 80% 70% at 50% 42%, ${COLOR.mid1} 0%, ${COLOR.mid2} 34%, ${COLOR.mid3} 66%, ${COLOR.mid4} 100%)`,
-  photo: COLOR.navyDeep,
-  indigo: COLOR.plum,
+/** A thumbnail's background for its layout's tone, in the current theme. */
+function toneBackground(t: BookTheme, tone: PageTone): string {
+  const c = t.color
+  switch (tone) {
+    case 'white':
+      return c.white
+    case 'pale':
+      return t.bg.pale()
+    case 'navy':
+      return t.bg.navy('50% 47%', '72% 64%')
+    case 'mid':
+      return t.bg.mid
+    case 'photo':
+      return c.navyDeep
+    case 'indigo':
+      return c.plum
+  }
 }
 
 /**
@@ -60,6 +67,8 @@ export function PageThumb({
   size: number
   onClick?: () => void
 }) {
+  const theme = useBookTheme()
+  const COLOR = theme.color
   const layout = LAYOUTS[page.layout]
   const dark = layout.tone !== 'white' && layout.tone !== 'pale'
   const box = layout.textBox
@@ -72,7 +81,7 @@ export function PageThumb({
       type="button"
       onClick={onClick}
       className="relative overflow-hidden flex-shrink-0 cursor-pointer"
-      style={{ width: size, height: size, background: TONE_BG[layout.tone], boxShadow: '0 1px 3px rgba(0,0,0,0.18)' }}
+      style={{ width: size, height: size, background: toneBackground(theme, layout.tone), boxShadow: '0 1px 3px rgba(0,0,0,0.18)' }}
       title={`Page ${page.number}: ${layout.label}`}
     >
       {page.photos.map(({ photo, focalX, focalY }, j) => {
@@ -99,7 +108,7 @@ export function PageThumb({
       {page.entryDate && page.layout !== 'two-quiet' && (
         <div
           className="absolute left-0 right-0 text-center truncate px-1"
-          style={{ top: '3%', fontSize: Math.max(7, size * 0.07), color: dark ? BOOK_GOLD_DARK : COLOR.dateOnLight }}
+          style={{ top: '3%', fontSize: Math.max(7, size * 0.07), color: dark ? COLOR.gold : COLOR.dateOnLight }}
         >
           {format(parse(page.entryDate, 'yyyy-MM-dd', new Date()), 'MMM d')}
         </div>
@@ -120,12 +129,12 @@ export function PageThumb({
           />
         ))}
 
-      {(page.kind === 'title' || page.kind === 'chapter') && (
+      {(page.kind === 'title' || page.kind === 'dedication' || page.kind === 'chapter') && (
         <div
           className="absolute inset-x-0 text-center px-1 truncate"
-          style={{ top: page.kind === 'title' ? '40%' : '12%', fontSize: Math.max(8, size * 0.09), color: dark ? BOOK_CREAM : COLOR.ink, fontStyle: 'italic' }}
+          style={{ top: page.kind === 'title' ? '40%' : '12%', fontSize: Math.max(8, size * 0.09), color: dark ? COLOR.cream : COLOR.ink, fontStyle: 'italic' }}
         >
-          {page.kind === 'title' ? 'The Kristory' : page.trip?.title}
+          {page.kind === 'title' ? 'Title page' : page.kind === 'dedication' ? 'Dedication' : page.trip?.title}
         </div>
       )}
 

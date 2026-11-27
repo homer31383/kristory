@@ -1,9 +1,10 @@
 import type { CoverData } from './cover'
 import { balance } from './style'
-import { COLOR, FONT, alpha } from '../tokens'
+import { FONT, alpha, useBookTheme } from '../tokens'
 
 /** BackCover.dc.html: the older back cover, option A. */
 export default function BackCover({ cover }: { cover: CoverData }) {
+  const { color: COLOR } = useBookTheme()
   return (
     <div style={{ width: 672, height: 672, boxSizing: 'border-box', padding: 36, background: COLOR.plum, color: COLOR.paper, fontFamily: FONT.body }}>
       <div style={{ height: '100%', boxSizing: 'border-box', border: `1px solid ${alpha(COLOR.paper, 0.5)}`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 28, padding: '44px 48px' }}>
@@ -14,8 +15,10 @@ export default function BackCover({ cover }: { cover: CoverData }) {
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: COLOR.kristaLight }} />
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <p style={{ margin: 0, fontFamily: FONT.display, fontWeight: 700, fontSize: 20, color: COLOR.paper }}>The Kristory</p>
-          <p style={{ margin: 0, fontSize: 12, letterSpacing: '0.3em', textTransform: 'uppercase', color: COLOR.lavender }}>Chris &amp; Krista</p>
+          <p style={{ margin: 0, fontFamily: FONT.display, fontWeight: 700, fontSize: 20, textAlign: 'center', color: COLOR.paper, ...balance }}>{cover.title}</p>
+          {cover.byline && (
+            <p style={{ margin: 0, fontSize: 12, letterSpacing: '0.3em', textTransform: 'uppercase', color: COLOR.lavender }}>{cover.byline}</p>
+          )}
         </div>
       </div>
     </div>

@@ -37,6 +37,7 @@ const BookPreview = lazy(() => import('./views/BookPreview'))
 const BookPrint = lazy(() => import('./views/BookPrint'))
 const BookEntryEditor = lazy(() => import('./views/BookEntryEditor'))
 const BookCrops = lazy(() => import('./views/BookCrops'))
+const BookSettings = lazy(() => import('./views/BookSettings'))
 
 function Lazy({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p className="text-sm py-8 text-center" style={{ color: 'var(--text-muted)' }}>Loading...</p>}>{children}</Suspense>
@@ -173,6 +174,7 @@ function AppRoutes() {
         <Route path="/baby" element={<Baby />} />
         <Route path="/book" element={<Lazy><BookBuilder /></Lazy>} />
         <Route path="/book/:bookId" element={<Lazy><BookReview /></Lazy>} />
+        <Route path="/book/:bookId/settings" element={<Lazy><BookSettings /></Lazy>} />
         <Route path="/settings" element={<Settings />} />
       </Route>
     </Routes>

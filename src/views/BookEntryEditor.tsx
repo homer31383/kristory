@@ -12,6 +12,7 @@ import {
   useReplaceWithOriginal,
   useUpdateBookItems,
 } from '../hooks/useBooks'
+import { BookThemeContext, bookTheme } from '../book/tokens'
 import { useBookPagination } from '../hooks/useBookPagination'
 import { getStorageUrl } from '../lib/helpers'
 import { LAYOUTS, isEntryLayout, matTone, rankLayouts, type LayoutId } from '../book/catalog'
@@ -182,169 +183,171 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
   const pageSize = Math.min(previewWidth, 560)
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: 'var(--bg-page)', color: 'var(--text-primary)' }}>
-      <BookDefs />
-      {/* Header */}
-      <div className="sticky top-0 z-20 border-b" style={{ ...card }}>
-        <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => navigate(`/book/${bookId}`)}
-            className="w-9 h-9 flex items-center justify-center rounded-lg cursor-pointer flex-shrink-0"
-            style={{ color: 'var(--text-secondary)' }}
-            aria-label="Back to the book"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M15 18l-6-6 6-6" />
-            </svg>
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold truncate">{date ? format(date, 'EEE, MMM d, yyyy') : 'Entry'}</div>
-            <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-              {book.title}
-              {pages.length > 0 && ` · p. ${pages[0].number}${pages.length > 1 ? `-${pages[pages.length - 1].number}` : ''}`}
+    <BookThemeContext.Provider value={bookTheme(book.theme)}>
+      <div className="min-h-screen" style={{ backgroundColor: 'var(--bg-page)', color: 'var(--text-primary)' }}>
+        <BookDefs />
+        {/* Header */}
+        <div className="sticky top-0 z-20 border-b" style={{ ...card }}>
+          <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => navigate(`/book/${bookId}`)}
+              className="w-9 h-9 flex items-center justify-center rounded-lg cursor-pointer flex-shrink-0"
+              style={{ color: 'var(--text-secondary)' }}
+              aria-label="Back to the book"
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M15 18l-6-6 6-6" />
+              </svg>
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold truncate">{date ? format(date, 'EEE, MMM d, yyyy') : 'Entry'}</div>
+              <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                {book.title}
+                {pages.length > 0 && ` · p. ${pages[0].number}${pages.length > 1 ? `-${pages[pages.length - 1].number}` : ''}`}
+              </div>
             </div>
+            <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={saved.included}
+                onChange={(e) => updateItems.mutate({ ids: [itemId], patch: { included: e.target.checked } })}
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              In book
+            </label>
+            <label className="flex items-center gap-1.5 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={saved.done}
+                onChange={(e) => updateItems.mutate({ ids: [itemId], patch: { done: e.target.checked } })}
+                style={{ accentColor: 'var(--accent)' }}
+              />
+              Done
+            </label>
+            <button onClick={() => prev && goTo(prev)} disabled={!prev} className={smallButton} style={{ borderColor: 'var(--border-card)' }}>
+              Previous
+            </button>
+            <button onClick={() => next && goTo(next)} disabled={!next} className={smallButton} style={{ borderColor: 'var(--border-card)' }}>
+              Next
+            </button>
           </div>
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
-            <input
-              type="checkbox"
-              checked={saved.included}
-              onChange={(e) => updateItems.mutate({ ids: [itemId], patch: { included: e.target.checked } })}
-              style={{ accentColor: 'var(--accent)' }}
-            />
-            In book
-          </label>
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
-            <input
-              type="checkbox"
-              checked={saved.done}
-              onChange={(e) => updateItems.mutate({ ids: [itemId], patch: { done: e.target.checked } })}
-              style={{ accentColor: 'var(--accent)' }}
-            />
-            Done
-          </label>
-          <button onClick={() => prev && goTo(prev)} disabled={!prev} className={smallButton} style={{ borderColor: 'var(--border-card)' }}>
-            Previous
-          </button>
-          <button onClick={() => next && goTo(next)} disabled={!next} className={smallButton} style={{ borderColor: 'var(--border-card)' }}>
-            Next
-          </button>
-        </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 py-4 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-6">
-        {/* Banners */}
-        <div className="md:col-span-2 space-y-2">
-          {theirs && (
-            <Banner>
-              {userName.get(saved.updated_by ?? '') ?? 'Someone'} changed this entry.
-              <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={() => { setFields(null); setBase(null) }}>
-                Load their version
-              </button>
-              <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={() => setBase(savedJson)}>
-                Keep mine
-              </button>
-            </Banner>
-          )}
-          {saveError && (
-            <Banner>
-              Could not save: {saveError}
-              <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={() => { setSaveError(null); setBase(savedJson) }}>
-                Try again
-              </button>
-            </Banner>
-          )}
-          {!saved.included && <Banner>This entry is skipped. Turn on "In book" to place it.</Banner>}
         </div>
 
-        {/* Live pages */}
-        <div className="md:sticky md:top-16 md:self-start mb-4 md:mb-0">
-          <div ref={previewRef} className="w-full">
-            {pageSize > 0 && pages.length > 0 && (
-              <div className="flex flex-col items-center gap-3">
-                {pages.map((p) => (
-                  <div key={p.number} className="flex flex-col items-center gap-1">
-                    <ScaledPage page={p} cover={coverData.cover} size={pageSize} />
-                    <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                      Page {p.number} · {LAYOUTS[p.layout].label}
-                      {p.textScale && p.textScale < 1 ? ' · smaller type' : ''}
-                    </span>
-                  </div>
+        <div className="max-w-6xl mx-auto px-4 py-4 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-6">
+          {/* Banners */}
+          <div className="md:col-span-2 space-y-2">
+            {theirs && (
+              <Banner>
+                {userName.get(saved.updated_by ?? '') ?? 'Someone'} changed this entry.
+                <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={() => { setFields(null); setBase(null) }}>
+                  Load their version
+                </button>
+                <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={() => setBase(savedJson)}>
+                  Keep mine
+                </button>
+              </Banner>
+            )}
+            {saveError && (
+              <Banner>
+                Could not save: {saveError}
+                <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={() => { setSaveError(null); setBase(savedJson) }}>
+                  Try again
+                </button>
+              </Banner>
+            )}
+            {!saved.included && <Banner>This entry is skipped. Turn on "In book" to place it.</Banner>}
+          </div>
+
+          {/* Live pages */}
+          <div className="md:sticky md:top-16 md:self-start mb-4 md:mb-0">
+            <div ref={previewRef} className="w-full">
+              {pageSize > 0 && pages.length > 0 && (
+                <div className="flex flex-col items-center gap-3">
+                  {pages.map((p) => (
+                    <div key={p.number} className="flex flex-col items-center gap-1">
+                      <ScaledPage page={p} cover={coverData.cover} size={pageSize} />
+                      <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                        Page {p.number} · {LAYOUTS[p.layout].label}
+                        {p.textScale && p.textScale < 1 ? ' · smaller type' : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            {flags.length > 0 && (
+              <div className="flex flex-wrap gap-1 mt-2 justify-center">
+                {flags.map((f) => (
+                  <FlagChip key={f.kind} flag={f} />
                 ))}
               </div>
             )}
           </div>
-          {flags.length > 0 && (
-            <div className="flex flex-wrap gap-1 mt-2 justify-center">
-              {flags.map((f) => (
-                <FlagChip key={f.kind} flag={f} />
-              ))}
-            </div>
-          )}
-        </div>
 
-        <div className="space-y-4 min-w-0">
-          <PhotoTray
-            entryDate={entry?.entry_date ?? null}
-            entryPhotos={(entry?.photos ?? []).map((p) => ({ ...p, entry_date: entry!.entry_date }))}
-            slots={slots}
-            photoById={photoById}
-            selectedId={selectedId}
-            onSelect={setSelected}
-            onMove={move}
-            onRemove={(i) => setSlots(slots.filter((_, k) => k !== i))}
-            onAdd={addPhoto}
-          />
-
-          {selectedId && (
-            <CropPanel
-              photo={photoById.get(selectedId) ?? null}
-              pages={pages}
-              photoId={selectedId}
-              crop={cropOf(slots.find((s) => s.photo_id === selectedId))}
-              onChange={(c) => setCrop(selectedId, c)}
-              book={book}
-              isHero={slots[0]?.photo_id === selectedId}
+          <div className="space-y-4 min-w-0">
+            <PhotoTray
+              entryDate={entry?.entry_date ?? null}
+              entryPhotos={(entry?.photos ?? []).map((p) => ({ ...p, entry_date: entry!.entry_date }))}
+              slots={slots}
+              photoById={photoById}
+              selectedId={selectedId}
+              onSelect={setSelected}
+              onMove={move}
+              onRemove={(i) => setSlots(slots.filter((_, k) => k !== i))}
+              onAdd={addPhoto}
             />
-          )}
 
-          {view && (
-            <LayoutPicker
-              view={view}
-              book={book}
-              fit={fit}
-              crops={crops}
-              cover={coverData.cover}
-              value={isEntryLayout(current.layout_override) ? current.layout_override : null}
-              onChange={(id) => edit((f) => ({ ...f, layout_override: id }))}
-            />
-          )}
+            {selectedId && (
+              <CropPanel
+                photo={photoById.get(selectedId) ?? null}
+                pages={pages}
+                photoId={selectedId}
+                crop={cropOf(slots.find((s) => s.photo_id === selectedId))}
+                onChange={(c) => setCrop(selectedId, c)}
+                book={book}
+                isHero={slots[0]?.photo_id === selectedId}
+              />
+            )}
 
-          <Section title="Caption">
-            <textarea
-              value={current.caption_override ?? ''}
-              onChange={(e) => edit((f) => ({ ...f, caption_override: e.target.value || null }))}
-              rows={2}
-              placeholder="A line for the photo"
-              className="w-full px-3 py-2 rounded-lg border text-sm"
-              style={{ backgroundColor: 'var(--input-bg)', borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
-            />
-            <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-              Shows on Full photo and Navy framed portrait pages, and as the quote on Arch photo pages.
-            </p>
-          </Section>
+            {view && (
+              <LayoutPicker
+                view={view}
+                book={book}
+                fit={fit}
+                crops={crops}
+                cover={coverData.cover}
+                value={isEntryLayout(current.layout_override) ? current.layout_override : null}
+                onChange={(id) => edit((f) => ({ ...f, layout_override: id }))}
+              />
+            )}
 
-          {view && (
-            <TextEditor
-              sections={view.sections}
-              hiddenText={current.hidden_text}
-              onChange={(sectionId, text, change) =>
-                edit((f) => ({ ...f, hidden_text: rewriteHidden(f.hidden_text, sectionId, text, change) }))
-              }
-            />
-          )}
+            <Section title="Caption">
+              <textarea
+                value={current.caption_override ?? ''}
+                onChange={(e) => edit((f) => ({ ...f, caption_override: e.target.value || null }))}
+                rows={2}
+                placeholder="A line for the photo"
+                className="w-full px-3 py-2 rounded-lg border text-sm"
+                style={{ backgroundColor: 'var(--input-bg)', borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
+              />
+              <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                Shows on Full photo and Navy framed portrait pages, and as the quote on Arch photo pages.
+              </p>
+            </Section>
+
+            {view && (
+              <TextEditor
+                sections={view.sections}
+                hiddenText={current.hidden_text}
+                onChange={(sectionId, text, change) =>
+                  edit((f) => ({ ...f, hidden_text: rewriteHidden(f.hidden_text, sectionId, text, change) }))
+                }
+              />
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </BookThemeContext.Provider>
   )
 }
 

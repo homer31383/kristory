@@ -1,11 +1,11 @@
 import { getStorageUrl } from '../../lib/helpers'
 import { dateRangeLabel } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Photo, Sprig, type LayoutProps } from './parts'
-import { BG } from './style'
-import { COLOR, FONT } from '../tokens'
+import { FONT, useBookTheme } from '../tokens'
 
 /** Opener.dc.html: navy trip chapter opener, always on a right-hand page. */
 export default function Opener({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   const trip = page.trip
   const title = trip?.title ?? page.chapter
   // The design sets "Greenport" (9 letters) at 118 px across the page; longer names step down to fit.

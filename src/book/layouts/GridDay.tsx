@@ -1,8 +1,9 @@
 import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, TextBlocks, type LayoutProps } from './parts'
-import { COLOR } from '../tokens'
+import { useBookTheme } from '../tokens'
 
 /** GridDay.dc.html: white, one large photo and two small. */
 export default function GridDay({ page }: LayoutProps) {
+  const { color: COLOR } = useBookTheme()
   return (
     <PageFrame background={COLOR.white} color={COLOR.ink}>
       <Decor>

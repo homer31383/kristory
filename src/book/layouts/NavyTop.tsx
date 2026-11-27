@@ -1,9 +1,10 @@
 import { Decor, EntryHeader, Folio, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { BG, pad } from './style'
-import { COLOR } from '../tokens'
+import { pad } from './style'
+import { useBookTheme } from '../tokens'
 
 /** NavyTop.dc.html: navy, one landscape photo bleeding off the top. */
 export default function NavyTop({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   return (
     <PageFrame background={BG.navy()} color={COLOR.cream}>
       <Decor>

@@ -2,16 +2,21 @@ import { useContext } from 'react'
 import { PhotoSourceContext } from './measure'
 import type { CoverData } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Sprig } from './parts'
-import { BG, photoUrl } from './style'
-import { COLOR, FONT, alpha } from '../tokens'
+import { balance, lengthScale, photoUrl, splitWordmark } from './style'
+import { FONT, alpha, useBookTheme } from '../tokens'
 
 /**
  * CoverScript.dc.html: cover option B, front. Navy, flowing script, a faint
  * photo behind, gold K with a sketched outline (filters bk-sk1, bk-sk2).
  */
 export default function CoverScript({ cover }: { cover: CoverData }) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   const source = useContext(PhotoSourceContext)
   const photo = cover.frontPhoto
+  const mark = splitWordmark(cover.title)
+  // The design sets "ristory" (7 letters) at 118 px; longer titles step down.
+  const k = lengthScale(mark.rest, 7, 0.4)
+  const initialSize = Math.round(230 * Math.max(0.6, Math.sqrt(k)))
   return (
     <PageFrame background={BG.navy('50% 47%', '72% 64%')} color={COLOR.cream}>
       {photo && (
@@ -53,20 +58,27 @@ export default function CoverScript({ cover }: { cover: CoverData }) {
         <Dot x={360} y={640} color={COLOR.coral} />
       </Decor>
       <div style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '120px 60px 52px 60px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <p style={{ margin: 0, fontFamily: FONT.script, fontSize: 56, lineHeight: 1, color: COLOR.cream }}>The</p>
-        <h1 style={{ margin: 0, display: 'flex', alignItems: 'baseline', fontFamily: FONT.script, fontWeight: 400, lineHeight: 1 }}>
-          <span style={{ position: 'relative', display: 'inline-block', fontSize: 230, color: COLOR.gold, marginRight: 4 }}>
-            K
-            <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, color: 'transparent', WebkitTextStroke: `1.5px ${COLOR.white}`, filter: 'url(#bk-sk1)' }}>K</span>
-            <span aria-hidden="true" style={{ position: 'absolute', left: 2, top: 1, color: 'transparent', WebkitTextStroke: `0.8px ${alpha(COLOR.white, 0.75)}`, filter: 'url(#bk-sk2)' }}>K</span>
+        {mark.lead && <p style={{ margin: 0, fontFamily: FONT.script, fontSize: 56, lineHeight: 1, color: COLOR.cream }}>{mark.lead}</p>}
+        <h1 style={{ margin: 0, display: 'flex', alignItems: 'baseline', justifyContent: 'center', fontFamily: FONT.script, fontWeight: 400, lineHeight: 1 }}>
+          <span style={{ position: 'relative', display: 'inline-block', fontSize: initialSize, color: COLOR.gold, marginRight: 4 }}>
+            {mark.initial}
+            <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, color: 'transparent', WebkitTextStroke: `1.5px ${COLOR.white}`, filter: 'url(#bk-sk1)' }}>{mark.initial}</span>
+            <span aria-hidden="true" style={{ position: 'absolute', left: 2, top: 1, color: 'transparent', WebkitTextStroke: `0.8px ${alpha(COLOR.white, 0.75)}`, filter: 'url(#bk-sk2)' }}>{mark.initial}</span>
           </span>
-          <span style={{ fontSize: 118, color: COLOR.cream }}>ristory</span>
+          <span style={{ fontSize: Math.round(118 * k), color: COLOR.cream, ...balance }}>{mark.rest}</span>
         </h1>
         <svg aria-hidden="true" viewBox="0 0 340 20" width="300" height="18" style={{ marginTop: -4 }}>
           <path d="M2 12 C 60 2, 120 20, 180 9 S 296 4, 338 11" stroke={COLOR.gold} strokeWidth="2" fill="none" strokeLinecap="round" />
         </svg>
-        <p style={{ margin: '20px 0 0 0', fontFamily: FONT.script, fontSize: 42, lineHeight: 1, color: COLOR.gold }}>{cover.subtitle}</p>
-        <p style={{ margin: 'auto 0 0 0', fontSize: 12, letterSpacing: '0.32em', textTransform: 'uppercase', color: COLOR.cream }}>Chris &amp; Krista</p>
+        {cover.subtitle && (
+          <p style={{ margin: '20px 0 0 0', fontFamily: FONT.script, fontSize: Math.round(42 * lengthScale(cover.subtitle, 22, 0.6)), lineHeight: 1.1, textAlign: 'center', color: COLOR.gold, ...balance }}>{cover.subtitle}</p>
+        )}
+        {cover.dateLine && (
+          <p style={{ margin: '16px 0 0 0', fontSize: 12, letterSpacing: '0.24em', textTransform: 'uppercase', color: COLOR.creamSoft }}>{cover.dateLine}</p>
+        )}
+        {cover.byline && (
+          <p style={{ margin: 'auto 0 0 0', fontSize: 12, letterSpacing: '0.32em', textTransform: 'uppercase', color: COLOR.cream }}>{cover.byline}</p>
+        )}
       </div>
     </PageFrame>
   )

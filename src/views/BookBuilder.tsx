@@ -1,7 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { format, parse } from 'date-fns'
-import { useBooks, useCreateBook, type NewBook } from '../hooks/useBooks'
+import { useBooks, useCreateBook, useDuplicateBook, type BookWording, type NewBook } from '../hooks/useBooks'
+import { DEFAULT_BYLINE, bookWording } from '../book/cover'
+import { bookDateLine } from '../book/layouts/cover'
+import { DEFAULT_THEME, bookTheme } from '../book/tokens'
+import { WordingFields, WordingPreview } from '../book/WordingForm'
 import { useTrips } from '../hooks/useTrips'
 import type { Book, BookAuthors } from '../types'
 
@@ -35,7 +39,9 @@ export default function BookBuilder() {
   const { data: books = [], isLoading } = useBooks()
   const { data: trips = [] } = useTrips()
   const createBook = useCreateBook()
+  const duplicateBook = useDuplicateBook()
   const [showForm, setShowForm] = useState(false)
+  const [copyError, setCopyError] = useState<string | null>(null)
 
   const [title, setTitle] = useState('')
   const [source, setSource] = useState<'range' | 'trip'>('range')
@@ -45,9 +51,38 @@ export default function BookBuilder() {
   const [authors, setAuthors] = useState<BookAuthors>('both')
   const [trimSize, setTrimSize] = useState('7x7')
   const [pageLimit, setPageLimit] = useState(140)
+  const [wording, setWording] = useState<BookWording>({
+    cover_title: null,
+    subtitle: '',
+    byline: DEFAULT_BYLINE,
+    dedication: null,
+    cover_date_line: null,
+  })
   const [error, setError] = useState<string | null>(null)
 
   const tripTitle = new Map(trips.map((t) => [t.id, t.title]))
+  const chosenTrip = trips.find((t) => t.id === tripId)
+  const rangeFrom = source === 'trip' ? chosenTrip?.start_date ?? null : dateFrom || null
+  const rangeTo = source === 'trip' ? chosenTrip?.end_date ?? null : dateTo || null
+
+  // The cover and title page as they will print, before there are photos.
+  const preview = useMemo(
+    () => ({
+      ...bookWording({ ...wording, title: title.trim() || 'Untitled', date_from: rangeFrom, date_to: rangeTo, theme: DEFAULT_THEME }),
+      backQuote: '',
+    }),
+    [wording, title, rangeFrom, rangeTo],
+  )
+
+  const handleDuplicate = async (book: Book) => {
+    setCopyError(null)
+    try {
+      await duplicateBook.mutateAsync(book)
+    } catch (err) {
+      console.error('[book] Duplicate failed:', err)
+      setCopyError(err instanceof Error ? err.message : 'Could not copy the book.')
+    }
+  }
 
   const canCreate =
     title.trim() !== '' &&
@@ -66,6 +101,12 @@ export default function BookBuilder() {
       include_authors: authors,
       trim_size: trimSize,
       page_limit: pageLimit,
+      // Stored, so renaming the book later does not change its cover.
+      cover_title: wording.cover_title?.trim() || title.trim(),
+      subtitle: wording.subtitle?.trim() ?? '',
+      byline: wording.byline?.trim() ?? '',
+      dedication: wording.dedication?.trim() || null,
+      cover_date_line: wording.cover_date_line == null ? null : wording.cover_date_line.trim(),
     }
     try {
       const book = await createBook.mutateAsync(input)
@@ -219,6 +260,17 @@ export default function BookBuilder() {
             </div>
           </div>
 
+          <div className="pt-1 space-y-3">
+            <div className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Cover and title page</div>
+            <WordingPreview cover={preview} style={bookTheme(DEFAULT_THEME).coverStyle} />
+            <WordingFields
+              value={wording}
+              onChange={(patch) => setWording((w) => ({ ...w, ...patch }))}
+              derivedDateLine={bookDateLine(rangeFrom, rangeTo)}
+              titlePlaceholder={title.trim() || 'Same as the title'}
+            />
+          </div>
+
           {error && <p className="text-xs" style={{ color: '#E0504A' }}>{error}</p>}
 
           <div className="flex gap-2">
@@ -258,24 +310,38 @@ export default function BookBuilder() {
         )
       ) : (
         <div className="space-y-3">
+          {copyError && <p className="text-xs" style={{ color: '#E0504A' }}>{copyError}</p>}
           {books.map((b) => (
-            <button
+            <div
               key={b.id}
-              onClick={() => navigate(`/book/${b.id}`)}
-              className="w-full text-left rounded-xl border p-4 flex items-center gap-3 transition-all duration-150 hover:shadow-md cursor-pointer"
+              className="rounded-xl border flex items-center transition-all duration-150 hover:shadow-md"
               style={{ backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }}
             >
-              <span className="text-2xl">📕</span>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{b.title}</div>
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                  {bookSubtitle(b, b.trip_id ? tripTitle.get(b.trip_id) : undefined)} · {b.trim_size.replace('x', ' x ')} in
+              <button
+                onClick={() => navigate(`/book/${b.id}`)}
+                className="flex-1 min-w-0 text-left p-4 flex items-center gap-3 cursor-pointer"
+              >
+                <span className="text-2xl">📕</span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>{b.title}</div>
+                  <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    {bookSubtitle(b, b.trip_id ? tripTitle.get(b.trip_id) : undefined)} · {b.trim_size.replace('x', ' x ')} in
+                  </div>
                 </div>
-              </div>
-              <svg className="w-4 h-4" style={{ color: 'var(--text-muted)' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
+                <svg className="w-4 h-4" style={{ color: 'var(--text-muted)' }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+              <button
+                onClick={() => handleDuplicate(b)}
+                disabled={duplicateBook.isPending}
+                className="mr-3 px-3 py-2 rounded-lg text-xs font-medium border cursor-pointer disabled:opacity-50 flex-shrink-0"
+                style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
+                title="Copy this book and its choices. Done flags start over; the journal is not touched."
+              >
+                {duplicateBook.isPending && duplicateBook.variables?.id === b.id ? 'Copying…' : 'Duplicate'}
+              </button>
+            </div>
           ))}
         </div>
       )}

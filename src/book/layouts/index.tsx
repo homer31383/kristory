@@ -5,10 +5,12 @@ import type { LayoutProps } from './parts'
 import type { CoverData } from './cover'
 import { PageContext } from './measure'
 import { matTone } from '../catalog'
+import { BookThemeContext, bookTheme, type CoverStyle } from '../tokens'
 import BandText from './BandText'
 import BackCover from './BackCover'
 import BackScript from './BackScript'
 import Blank from './Blank'
+import Dedication from './Dedication'
 import CoverScript from './CoverScript'
 import FullBleed from './FullBleed'
 import GridDay from './GridDay'
@@ -54,19 +56,29 @@ const PAGE_COMPONENTS: Partial<Record<LayoutId, ComponentType<LayoutProps>>> = {
 
 /** One interior page at 672 x 672 px. */
 export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData }) {
-  if (page.layout === 'title') return <Title subtitle={cover.subtitle} />
   const Component = PAGE_COMPONENTS[page.layout] ?? Blank
   return (
-    <PageContext.Provider value={{ textScale: page.textScale ?? 1, mat: matTone(page.layout) }}>
-      <Component page={page} />
-    </PageContext.Provider>
+    <BookThemeContext.Provider value={bookTheme(cover.theme)}>
+      {page.layout === 'title' ? (
+        <Title cover={cover} />
+      ) : page.layout === 'dedication' ? (
+        <Dedication cover={cover} />
+      ) : (
+        <PageContext.Provider value={{ textScale: page.textScale ?? 1, mat: matTone(page.layout) }}>
+          <Component page={page} />
+        </PageContext.Provider>
+      )}
+    </BookThemeContext.Provider>
   )
 }
 
-export type CoverStyle = 'a' | 'b'
+export type { CoverStyle } from '../tokens'
 
 /** The front or back cover, in option A (Main, BackCover) or B (CoverScript, BackScript). */
 export function BookCoverView({ which, style, cover }: { which: 'front' | 'back'; style: CoverStyle; cover: CoverData }) {
-  if (style === 'a') return which === 'front' ? <Main cover={cover} /> : <BackCover cover={cover} />
-  return which === 'front' ? <CoverScript cover={cover} /> : <BackScript cover={cover} />
+  const view =
+    style === 'a'
+      ? which === 'front' ? <Main cover={cover} /> : <BackCover cover={cover} />
+      : which === 'front' ? <CoverScript cover={cover} /> : <BackScript cover={cover} />
+  return <BookThemeContext.Provider value={bookTheme(cover.theme)}>{view}</BookThemeContext.Provider>
 }

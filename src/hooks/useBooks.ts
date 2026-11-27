@@ -81,7 +81,11 @@ export function useBook(bookId: string | undefined) {
   })
 }
 
-export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' | 'include_authors' | 'trim_size' | 'page_limit'>
+export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' | 'include_authors' | 'trim_size' | 'page_limit'> &
+  Partial<BookWording>
+
+/** The words a book prints on its covers, title page and dedication (migration 036). */
+export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line'>
 
 /** Creates the book, then drafts one item per entry. */
 export function useCreateBook() {
@@ -114,6 +118,61 @@ async function insertDrafts(rows: ReturnType<typeof draftItem>[]) {
       .upsert(part, { onConflict: 'book_id,entry_id', ignoreDuplicates: true })
     if (error) throw error
   }
+}
+
+/**
+ * Copies a book and every one of its items (included, photos, crops, hidden
+ * text, layout and caption overrides) into a new book named "Copy of ...",
+ * with every done flag reset. Journal entries, sections and photos are only
+ * referenced, never copied or changed. If an item insert fails, the new book
+ * is deleted again (its items cascade), so a failed copy leaves nothing.
+ */
+export function useDuplicateBook() {
+  const queryClient = useQueryClient()
+  const { user } = useUser()
+  return useMutation({
+    mutationFn: async (book: Book) => {
+      const { id: sourceId, created_at: _c, updated_at: _u, created_by: _b, ...settings } = book
+      const { data, error } = await supabase
+        .from('book_books')
+        .insert({
+          ...settings,
+          title: `Copy of ${book.title}`,
+          // The wordmark falls back to the title, so pin it before renaming.
+          cover_title: book.cover_title ?? book.title,
+          created_by: user?.id ?? null,
+        })
+        .select()
+        .single()
+      if (error) throw error
+      const copy = data as Book
+      try {
+        const items = await fetchPaged<BookItem>(
+          (from, to) => supabase.from('book_items').select('*').eq('book_id', sourceId).order('sort_key').range(from, to),
+          1000,
+        )
+        const now = new Date().toISOString()
+        const rows = items.map(({ id: _i, book_id: _bk, updated_at: _ua, updated_by: _ub, done: _d, ...rest }) => ({
+          ...rest,
+          book_id: copy.id,
+          done: false,
+          updated_by: user?.id ?? null,
+          updated_at: now,
+        }))
+        for (const part of chunk(rows, 200)) {
+          const { error: e } = await supabase.from('book_items').insert(part)
+          if (e) throw e
+        }
+      } catch (err) {
+        await supabase.from('book_books').delete().eq('id', copy.id)
+        throw err
+      }
+      return copy
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['books'] })
+    },
+  })
 }
 
 export function useUpdateBook() {

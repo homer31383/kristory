@@ -1,9 +1,9 @@
 import { Decor, EntryHeader, Folio, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { BG } from './style'
-import { COLOR } from '../tokens'
+import { useBookTheme } from '../tokens'
 
 /** SplitDay.dc.html: one tall portrait photo bleeding off the left, pale text panel. */
 export default function SplitDay({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   return (
     <PageFrame background={BG.pale('60% 45%')} color={COLOR.ink}>
       <Decor>

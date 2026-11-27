@@ -1,8 +1,9 @@
 import { Decor, EntryHeader, Folio, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { COLOR } from '../tokens'
+import { useBookTheme } from '../tokens'
 
 /** BandText.dc.html: white with pale bands, two portrait photos bleeding off the right edge. */
 export default function BandText({ page }: LayoutProps) {
+  const { color: COLOR } = useBookTheme()
   return (
     <PageFrame background={COLOR.white} color={COLOR.ink}>
       <Decor>

@@ -1,9 +1,10 @@
 import { Folio, PageFrame, Photo, TextBlocks, type LayoutProps } from './parts'
 import { pad, scriptDate } from './style'
-import { COLOR, FONT, alpha } from '../tokens'
+import { FONT, alpha, useBookTheme } from '../tokens'
 
 /** NavyPanel.dc.html: one full-bleed hero photo, navy text panel fading up from the bottom. */
 export default function NavyPanel({ page }: LayoutProps) {
+  const { color: COLOR } = useBookTheme()
   return (
     <PageFrame background={COLOR.navyDeep} color={COLOR.cream}>
       <div style={{ position: 'absolute', left: 0, top: 0 }}>

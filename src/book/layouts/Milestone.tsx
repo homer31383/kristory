@@ -1,9 +1,10 @@
 import { Decor, Folio, Leaf, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { BG, pad, scriptDate } from './style'
-import { COLOR, FONT, SHADE } from '../tokens'
+import { pad, scriptDate } from './style'
+import { FONT, useBookTheme } from '../tokens'
 
 /** Milestone.dc.html: mid blue, one framed photo, the entry as its caption, chapter folio. */
 export default function Milestone({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG, shade: SHADE } = useBookTheme()
   return (
     <PageFrame background={BG.mid} color={COLOR.ivory}>
       <Decor>

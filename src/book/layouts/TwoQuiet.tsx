@@ -1,6 +1,6 @@
 import { Decor, EntryHeader, Folio, PageFrame, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { BG, pad } from './style'
-import { COLOR, alpha } from '../tokens'
+import { pad } from './style'
+import { alpha, useBookTheme } from '../tokens'
 
 /**
  * Two short days on one page. Not in the design files: derived from
@@ -8,6 +8,7 @@ import { COLOR, alpha } from '../tokens'
  * days split by TextDay's own thin rule.
  */
 export default function TwoQuiet({ page }: LayoutProps) {
+  const { color: COLOR, bg: BG } = useBookTheme()
   const halves = page.quiet ?? []
   const starts = halves.map((_, k) => halves.slice(0, k).reduce((n, q) => n + q.blocks.length, 0))
   return (

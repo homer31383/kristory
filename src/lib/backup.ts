@@ -347,6 +347,12 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       bleed_in: b.bleed_in,
       page_limit: b.page_limit,
       cover_choice: b.cover_choice,
+      cover_title: b.cover_title ?? null,
+      subtitle: b.subtitle ?? null,
+      byline: b.byline ?? null,
+      dedication: b.dedication ?? null,
+      cover_date_line: b.cover_date_line ?? null,
+      theme: b.theme ?? null,
       items: raw.bookItems
         .filter((i: any) => i.book_id === b.id)
         .map((i: any) => ({
@@ -1008,7 +1014,7 @@ CREATE INDEX IF NOT EXISTS journal_media_entry_id_idx ON journal_media(entry_id)
 ALTER TABLE journal_media DISABLE ROW LEVEL SECURITY;
 
 -- ============================================
--- BOOK BUILDER (migration 034, household only)
+-- BOOK BUILDER (migrations 034 and 036, household only)
 -- ============================================
 
 CREATE TABLE IF NOT EXISTS book_books (
@@ -1022,6 +1028,12 @@ CREATE TABLE IF NOT EXISTS book_books (
   bleed_in numeric NOT NULL DEFAULT 0.125,
   page_limit integer NOT NULL DEFAULT 140 CHECK (page_limit > 0),
   cover_choice jsonb,
+  cover_title text,
+  subtitle text,
+  byline text NOT NULL DEFAULT 'Chris & Krista',
+  dedication text,
+  cover_date_line text,
+  theme text NOT NULL DEFAULT 'navy',
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()

@@ -303,8 +303,6 @@ export interface BookCoverChoice {
   style?: 'a' | 'b'
   photo_id?: string | null
   back_photo_id?: string | null
-  title?: string | null
-  subtitle?: string | null
   back_quote?: string | null
 }
 
@@ -319,6 +317,18 @@ export interface Book {
   bleed_in: number
   page_limit: number
   cover_choice: BookCoverChoice | null
+  /** The script wordmark on the covers and title page; null shows the title. */
+  cover_title: string | null
+  /** The italic line under the wordmark; null or empty shows none. */
+  subtitle: string | null
+  /** Small caps names, default "Chris & Krista"; empty shows none. */
+  byline: string
+  /** Printed on page 3 when filled in. */
+  dedication: string | null
+  /** Null derives it from the date range; empty hides it. */
+  cover_date_line: string | null
+  /** A key of THEMES in src/book/tokens.ts. */
+  theme: string
   created_by: string | null
   created_at: string
   updated_at: string

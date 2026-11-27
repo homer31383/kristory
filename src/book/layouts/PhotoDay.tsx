@@ -1,9 +1,10 @@
 import { Decor, EntryHeader, Facts, Folio, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
 import { pad } from './style'
-import { COLOR } from '../tokens'
+import { useBookTheme } from '../tokens'
 
 /** PhotoDay.dc.html: white, three photos (one wide, two small), text below. */
 export default function PhotoDay({ page }: LayoutProps) {
+  const { color: COLOR } = useBookTheme()
   return (
     <PageFrame background={COLOR.white} color={COLOR.ink}>
       <Decor>
