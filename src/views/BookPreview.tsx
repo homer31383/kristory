@@ -1,100 +1,273 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { format, parse } from 'date-fns'
 import { useBookPagination } from '../hooks/useBookPagination'
-import { useUpdateBook } from '../hooks/useBooks'
+import { useBookItemsRealtime, useUpdateBook } from '../hooks/useBooks'
 import { BookCoverView, BookDefs, BookPageView, type CoverStyle } from '../book/layouts'
 import { PAGE_PX } from '../book/layouts/parts'
 import { PhotoSourceContext } from '../book/layouts/measure'
+import { useTextFitter } from '../book/fit'
+import { applyCrops } from '../book/editing'
+import { cropOf, photoBox, type CropValue, type Size } from '../book/crop'
+import { photoPixels } from '../book/model'
+import { BookThemeContext, bookTheme } from '../book/tokens'
+import type { BookPage } from '../book/paginate'
+import { useItemDraft } from '../book/editor/useItemDraft'
+import type { EditorFrom } from './BookEntryEditor'
+import { lazyRetry } from '../lib/lazyRetry'
 
-type Slot = { key: string; label: string; node: ReactNode } | null
+// The edit panel (photo selector, crop, layout, caption, text) loads only when a page is edited.
+const ItemEditorPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.ItemEditorPanel })))
 
-function useIsWide() {
-  const query = '(min-width: 768px)'
-  const [wide, setWide] = useState(() => window.matchMedia(query).matches)
+type Slot = { key: string; label: string; node: ReactNode; page: BookPage | null } | null
+
+function useMedia(query: string) {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
     const mq = window.matchMedia(query)
-    const on = () => setWide(mq.matches)
+    const on = () => setMatch(mq.matches)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
-  }, [])
-  return wide
+  }, [query])
+  return match
 }
 
-/** Width and height of an element, kept current. */
+/**
+ * Width and height of an element, kept current. A callback ref, so it starts
+ * measuring whenever the element mounts (the stage is not there while the
+ * book loads).
+ */
 function useBoxSize<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
-  useLayoutEffect(() => {
-    const el = ref.current
+  const observer = useRef<ResizeObserver | null>(null)
+  const ref = useCallback((el: T | null) => {
+    observer.current?.disconnect()
+    observer.current = null
     if (!el) return
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
-    ro.observe(el)
-    return () => ro.disconnect()
+    const measure = () => setSize({ w: el.clientWidth, h: el.clientHeight })
+    measure()
+    observer.current = new ResizeObserver(measure)
+    observer.current.observe(el)
   }, [])
   return [ref, size] as const
 }
 
+/** A page that belongs to an item, so it can be edited (entry, continuation, custom chapter). */
+function editableItem(page: BookPage | null): string | null {
+  return page && page.itemIds.length > 0 ? page.itemIds[0] : null
+}
+
+const isTyping = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable="true"]')
+
+/** Height of the Edit button row under the pages. */
+const EDIT_ROW = 34
+const GOLD = '#D4A24C'
+
+interface Drag {
+  photoId: string
+  x: number
+  y: number
+  start: CropValue
+  /** Drawn photo and slot, in screen px at the start of the drag. */
+  box: Size
+  slot: Size
+  moved: boolean
+}
+
 /**
- * /book/:bookId/preview: the book as spreads (single pages on a phone),
- * each page rendered at 672 px and scaled to fit with a CSS transform.
+ * /book/:bookId/preview: the book as spreads (single pages on a phone), each
+ * page rendered at 672 px and scaled to fit with a CSS transform. It is also
+ * the place to fix pages: "Edit this page" (or E for the focused page) opens
+ * the editor beside the spread from 1100 px wide, or as a bottom sheet that
+ * keeps the page in view. Tapping a photo on a page selects it (on the page
+ * and in the photo selector, with its crop directly below); dragging the
+ * selected photo on the page moves its focal point. The page updates as the
+ * controls change and saves like the editor (700 ms, last save wins).
+ * ?page=N opens the spread with page N.
  */
 export default function BookPreview() {
-  const { bookId } = useParams<{ bookId: string }>()
+  const { bookId = '' } = useParams<{ bookId: string }>()
   const navigate = useNavigate()
-  const wide = useIsWide()
-  const { book, isLoading, error, pagination, coverData, measured } = useBookPagination(bookId)
+  const [params, setParams] = useSearchParams()
+  const wide = useMedia('(min-width: 768px)')
+  const docked = useMedia('(min-width: 1100px)')
+  const fit = useTextFitter()
+  useBookItemsRealtime(bookId)
+
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const draft = useItemDraft(bookId, editingId)
+  const { book, isLoading, error, items, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured } = useBookPagination(
+    bookId,
+    draft.structural,
+  )
   const updateBook = useUpdateBook()
   const [index, setIndex] = useState(0)
+  const [focusSlot, setFocusSlot] = useState(0)
   const [stageRef, stage] = useBoxSize<HTMLDivElement>()
   const touchX = useRef<number | null>(null)
+  const drag = useRef<Drag | null>(null)
+
+  // The edited item's pages carry its unsaved crops; nothing repaginates during a drag.
+  const pages = useMemo(() => {
+    if (!pagination) return []
+    if (!editingId) return pagination.pages
+    const mine = new Set(pagination.pagesByItem.get(editingId) ?? [])
+    return pagination.pages.map((p) => (mine.has(p.number) ? applyCrops(p, draft.crops) : p))
+  }, [pagination, editingId, draft.crops])
 
   const spreads = useMemo<Slot[][]>(() => {
     if (!pagination || !coverData) return []
     const { cover, style } = coverData
-    const front: Slot = { key: 'front', label: 'Front cover', node: <BookCoverView which="front" style={style} cover={cover} /> }
-    const back: Slot = { key: 'back', label: 'Back cover', node: <BookCoverView which="back" style={style} cover={cover} /> }
-    const pages: Slot[] = pagination.pages.map((p) => ({ key: `p${p.number}`, label: String(p.number), node: <BookPageView page={p} cover={cover} /> }))
-    if (!wide) return [front, ...pages, back].map((s) => [s])
+    const front: Slot = { key: 'front', label: 'Front cover', node: <BookCoverView which="front" style={style} cover={cover} />, page: null }
+    const back: Slot = { key: 'back', label: 'Back cover', node: <BookCoverView which="back" style={style} cover={cover} />, page: null }
+    const pageSlots: Slot[] = pages.map((p) => ({ key: `p${p.number}`, label: String(p.number), node: <BookPageView page={p} cover={cover} />, page: p }))
+    if (!wide) return [front, ...pageSlots, back].map((s) => [s])
     // Page 1 is a right page, so it opens alone; the last page closes alone.
-    const out: Slot[][] = [[null, front], [null, pages[0] ?? null]]
-    for (let i = 1; i < pages.length; i += 2) out.push([pages[i], pages[i + 1] ?? null])
+    const out: Slot[][] = [[null, front], [null, pageSlots[0] ?? null]]
+    for (let i = 1; i < pageSlots.length; i += 2) out.push([pageSlots[i], pageSlots[i + 1] ?? null])
     out.push([back, null])
     return out
-  }, [pagination, coverData, wide])
+  }, [pagination, coverData, wide, pages])
 
   const last = Math.max(0, spreads.length - 1)
   const at = Math.min(index, last)
-  const go = (d: number) => setIndex(Math.max(0, Math.min(last, at + d)))
+  const spread = spreads[at] ?? []
 
+  // ?page=N: open on that page's spread once the book is laid out, and keep the URL on the current spread.
+  const wanted = params.get('page')
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current || spreads.length === 0) return
+    opened.current = true
+    if (!wanted) return
+    const i = spreads.findIndex((sp) => sp.some((s) => s?.page?.number === Number(wanted)))
+    if (i >= 0) setIndex(i)
+  }, [spreads, wanted])
+  const shownPage = spread.find((s) => s?.page)?.page?.number ?? null
+  useEffect(() => {
+    if (!opened.current) return
+    const cur = params.get('page')
+    if (shownPage && cur !== String(shownPage)) setParams({ page: String(shownPage) }, { replace: true })
+    if (!shownPage && cur) setParams({}, { replace: true })
+  }, [shownPage, params, setParams])
+
+  const go = (d: number) => setIndex(Math.max(0, Math.min(last, at + d)))
+  const open = (itemId: string, photoId: string | null = null) => {
+    setEditingId(itemId)
+    setSelected(photoId)
+  }
+  const close = () => {
+    setEditingId(null)
+    setSelected(null)
+  }
+
+  // Keys: arrows turn the spread, E edits the focused page, Escape closes the editor. Not while typing.
+  const keys = useRef({ last, spread, focusSlot, editingId })
+  keys.current = { last, spread, focusSlot, editingId }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') setIndex((i) => Math.min(last, i + 1))
-      if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1))
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      const k = keys.current
+      if (e.key === 'ArrowRight') setIndex((i) => Math.min(k.last, i + 1))
+      else if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1))
+      else if (e.key === 'e' || e.key === 'E') {
+        const slots = k.spread
+        const target = editableItem(slots[k.focusSlot]?.page ?? null) ?? slots.map((s) => editableItem(s?.page ?? null)).find(Boolean) ?? null
+        if (target) {
+          e.preventDefault()
+          open(target)
+        }
+      } else if (e.key === 'Escape' && k.editingId) close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [last])
+  }, [])
 
   if (isLoading) return <Message>Loading the book...</Message>
   if (!book) return <Message>This book does not exist.</Message>
   if (error) return <Message>Could not load the book: {error.message}</Message>
 
-  const spread = spreads[at] ?? []
   const cols = spread.length || 1
   const gap = cols > 1 ? 2 : 0
-  const scale = stage.w && stage.h ? Math.min((stage.w - gap) / (cols * PAGE_PX), stage.h / PAGE_PX) : 0
+  const usableH = Math.max(0, stage.h - EDIT_ROW)
+  const scale = stage.w && usableH ? Math.min((stage.w - gap) / (cols * PAGE_PX), usableH / PAGE_PX) : 0
   const style: CoverStyle = coverData?.style ?? 'b'
-
   const setStyle = (next: CoverStyle) => {
     if (next === style) return
     updateBook.mutate({ id: book.id, patch: { cover_choice: { ...(book.cover_choice ?? {}), style: next } } })
   }
-
   const labels = spread.map((s) => s?.label).filter(Boolean).join(' and ')
 
-  return (
-    <div style={{ height: '100dvh', display: 'flex', flexDirection: 'column', background: '#2A2F3D', color: '#F2E8D5', fontFamily: 'Inter, sans-serif' }}>
-      <BookDefs />
+  // The selected photo: the one tapped, else the edited item's first.
+  const editSlots = draft.current?.photo_ids ?? []
+  const selectedId = editingId ? (selected && editSlots.some((s) => s.photo_id === selected) ? selected : editSlots[0]?.photo_id ?? null) : null
+
+  /** Which item on a page holds a photo (a page can hold two short entries). */
+  const ownerOf = (page: BookPage, photoId: string) =>
+    page.itemIds.find((id) => (id === editingId ? editSlots : items?.find((i) => i.id === id)?.photo_ids ?? []).some((s) => s.photo_id === photoId)) ?? null
+
+  const onPagePointerDown = (e: ReactPointerEvent<HTMLDivElement>, page: BookPage | null, slotIndex: number) => {
+    setFocusSlot(slotIndex)
+    const el = (e.target as Element).closest('[data-photo-id]') as HTMLElement | null
+    if (!el || !page) return
+    const photoId = el.dataset.photoId ?? ''
+    const owner = ownerOf(page, photoId)
+    if (!owner) return
+    if (owner !== editingId || photoId !== selectedId) {
+      // First tap selects; dragging starts on the selected photo.
+      open(owner, photoId)
+      return
+    }
+    const photo = photoById.get(photoId)
+    const px = photo ? photoPixels(photo) : null
+    if (!px) return
+    const start = cropOf(editSlots.find((s) => s.photo_id === photoId))
+    const r = el.getBoundingClientRect()
+    const slot = { w: r.width, h: r.height }
+    const b = photoBox(px, slot, start.focalX, start.focalY, start.zoom)
+    drag.current = { photoId, x: e.clientX, y: e.clientY, start, box: { w: b.w, h: b.h }, slot, moved: false }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    e.preventDefault()
+  }
+  const onPagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current
+    if (!d) return
+    const dx = e.clientX - d.x
+    const dy = e.clientY - d.y
+    if (!d.moved && Math.hypot(dx, dy) < 3) return
+    d.moved = true
+    // The photo follows the pointer: moving it right shows more of its left side.
+    const ox = d.box.w - d.slot.w
+    const oy = d.box.h - d.slot.h
+    const clamp = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000
+    draft.setCrop(d.photoId, {
+      ...d.start,
+      focalX: ox > 0.5 ? clamp(d.start.focalX - dx / ox) : d.start.focalX,
+      focalY: oy > 0.5 ? clamp(d.start.focalY - dy / oy) : d.start.focalY,
+    })
+  }
+  const endDrag = () => {
+    drag.current = null
+  }
+
+  const pageStyleCss = `
+    .bk-preview-page [data-photo-id] { cursor: pointer; }
+    ${selectedId ? `.bk-preview-page [data-photo-id="${CSS.escape(selectedId)}"] { outline: ${Math.max(3, 3 / (scale || 1))}px solid ${GOLD}; outline-offset: -${Math.max(3, 3 / (scale || 1))}px; touch-action: none; cursor: move; }` : ''}
+  `
+
+  const editing = !!editingId && !!coverData && !!draft.saved
+  const editItem = editingId ? items?.find((i) => i.id === editingId) : undefined
+  const editEntry = editItem?.entry_id ? entryById.get(editItem.entry_id) : undefined
+  const editDay = editItem?.kind === 'custom' ? draft.current?.custom_date : editEntry?.entry_date
+  const editTitle =
+    (editItem?.kind === 'custom' && draft.current?.custom_title?.trim()) ||
+    (editDay ? format(parse(editDay, 'yyyy-MM-dd', new Date()), 'EEE, MMM d, yyyy') : editItem?.kind === 'custom' ? 'Custom page' : 'Entry')
+  const editPages = editingId ? pagination?.pagesByItem.get(editingId) ?? [] : []
+  const siblings = editPages.length ? (pages[editPages[0] - 1]?.itemIds ?? []) : []
+
+  const viewer = (
+    <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '10px 16px' }}>
         <button onClick={() => navigate(`/book/${book.id}`)} style={chip(false)}>Back</button>
         <strong style={{ fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{book.title}</strong>
@@ -114,7 +287,11 @@ export default function BookPreview() {
       <div
         ref={stageRef}
         style={{ flex: 1, minHeight: 0, margin: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}
-        onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
+        onTouchStart={(e) => {
+          // A touch on the selected photo drags its crop, not the spread.
+          const onSelected = !!selectedId && (e.target as Element).closest?.('[data-photo-id]')?.getAttribute('data-photo-id') === selectedId
+          touchX.current = onSelected ? null : e.touches[0].clientX
+        }}
         onTouchEnd={(e) => {
           if (touchX.current === null) return
           const dx = e.changedTouches[0].clientX - touchX.current
@@ -125,18 +302,52 @@ export default function BookPreview() {
         {scale > 0 && (
           // The screen only needs the display copies, not the print copies.
           <PhotoSourceContext.Provider value="screen">
-          <div style={{ display: 'flex', gap }}>
-            {spread.map((s, i) => (
-              <div key={s?.key ?? `empty-${i}`} style={{ width: PAGE_PX * scale, height: PAGE_PX * scale, overflow: 'hidden', boxShadow: s ? '0 2px 12px rgba(0,0,0,0.45)' : 'none' }}>
-                {s && <div style={{ width: PAGE_PX, height: PAGE_PX, transform: `scale(${scale})`, transformOrigin: '0 0' }}>{s.node}</div>}
-              </div>
-            ))}
-          </div>
+            <style>{pageStyleCss}</style>
+            <div style={{ display: 'flex', gap }}>
+              {spread.map((s, i) => {
+                const target = editableItem(s?.page ?? null)
+                const isEditing = !!s?.page && !!editingId && s.page.itemIds.includes(editingId)
+                return (
+                  <div key={s?.key ?? `empty-${i}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                    <div
+                      className="bk-preview-page"
+                      onPointerDown={(e) => onPagePointerDown(e, s?.page ?? null, i)}
+                      onPointerMove={onPagePointerMove}
+                      onPointerUp={endDrag}
+                      onPointerCancel={endDrag}
+                      onPointerEnter={() => setFocusSlot(i)}
+                      style={{
+                        width: PAGE_PX * scale,
+                        height: PAGE_PX * scale,
+                        overflow: 'hidden',
+                        boxShadow: s ? (isEditing ? `0 0 0 2px ${GOLD}, 0 2px 12px rgba(0,0,0,0.45)` : '0 2px 12px rgba(0,0,0,0.45)') : 'none',
+                      }}
+                    >
+                      {s && <div style={{ width: PAGE_PX, height: PAGE_PX, transform: `scale(${scale})`, transformOrigin: '0 0' }}>{s.node}</div>}
+                    </div>
+                    <div style={{ height: EDIT_ROW - 6, display: 'flex', alignItems: 'center' }}>
+                      {target && (
+                        <button
+                          onClick={() => {
+                            setFocusSlot(i)
+                            open(target)
+                          }}
+                          style={{ ...chip(isEditing), padding: '3px 10px', fontSize: 11 }}
+                          title="Edit this page (E)"
+                        >
+                          {isEditing ? 'Editing' : 'Edit this page'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </PhotoSourceContext.Provider>
         )}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, padding: '10px 16px 16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, padding: '6px 16px 12px' }}>
         <button onClick={() => go(-1)} disabled={at === 0} style={{ ...chip(false), opacity: at === 0 ? 0.4 : 1 }} aria-label="Previous">
           Previous
         </button>
@@ -145,6 +356,80 @@ export default function BookPreview() {
           Next
         </button>
       </div>
+    </div>
+  )
+
+  const panel = editing && editingId && coverData && (
+    <div
+      style={{
+        backgroundColor: 'var(--bg-page)',
+        color: 'var(--text-primary)',
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 0,
+        ...(docked
+          ? { width: 440, flexShrink: 0, borderLeft: '1px solid var(--border-card)' }
+          : { height: '52dvh', flexShrink: 0, borderTopLeftRadius: 16, borderTopRightRadius: 16, boxShadow: '0 -6px 24px rgba(0,0,0,0.35)' }),
+      }}
+      role="dialog"
+      aria-label="Edit this page"
+    >
+      {!docked && <div style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--border-card)', margin: '8px auto 0' }} />}
+      <div className="flex items-center gap-2 px-4 py-2 border-b" style={{ borderColor: 'var(--border-card)' }}>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold truncate">{editTitle}</div>
+          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+            {editPages.length ? `Page ${editPages[0]}${editPages.length > 1 ? `-${editPages[editPages.length - 1]}` : ''}` : 'Not placed'}
+            {draft.saveError ? ' · not saved' : ''}
+          </div>
+        </div>
+        {siblings.length > 1 &&
+          siblings.map((id, k) => (
+            <button key={id} onClick={() => open(id)} className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer" style={{ borderColor: id === editingId ? 'var(--accent)' : 'var(--border-card)' }}>
+              Entry {k + 1}
+            </button>
+          ))}
+        <button
+          onClick={() => navigate(`/book/${book.id}/entry/${editingId}`, { state: { from: 'preview' } satisfies EditorFrom })}
+          className="px-2.5 py-1 rounded-lg border text-xs cursor-pointer"
+          style={{ borderColor: 'var(--border-card)' }}
+        >
+          Full editor
+        </button>
+        <button onClick={close} className="px-2.5 py-1 rounded-lg text-xs font-medium text-white cursor-pointer" style={{ backgroundColor: 'var(--accent)' }}>
+          Done
+        </button>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16 }}>
+        <BookThemeContext.Provider value={bookTheme(book.theme)}>
+          <Suspense fallback={<p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading the editor...</p>}>
+            <ItemEditorPanel
+              bookId={bookId}
+              book={book}
+              itemId={editingId}
+              draft={draft}
+              view={viewById.get(editingId)}
+              entry={editEntry}
+              pagination={pagination}
+              cover={coverData.cover}
+              photoById={photoById}
+              bookPhotos={bookPhotos ?? []}
+              fit={fit}
+              selectedId={selectedId}
+              onSelect={setSelected}
+              toggles
+            />
+          </Suspense>
+        </BookThemeContext.Provider>
+      </div>
+    </div>
+  )
+
+  return (
+    <div style={{ height: '100dvh', display: 'flex', flexDirection: docked ? 'row' : 'column', background: '#2A2F3D', color: '#F2E8D5', fontFamily: 'Inter, sans-serif' }}>
+      <BookDefs />
+      {viewer}
+      {panel}
     </div>
   )
 }
@@ -157,8 +442,8 @@ function chip(active: boolean) {
   return {
     padding: '5px 12px',
     borderRadius: 999,
-    border: `1px solid ${active ? '#D4A24C' : 'rgba(242,232,213,0.3)'}`,
-    background: active ? '#D4A24C' : 'transparent',
+    border: `1px solid ${active ? GOLD : 'rgba(242,232,213,0.3)'}`,
+    background: active ? GOLD : 'transparent',
     color: active ? '#14204A' : '#F2E8D5',
     fontSize: 12,
     fontWeight: 500,

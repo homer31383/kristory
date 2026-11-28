@@ -337,7 +337,7 @@ export function Photo({
     const box = photoBox(px, { w: width, h: height }, photo.focalX, photo.focalY, photo.zoom)
     const m = MAT[mat]
     return (
-      <div style={{ position: 'relative', width, height, flexShrink: 0, overflow: 'hidden', background: m.color, ...style }}>
+      <div data-photo-id={photo.photo.id} style={{ position: 'relative', width, height, flexShrink: 0, overflow: 'hidden', background: m.color, ...style }}>
         <img
           src={photoUrl(photo.photo, source)}
           alt=""
@@ -360,6 +360,7 @@ export function Photo({
   }
   return (
     <img
+      data-photo-id={photo.photo.id}
       src={photoUrl(photo.photo, source)}
       alt=""
       width={width}

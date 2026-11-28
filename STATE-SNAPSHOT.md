@@ -62,9 +62,9 @@ Every other hostname gets the full route table below. `vercel.json` has no domai
 | `/settings` | `Settings` | ✅ | ✅ |
 | `/book` | `BookBuilder` (books list, new-book setup) | ✅ | ✅ |
 | `/book/:bookId` | `BookReview` (contact sheet) | ✅ | ✅ |
-| `/book/:bookId/preview` | `BookPreview` (spread viewer, no Layout) | ✅ | ✅ |
+| `/book/:bookId/preview` | `BookPreview` (spread viewer and page editing panel or bottom sheet, `?page=N`, no Layout) | ✅ | ✅ |
 | `/book/:bookId/print` | `BookPrint` (7 x 7 in sheets for Save as PDF, no Layout) | ✅ | ✅ |
-| `/book/:bookId/entry/:itemId` | `BookEntryEditor` (one entry: photos, crop, layout, caption, hidden text; no Layout) | ✅ | ✅ |
+| `/book/:bookId/entry/:itemId` | `BookEntryEditor` (one entry: photos, crop directly below them, layout, caption, hidden text; shared modules in `src/book/editor/`; no Layout) | ✅ | ✅ |
 | `/book/:bookId/add-entries` | `BookAddEntries` (pick journal days into the book, any book including blank ones; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/import` | `BookImport` (batch photo import from the device: EXIF dates, pages per day, Undated pile, duplicate flags, storage estimate; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/crops` | `BookCrops` (every placed photo, flagged first, crop with live page; no Layout) | ✅ | ✅ |

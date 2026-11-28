@@ -1,0 +1,224 @@
+import { useMemo, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ensurePhotoSize, invalidateBookPhotos, useKristoryUsers } from '../../hooks/useBooks'
+import { keyForDate } from '../custom'
+import { isEntryLayout } from '../catalog'
+import { cropOf } from '../crop'
+import type { CoverData } from '../layouts'
+import type { useTextFitter } from '../fit'
+import type { Pagination } from '../paginate'
+import { heroIdFor, isBookPhotoId, type BookEntry, type BookPhoto, type ItemView } from '../model'
+import { applyCrops, itemPages, rewriteHidden } from '../editing'
+import { AddPhotos, Banner, CropPanel, CustomFields, LayoutPicker, PhotoSelector, Section, TextEditor, smallButton } from './parts'
+import type { ItemDraft } from './useItemDraft'
+import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
+
+/**
+ * The editing controls for one book item, shared by the standalone editor
+ * (/book/:bookId/entry/:itemId) and the preview's edit panel. In order: the
+ * photo selector, the selected photo's crop directly below it, layout,
+ * caption, include and done, the text (hide passages, or a custom page's
+ * own fields), then photos to add. The draft (useItemDraft) belongs to the
+ * caller, which also shows the live pages.
+ */
+export function ItemEditorPanel({
+  bookId,
+  book,
+  itemId,
+  draft,
+  view,
+  entry,
+  pagination,
+  cover,
+  photoById,
+  bookPhotos,
+  fit,
+  selectedId,
+  onSelect,
+  toggles,
+  footer,
+}: {
+  bookId: string
+  book: Book
+  itemId: string
+  draft: ItemDraft
+  view: ItemView | undefined
+  entry: BookEntry | undefined
+  pagination: Pagination | null
+  cover: CoverData
+  photoById: Map<string, BookPhoto>
+  bookPhotos: BookPhotoRow[]
+  fit: ReturnType<typeof useTextFitter>
+  /** The selected photo; null means the first one. */
+  selectedId: string | null
+  onSelect: (photoId: string) => void
+  /** Show the include and done switches (the standalone editor has them in its header). */
+  toggles: boolean
+  footer?: ReactNode
+}) {
+  const queryClient = useQueryClient()
+  const { data: users = [] } = useKristoryUsers()
+  const userName = useMemo(() => new Map(users.map((u) => [u.id, u.name])), [users])
+  const { saved, current, edit, crops } = draft
+  const pages = useMemo(() => itemPages(pagination, itemId).map((p) => applyCrops(p, crops)), [pagination, itemId, crops])
+  if (!saved || !current) return null
+
+  const isCustom = saved.kind === 'custom'
+  const isChapter = isCustom && saved.custom_style === 'chapter'
+  const dayStr = isCustom ? current.custom_date : entry?.entry_date ?? null
+  const slots = current.photo_ids
+  const used = new Set(slots.map((s) => s.photo_id))
+  const selected = selectedId && used.has(selectedId) ? selectedId : slots[0]?.photo_id ?? null
+
+  const setSlots = (next: BookPhotoSlot[]) => edit((f) => ({ ...f, photo_ids: next, hero_photo_id: heroIdFor(next) }))
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= slots.length || from === to) return
+    const next = [...slots]
+    const [s] = next.splice(from, 1)
+    next.splice(to, 0, s)
+    setSlots(next)
+  }
+  const addPhoto = (photo: BookPhoto) => {
+    if (used.has(photo.id)) return
+    setSlots([...slots, { photo_id: photo.id }])
+    onSelect(photo.id)
+    if (!isBookPhotoId(photo.id) && (!photo.width || !photo.height)) ensurePhotoSize(photo).then(() => invalidateBookPhotos(queryClient))
+  }
+  // A custom page's date also moves it to that day (saved at once).
+  const setCustomDate = (value: string | null) => {
+    edit((f) => ({ ...f, custom_date: value }))
+    const items = draft.itemsQ.data
+    if (!value || !items) return
+    const plan = keyForDate(items, itemId, value)
+    for (const m of plan.moves) draft.updateItems.mutate({ ids: [m.id], patch: { sort_key: m.sort_key } })
+    draft.updateItems.mutate({ ids: [itemId], patch: { sort_key: plan.key } })
+  }
+
+  return (
+    <div className="space-y-4 min-w-0">
+      {draft.theirs && (
+        <Banner>
+          {userName.get(saved.updated_by ?? '') ?? 'Someone'} changed this {isCustom ? 'page' : 'entry'}.
+          <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={draft.loadTheirs}>
+            Load their version
+          </button>
+          <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={draft.keepMine}>
+            Keep mine
+          </button>
+        </Banner>
+      )}
+      {draft.saveError && (
+        <Banner>
+          Could not save: {draft.saveError}
+          <button className={smallButton} style={{ borderColor: 'var(--border-card)' }} onClick={draft.retry}>
+            Try again
+          </button>
+        </Banner>
+      )}
+      {!saved.included && <Banner>This {isCustom ? 'page' : 'entry'} is skipped. Turn on "In book" to place it.</Banner>}
+
+      {!isChapter && (
+        <PhotoSelector
+          slots={slots}
+          photoById={photoById}
+          selectedId={selected}
+          onSelect={onSelect}
+          onMove={move}
+          onRemove={(i) => setSlots(slots.filter((_, k) => k !== i))}
+        />
+      )}
+
+      {selected && (
+        <CropPanel
+          photo={photoById.get(selected) ?? null}
+          pages={pages}
+          photoId={selected}
+          crop={cropOf(slots.find((s) => s.photo_id === selected))}
+          onChange={(c) => draft.setCrop(selected, c)}
+          book={book}
+          isHero={slots[0]?.photo_id === selected}
+        />
+      )}
+
+      {view && !isChapter && (
+        <LayoutPicker
+          view={view}
+          book={book}
+          fit={fit}
+          crops={crops}
+          cover={cover}
+          value={isEntryLayout(current.layout_override) ? current.layout_override : null}
+          onChange={(id) => edit((f) => ({ ...f, layout_override: id }))}
+        />
+      )}
+
+      {!isChapter && (
+        <Section title="Caption">
+          <textarea
+            value={current.caption_override ?? ''}
+            onChange={(e) => edit((f) => ({ ...f, caption_override: e.target.value || null }))}
+            rows={2}
+            placeholder="A line for the photo"
+            className="w-full px-3 py-2 rounded-lg border text-sm"
+            style={{ backgroundColor: 'var(--input-bg)', borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
+          />
+          <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+            Shows on Full photo and Navy framed portrait pages, and as the quote on Arch photo pages.
+          </p>
+        </Section>
+      )}
+
+      {toggles && (
+        <Section title="In the book">
+          <div className="flex gap-5">
+            <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+              <input type="checkbox" checked={saved.included} onChange={(e) => draft.setFlag({ included: e.target.checked })} style={{ accentColor: 'var(--accent)' }} />
+              In book
+            </label>
+            <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+              <input type="checkbox" checked={saved.done} onChange={(e) => draft.setFlag({ done: e.target.checked })} style={{ accentColor: 'var(--accent)' }} />
+              Done
+            </label>
+          </div>
+        </Section>
+      )}
+
+      {view && !isCustom && (
+        <TextEditor
+          sections={view.sections}
+          hiddenText={current.hidden_text}
+          onChange={(sectionId, text, change) => edit((f) => ({ ...f, hidden_text: rewriteHidden(f.hidden_text, sectionId, text, change) }))}
+        />
+      )}
+
+      {isCustom && (
+        <CustomFields
+          chapter={isChapter}
+          value={current}
+          onTitle={(v) => edit((f) => ({ ...f, custom_title: v }))}
+          onShowDate={(v) => edit((f) => ({ ...f, custom_show_date: v }))}
+          onDate={setCustomDate}
+          onAuthor={(v) => edit((f) => ({ ...f, custom_author: v }))}
+          onBody={(v) => edit((f) => ({ ...f, custom_body: v }))}
+        />
+      )}
+
+      <AddPhotos
+        bookId={bookId}
+        custom={isCustom}
+        entryDate={dayStr}
+        entryPhotos={(entry?.photos ?? []).map((p) => ({ ...p, entry_date: entry!.entry_date }))}
+        bookPhotos={bookPhotos}
+        slots={slots}
+        onAdd={addPhoto}
+        onAddMany={(photos) => {
+          const fresh = photos.filter((p) => !used.has(p.id))
+          if (fresh.length === 0) return
+          setSlots([...slots, ...fresh.map((p) => ({ photo_id: p.id }))])
+          onSelect(fresh[0].id)
+        }}
+      />
+      {footer}
+    </div>
+  )
+}
