@@ -78,7 +78,7 @@ These rules have caused real bugs in the past. Follow them.
 
 15. **The agent can't run SQL.** It only has the browser key (`VITE_SUPABASE_ANON_KEY`, now an `sb_publishable_` key; PostgREST); after the lockdown that key alone can't read Kristory tables at all, so column probes need a signed-in token. The user runs every migration in the Supabase SQL Editor. Ship code that depends on a new column only after the user confirms the migration ran. To check, probe `GET /rest/v1/<table>?select=<col>&limit=1`: 200 means the column exists, 400 means it doesn't.
 
-16. **The book has one editor: the Preview panel.** Every editing control for a book item (photos, crop, layout, caption, text, include, done, custom page fields, delete) lives in `ItemEditorPanel` (`src/book/editor/`), shown in `/book/:bookId/preview?edit=<item id>`. Add new editing controls to the panel, never to a second editor or a separate screen. Link to it with `previewEditUrl()` from `src/book/editor/url.ts`.
+16. **The book has one editor: the Preview panel.** Every editing control for a book item (photos, crop, layout, caption, text, include, done, custom page fields, delete) lives in `ItemEditorPanel` (`src/book/editor/`), shown in `/book/:bookId/preview?edit=<item id>`. Add new editing controls to the panel, never to a second editor or a separate screen, and make them work in all three panel sizes: docked (1100 px and wider), the half sheet on a phone, and expanded. Link to it with `previewEditUrl()` from `src/book/editor/url.ts`.
 
 ## User IDs (Hardcoded References)
 
