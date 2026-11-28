@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useBookItems, useDeleteCustomItem, useUpdateBookItems } from '../../hooks/useBooks'
+import { useBookItems, useDeleteCustomItem, useMoveBookItems, useUpdateBookItems } from '../../hooks/useBooks'
 import { cropsOf, withCrop, withoutCrops } from '../editing'
 import type { CropValue } from '../crop'
 import type { BookItemPatch } from '../itemWrites'
+import type { KeyMove } from '../reorder'
 import { canonJson, editedIds, freeze, markDeleted, openSession, recordMine, snapshotOf, track, type Session, type Snapshot } from './baseline'
 import type { BookItem } from '../../types'
 
@@ -91,6 +92,7 @@ interface Draft {
 export function useItemDraft(bookId: string, itemId: string | null) {
   const updateItems = useUpdateBookItems(bookId)
   const deleteCustom = useDeleteCustomItem(bookId)
+  const moveItems = useMoveBookItems(bookId)
   const itemsQ = useBookItems(bookId)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -258,6 +260,21 @@ export function useItemDraft(bookId: string, itemId: string | null) {
       updateSession((x) => track(x, (itemsQ.data ?? []).filter((i) => ids.includes(i.id))))
       await inFlight(updateItems.mutateAsync({ ids, patch }))
       for (const id of ids) noteSaved(id, patch)
+    },
+    /**
+     * Moves this item in the book (Position in the book): new sort_key values,
+     * this item's and any its move renumbers, all shown at once and saved
+     * one at a time (sort_key alone). Each item gets a baseline first, so
+     * Revert page edits puts the order back. Rejects when a save fails (the
+     * previous order comes back).
+     */
+    writeKeys: async (moves: KeyMove[]) => {
+      if (moves.length === 0) return
+      freezeNow()
+      const ids = new Set(moves.map((m) => m.id))
+      updateSession((x) => track(x, (itemsQ.data ?? []).filter((i) => ids.has(i.id))))
+      await inFlight(moveItems.mutateAsync(moves))
+      for (const m of moves) noteSaved(m.id, { sort_key: m.sort_key })
     },
     /** Deletes a photo page this page's move or merge emptied; Revert page edits makes it again. */
     deleteItem: async (id: string) => {

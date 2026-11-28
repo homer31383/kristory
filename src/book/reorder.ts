@@ -19,7 +19,9 @@ import { DAY_SORT_SPAN, dateSortKey, keyBetween } from './model'
  * custom page after the other items of its day.
  *
  * Every function here is pure and returns new sort_key values: a move
- * writes sort_key and nothing else on book_items.
+ * writes sort_key and nothing else on book_items. Review (drag, Move up and
+ * down) and the preview panel's "Position in the book" (Move earlier, Move
+ * later, Move to...) use the same functions.
  */
 
 export interface OrderItem {
@@ -188,6 +190,23 @@ export function resetToDateOrder(items: OrderItem[], ids?: string[]): KeyMove[] 
   }
   const start = new Map(items.map((o) => [o.id, o.key]))
   return [...work.values()].filter((o) => o.key !== start.get(o.id)).map((o) => ({ id: o.id, sort_key: o.key }))
+}
+
+/**
+ * Move to a day (the preview panel's Move to...): just after that day's items
+ * in date order (the last of them in book order; when none is in date order,
+ * the last item with that date). The item's own day puts it back in date
+ * order. Null when the day has no other item or there is no room.
+ */
+export function moveToDay(items: OrderItem[], id: string, day: string): KeyMove[] | null {
+  const self = items.find((o) => o.id === id)
+  if (!self) return null
+  if (self.date === day) return resetToDateOrder(items, [id])
+  const sameDay = inOrder(items.filter((o) => o.id !== id && o.date === day))
+  if (sameDay.length === 0) return null
+  const home = sameDay.filter((o) => !isMoved(o))
+  const pick = home.length ? home : sameDay
+  return moveItem(items, id, { after: pick[pick.length - 1].id })
 }
 
 /** The keys before a set of moves, for Undo. */

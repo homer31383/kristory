@@ -25,6 +25,7 @@ import { addBreak, reanchorBreaks, removeBreak, segCaption, segOf, setSegCaption
 import { sectionRich } from '../text'
 import { PageBreaks } from './PageBreaks'
 import { HeadingEditor } from './Heading'
+import { PagePosition } from './PagePosition'
 export { PageEditsBar } from './PageEdits'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
@@ -32,7 +33,8 @@ import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
  * The book's only editor: every control for one book item, shown in the
  * preview's edit panel (/book/:bookId/preview?edit=<item id>). In order:
  * flags, the photo selector, the selected photo's crop directly below it,
- * layout, caption, include and done, the text (hide passages and Edit text
+ * layout, caption, include and done, the position in the book (Move
+ * earlier, Move later, Move to...), the text (hide passages and Edit text
  * for a book-only copy (042), or a custom page's own fields), photos to add, and Delete for a custom page. The draft
  * (useItemDraft) belongs to the caller, which also shows the live pages.
  * New editing controls go here, never into a second editor.
@@ -55,6 +57,8 @@ export function ItemEditorPanel({
   onOpenItem,
   expanded,
   onExpand,
+  views,
+  onMoved,
 }: {
   bookId: string
   book: Book
@@ -77,6 +81,10 @@ export function ItemEditorPanel({
   /** The panel's size; Edit text uses the expanded size and restores it after. */
   expanded: boolean
   onExpand: (expanded: boolean) => void
+  /** Every item of the book in book order (Position in the book). */
+  views: ItemView[]
+  /** This item was moved to this sort_key: the spread follows it. */
+  onMoved: (itemId: string, key: number) => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -344,6 +352,8 @@ export function ItemEditorPanel({
           </label>
         </div>
       </Section>
+
+      <PagePosition key={itemId} itemId={itemId} views={views} pagination={pagination} draft={draft} onMoved={onMoved} />
 
       {view && !isCustom && entry && (
         <HeadingEditor

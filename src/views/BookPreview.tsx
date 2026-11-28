@@ -94,6 +94,8 @@ interface Drag {
  * the Crops screen and old /book/:bookId/entry/:itemId links all open it.
  * Expand widens the panel to 60 percent on desktop, or makes the sheet full
  * height on a phone with a small page kept at the top.
+ * Moving the edited item (the panel's Position in the book) turns the spread
+ * to its new first page.
  * Accept page edits and Revert page edits (usePageEdits) sit in a bar at the
  * bottom of the panel when docked or expanded, and in the header on the
  * phone's half sheet; "Edited since opened" shows under the panel's title.
@@ -160,6 +162,8 @@ export default function BookPreview() {
   const opened = useRef(false)
   // An item opened from elsewhere in the panel (Previous, Next): show its first page once.
   const jumpTo = useRef<string | null>(null)
+  // An item moved from the panel (Position in the book): show its first page once its new key is in the items.
+  const follow = useRef<{ id: string; key: number } | null>(null)
   useEffect(() => {
     if (opened.current || spreads.length === 0) return
     // A page just added in the review may not be in the items yet.
@@ -169,6 +173,14 @@ export default function BookPreview() {
       const i = spreadOf(Number(wanted))
       if (i >= 0) setIndex(i)
     } else if (editingId) jumpTo.current = editingId
+  })
+  useEffect(() => {
+    const f = follow.current
+    if (!f) return
+    const row = items?.find((i) => i.id === f.id)
+    if (row && row.sort_key !== f.key) return
+    follow.current = null
+    if (row) jumpTo.current = f.id
   })
   useEffect(() => {
     const id = jumpTo.current
@@ -517,6 +529,10 @@ export default function BookPreview() {
               onOpenItem={(id) => {
                 jumpTo.current = id
                 open(id)
+              }}
+              views={views}
+              onMoved={(id, key) => {
+                follow.current = { id, key }
               }}
             />
           </Suspense>
