@@ -10,6 +10,7 @@ import type { useTextFitter } from '../fit'
 import type { Pagination } from '../paginate'
 import { heroIdFor, isBookPhotoId, type BookEntry, type BookPhoto, type ItemView } from '../model'
 import { applyCrops, itemFlags, itemPages, rewriteHidden } from '../editing'
+import { PhotoCaption } from './PhotoCaption'
 import { AddPhotos, Banner, CropPanel, CustomFields, LayoutPicker, PhotoSelector, Section, TextEditor, smallButton, type CopyActions } from './parts'
 import { CopyEditor } from './TextCopy'
 import { keepCopy, revertCopy, saveCopy, takeJournal } from '../textCopy'
@@ -253,6 +254,17 @@ export function ItemEditorPanel({
         />
       )}
 
+      {selected && selectedSlot && (
+        <PhotoCaption
+          slot={selectedSlot}
+          photo={photoById.get(selected) ?? null}
+          bookTimes={!!book.show_photo_times}
+          page={selPage}
+          measured={!!fit}
+          onChange={(next) => edit((f) => ({ ...f, photo_ids: f.photo_ids.map((s) => (s.photo_id === selected ? next(s) : s)) }))}
+        />
+      )}
+
       {!isChapter && (
         <PageTools itemId={itemId} draft={draft} pages={pages} pagination={pagination} selectedId={selected} onOpenItem={onOpenItem} seg={selSeg} />
       )}
@@ -296,7 +308,7 @@ export function ItemEditorPanel({
       )}
 
       {!isChapter && (
-        <Section title={segmented ? `Caption: part ${selSeg + 1} of this entry` : 'Caption'}>
+        <Section title={segmented ? `Page caption: part ${selSeg + 1} of this entry` : 'Page caption'}>
           <textarea
             value={segCaption(current, selSeg) ?? ''}
             onChange={(e) =>
@@ -307,6 +319,8 @@ export function ItemEditorPanel({
               )
             }
             rows={2}
+            spellCheck
+            lang="en-US"
             placeholder="A line for the photo"
             className="w-full px-3 py-2 rounded-lg border text-sm"
             style={{ backgroundColor: 'var(--input-bg)', borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}

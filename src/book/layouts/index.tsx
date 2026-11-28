@@ -5,6 +5,7 @@ import type { LayoutProps } from './parts'
 import type { CoverData } from './cover'
 import { PageContext } from './measure'
 import { matTone } from '../catalog'
+import { captionPlace } from '../captions'
 import { AuthorMarksContext, BookThemeContext, bookTheme, type CoverStyle } from '../tokens'
 import BandText from './BandText'
 import BackCover from './BackCover'
@@ -57,6 +58,12 @@ const PAGE_COMPONENTS: Partial<Record<LayoutId, ComponentType<LayoutProps>>> = {
   'navy-panel': NavyPanel,
 }
 
+/** The page with each captioned photo told where its caption goes (captionPlace()). */
+function withCaptionPlaces(page: BookPage): BookPage {
+  if (!page.photos.some((p) => p.caption)) return page
+  return { ...page, photos: page.photos.map((p, i) => (p.caption ? { ...p, captionAt: captionPlace(page.layout, i) } : p)) }
+}
+
 /** One interior page at 672 x 672 px. */
 export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData }) {
   const Component = PAGE_COMPONENTS[page.layout] ?? Blank
@@ -69,7 +76,7 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
         <Dedication cover={cover} />
       ) : (
         <PageContext.Provider value={{ textScale: page.textScale ?? 1, mat: matTone(page.layout) }}>
-          <Component page={page} />
+          <Component page={withCaptionPlaces(page)} />
         </PageContext.Provider>
       )}
       </AuthorMarksContext.Provider>

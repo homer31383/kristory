@@ -69,6 +69,7 @@ export function bookPhotoAsPhoto(row: BookPhotoRow): BookPhoto {
     print_path: row.print_path,
     print_width: row.print_width,
     print_height: row.print_height,
+    taken_at: row.taken_at ?? null,
     entry_date: row.taken_at ? row.taken_at.slice(0, 10) : '',
     book_photo: row,
   }

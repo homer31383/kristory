@@ -4,8 +4,9 @@ import { photoPixels, type AuthorKey } from '../model'
 import type { BookPage, PageBlock, PagePhoto } from '../paginate'
 import { MeasureContext, PageContext, PhotoSourceContext } from './measure'
 import { lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
-import { FONT, TYPE, useAuthorMarks, useBookTheme, type BookPalette } from '../tokens'
+import { FONT, TYPE, alpha, useAuthorMarks, useBookTheme, type BookPalette } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
+import { CAPTION_BAND_PX, CAPTION_FONT_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
 
 /**
  * Pieces shared by the page layouts. Every value here is copied from the
@@ -325,6 +326,12 @@ export function Folio({ page, color, align }: { page: BookPage; color: string; a
 // ── Photos ───────────────────────────────────────────────────────────────────
 
 /** A photo filling its box with object-fit: cover around its focal point. */
+/**
+ * A placed photo, cropped as stored. With a caption (src/book/captions.ts):
+ * on light pages the photo gives up a line of its slot and the caption sits
+ * on it in small italic Lora; on other pages it is a quiet label in the
+ * photo's bottom corner. Either way one line, shortened with an ellipsis.
+ */
 export function Photo({
   photo,
   width,
@@ -336,15 +343,58 @@ export function Photo({
   height: number
   style?: CSSProperties
 }) {
-  const { shade: SHADE, mat: MAT } = useBookTheme()
+  const { shade: SHADE, color: COLOR } = useBookTheme()
   const measuring = useContext(MeasureContext)
   const { mat } = useContext(PageContext)
-  const source = useContext(PhotoSourceContext)
   if (!photo || measuring) {
     if (photo) return <div style={{ width, height, flexShrink: 0, ...style }} />
     // A slot the entry has no photo for (a layout picked by hand).
     return <div style={{ width, height, background: SHADE.emptySlot, ...style }} />
   }
+  const caption = photo.caption || null
+  if (!caption) return <PhotoImage photo={photo} width={width} height={height} style={style} />
+  const line = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: FONT.body, fontStyle: 'italic', fontWeight: 400, fontSize: CAPTION_FONT_PX } as const
+  if ((photo.captionAt ?? (mat === 'light' ? 'under' : 'corner')) === 'under') {
+    // Rounded corners belong to the photo, not the caption line.
+    const { borderRadius, ...outer } = style ?? {}
+    return (
+      <div style={{ width, height, flexShrink: 0, ...outer }}>
+        <PhotoImage photo={photo} width={width} height={Math.max(0, height - CAPTION_BAND_PX)} style={{ borderRadius }} />
+        <div data-caption style={{ ...line, width, height: CAPTION_BAND_PX, boxSizing: 'border-box', paddingTop: 5, lineHeight: '13px', color: COLOR.slate }}>
+          {caption}
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div style={{ position: 'relative', width, height, flexShrink: 0, overflow: 'hidden', ...style }}>
+      <PhotoImage photo={photo} width={width} height={height} />
+      <span
+        data-caption
+        style={{
+          ...line,
+          position: 'absolute',
+          right: LABEL_INSET_PX,
+          bottom: LABEL_INSET_PX,
+          maxWidth: Math.max(0, width - 2 * LABEL_INSET_PX),
+          boxSizing: 'border-box',
+          padding: `3px ${LABEL_PAD_X}px`,
+          borderRadius: 2,
+          lineHeight: '13px',
+          background: alpha(COLOR.navyDeep, 0.55),
+          color: COLOR.cream,
+        }}
+      >
+        {caption}
+      </span>
+    </div>
+  )
+}
+
+function PhotoImage({ photo, width, height, style }: { photo: PagePhoto; width: number; height: number; style?: CSSProperties }) {
+  const { mat: MAT } = useBookTheme()
+  const { mat } = useContext(PageContext)
+  const source = useContext(PhotoSourceContext)
   const px = photoPixels(photo.photo)
   if (px && clampZoom(photo.zoom) < 1) {
     // Zoomed out below fill: the photo on a mat in the page color.

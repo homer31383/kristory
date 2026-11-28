@@ -6,7 +6,7 @@ import { useBabyMilestones, useCreateBabyMilestone, useDeleteBabyMilestone, PREG
 import { useFamilyPostForEntry, useCreateFamilyPost, useUpdateFamilyPost, useDeleteFamilyPost } from '../hooks/useFamilyFeed'
 import { useUser } from '../hooks/useUser'
 import { useUpdateMedia } from '../hooks/useMedia'
-import { formatDateHeading, getStorageUrl, preparePhotoUpload, getTodayString } from '../lib/helpers'
+import { formatDateHeading, getStorageUrl, prepareJournalUpload, getTodayString } from '../lib/helpers'
 import { DEBOUNCE_SAVE_MS } from '../lib/constants'
 import RichTextEditor from '../components/RichTextEditor'
 import AddItemSheet from '../components/AddItemSheet'
@@ -202,7 +202,8 @@ export default function EntryDetail() {
 
       for (const file of Array.from(files)) {
         console.error(`[PhotoUpload] Resizing ${file.name} (${file.type}, ${file.size} bytes)...`)
-        const prepared = await preparePhotoUpload(file)
+        // The capture time comes from EXIF when the photo has it (never waited on; null otherwise).
+        const prepared = await prepareJournalUpload(file)
         console.error(`[PhotoUpload] Resized to ${prepared.blob.size} bytes, uploading to Supabase Storage...`)
 
         await uploadPhoto.mutateAsync({
@@ -236,7 +237,7 @@ export default function EntryDetail() {
       setPhotoError(null)
       try {
         const entryId = await ensureEntry()
-        const prepared = await preparePhotoUpload(file)
+        const prepared = await prepareJournalUpload(file)
         await uploadPhoto.mutateAsync({ entryId, entryDate: date, userId: user.id, ...prepared })
       } catch (err) {
         console.error('[PhotoPaste] FAILED:', err)

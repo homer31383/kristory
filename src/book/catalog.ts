@@ -70,6 +70,9 @@ export interface LayoutDef {
   tone: PageTone
 }
 
+/** The page's width in px in the design files (7 in at 96 px per inch). */
+export const PAGE_WIDTH_PX = 672
+
 const px = (x: number, y: number, w: number, h: number): SlotRect => ({ x: x / 672, y: y / 672, w: w / 672, h: h / 672 })
 
 export const LAYOUTS: Record<LayoutId, LayoutDef> = {

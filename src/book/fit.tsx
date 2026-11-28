@@ -44,6 +44,8 @@ function signature(page: BookPage): string {
       // folio, so a renumbered book still hits the cache.
       l: page.layout,
       p: page.photos.length,
+      // Captions sit inside their photo slots, so they never take the text's room; measured anyway.
+      pc: page.photos.map((x) => x.caption ?? null),
       f: page.facts,
       cap: page.caption ?? null,
       d: !!page.dropCap,

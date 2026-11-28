@@ -240,7 +240,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
     }))
     const entryPhotos = (photosByEntry.get(entry.id) ?? [])
       .sort((a: any, b: any) => a.display_order - b.display_order)
-      .map((p: any) => ({ storage_path: p.storage_path, display_order: p.display_order, thumb_path: p.thumb_path ?? null }))
+      // taken_at (046): the camera's local capture time, new uploads only.
+      .map((p: any) => ({ storage_path: p.storage_path, display_order: p.display_order, thumb_path: p.thumb_path ?? null, taken_at: p.taken_at ?? null }))
     const entryMedia = (mediaByEntry.get(entry.id) ?? [])
       .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
       .map((m: any) => ({
@@ -358,6 +359,7 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       theme: b.theme ?? null,
       entry_source: b.entry_source ?? 'journal',
       author_marks: b.author_marks ?? 'colors',
+      show_photo_times: b.show_photo_times ?? false,
       // Photos that belong to the book, not the journal (037). Files are in
       // photos/ at their path, like journal photos.
       book_photos: raw.bookPhotos
@@ -400,6 +402,9 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             page: slot.page,
             full: slot.full,
             seg: slot.seg,
+            // The book's caption for the photo and its Show time override (Batch C; missing: none, follows the book).
+            caption: slot.caption,
+            show_time: slot.show_time,
           })),
           hidden_text: (i.hidden_text ?? []).map((r: any) => ({
             author: sectionAuthorById.get(r.section_id) ?? null,
@@ -601,7 +606,8 @@ CREATE TABLE IF NOT EXISTS entry_photos (
   print_path text,
   print_width integer,
   print_height integer,
-  thumb_path text -- 400 px thumbnail (migration 040)
+  thumb_path text, -- 400 px thumbnail (migration 040)
+  taken_at timestamp without time zone -- camera's local capture time, new uploads (migration 046)
 );
 grant select, insert, update, delete on public.entry_photos to anon, authenticated, service_role;
 
@@ -1096,6 +1102,7 @@ CREATE TABLE IF NOT EXISTS book_books (
   theme text NOT NULL DEFAULT 'navy',
   entry_source text NOT NULL DEFAULT 'journal' CHECK (entry_source IN ('journal', 'none')),
   author_marks text NOT NULL DEFAULT 'colors' CHECK (author_marks IN ('badge_colors', 'colors', 'none')),
+  show_photo_times boolean NOT NULL DEFAULT false,
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()

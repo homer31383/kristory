@@ -4,6 +4,7 @@ import {
   DPI_HARD,
   DPI_SOFT,
   LAYOUTS,
+  PAGE_WIDTH_PX,
   chooseLayout,
   isEntryLayout,
   slotInches,
@@ -25,6 +26,7 @@ import {
 import { pageOf } from './photoPages'
 import { printedSeg, segCaption, segOf } from './breaks'
 import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
+import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -47,6 +49,10 @@ export interface PagePhoto {
   focalY: number
   /** Fit zoom, 1 (fill) to 0 (whole photo on a mat); see src/book/crop.ts. */
   zoom: number
+  /** What prints with the photo (its caption, its time, or both; src/book/captions.ts); missing: nothing. */
+  caption?: string | null
+  /** Where the caption goes, set by BookPageView from the slot (captionPlace()); missing: by the page's tone. */
+  captionAt?: CaptionPlace
 }
 
 /** One day on a two-quiet page. */
@@ -106,7 +112,7 @@ export interface BookPage {
  */
 export type FitFn = (page: BookPage) => number
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -202,13 +208,15 @@ function photoGroupsOf(list: { slot: BookPhotoSlot; photo: BookPhoto }[], seg: n
   return [...by.values()].sort((a, b) => a.s - b.s || a.k - b.k).map(({ photos, full }) => ({ photos, full }))
 }
 
-function slotFor(v: ItemView, photo: BookPhoto): PagePhoto {
+function slotFor(v: ItemView, photo: BookPhoto, bookTimes: boolean): PagePhoto {
   const slot = v.photos.find((p) => p.photo.id === photo.id)?.slot
+  const caption = photoCaption(slot, photo, bookTimes)
   return {
     photo,
     focalX: slot?.focal_x ?? DEFAULT_FOCAL,
     focalY: slot?.focal_y ?? DEFAULT_FOCAL,
     zoom: clampZoom(slot?.zoom),
+    ...(caption ? { caption } : {}),
   }
 }
 
@@ -254,6 +262,8 @@ function badgesOf(blocks: PageBlock[], fallback: AuthorKey[]): AuthorKey[] {
 
 export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | null, fit?: FitFn | null): Pagination {
   const fitWords: FitFn = fit ?? estimateFit
+  // "Show time on all photos" (046); a photo's own show_time overrides it.
+  const bookTimes = !!book.show_photo_times
   // Initial badges only for 'badge_colors'; the other settings print none.
   const withBadges = authorMarks(book.author_marks) === 'badge_colors'
   const badgesFor = (blocks: PageBlock[], fallback: AuthorKey[]) => (withBadges ? badgesOf(blocks, fallback) : [])
@@ -327,7 +337,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         kind: 'continued',
         layout: next,
         photoIds: more.map((p) => p.id),
-        photos: more.map((p) => slotFor(v, p)),
+        photos: more.map((p) => slotFor(v, p, bookTimes)),
         blocks: [],
         badges,
         facts: [],
@@ -397,7 +407,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         kind: 'entry',
         layout,
         photoIds: placed.map((p) => p.id),
-        photos: placed.map((p) => slotFor(v, p)),
+        photos: placed.map((p) => slotFor(v, p, bookTimes)),
         blocks: def.text === 'body' ? remainingBlocks(cursor) : [],
         badges: partBadges,
         facts: first && k === 0 && def.facts ? v.facts : [],
@@ -507,7 +517,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       layout: 'opener',
       itemIds: [v.item.id],
       photoIds: first ? [first.photo.id] : [],
-      photos: first ? [slotFor(v, first.photo)] : [],
+      photos: first ? [slotFor(v, first.photo, bookTimes)] : [],
       blocks: [],
       badges: [],
       facts: [],
@@ -607,7 +617,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   return {
     pages,
     pagesByItem,
-    flagsByItem: flagItems(book, views, pages, layoutsByItem),
+    flagsByItem: flagItems(book, views, pages, layoutsByItem, !!fit),
     layoutsByItem,
     tripRepeats,
     includedCount: included.length,
@@ -625,15 +635,34 @@ export interface PhotoReading {
 }
 
 /** DPI and crop loss for every photo on a page, as placed. */
-export function photoReadings(book: Book, page: BookPage): PhotoReading[] {
-  const trim = trimInches(book.trim_size)
-  const bleed = Number(book.bleed_in) || 0
+/**
+ * The printed size in inches (with bleed) of the photo in slot `index`: the
+ * slot, less the caption line under it on light pages.
+ */
+export function printedSlotInches(book: Book, page: BookPage, index: number): { w: number; h: number } | null {
+  const slot = LAYOUTS[page.layout].slots[index]
+  if (!slot) return null
+  const inches = slotInches(slot, trimInches(book.trim_size), Number(book.bleed_in) || 0)
+  if (!page.photos[index]?.caption || captionPlace(page.layout, index) !== 'under') return inches
+  return { w: inches.w, h: Math.max(0.1, inches.h - CAPTION_BAND_PX / 96) }
+}
+
+/** The photos on a page whose caption is shortened (ellipsis), by index. */
+export function cutCaptions(page: BookPage, measured: boolean): number[] {
   const slots = LAYOUTS[page.layout].slots
+  const out: number[] = []
+  page.photos.forEach((p, i) => {
+    const slot = slots[i]
+    if (p.caption && slot && captionCut(p.caption, captionPlace(page.layout, i), slot.w * PAGE_WIDTH_PX, measured)) out.push(i)
+  })
+  return out
+}
+
+export function photoReadings(book: Book, page: BookPage): PhotoReading[] {
   return page.photos.map((p, index) => {
     const px = photoPixels(p.photo)
-    const slot = slots[index]
-    if (!px || !slot) return { index, photoId: p.photo.id, dpi: null, crop: null }
-    const inches = slotInches(slot, trim, bleed)
+    const inches = printedSlotInches(book, page, index)
+    if (!px || !inches) return { index, photoId: p.photo.id, dpi: null, crop: null }
     return {
       index,
       photoId: p.photo.id,
@@ -655,11 +684,20 @@ export function cropFlag(r: CropReading): ItemFlag | null {
   return { kind: 'crop-loss', severity: r.lost > CROP_HARD ? 'hard' : 'soft', label: cropLabel(r) }
 }
 
-function flagItems(book: Book, views: ItemView[], pages: BookPage[], layoutsByItem: Map<string, PageLayoutState>): Map<string, ItemFlag[]> {
+function flagItems(
+  book: Book,
+  views: ItemView[],
+  pages: BookPage[],
+  layoutsByItem: Map<string, PageLayoutState>,
+  measured: boolean,
+): Map<string, ItemFlag[]> {
   // Lowest DPI and largest crop loss each item's photos get where they landed.
   const minDpi = new Map<string, number>()
   const worstCrop = new Map<string, CropReading>()
+  // Items with a photo caption shortened (ellipsis) where it landed.
+  const cut = new Set<string>()
   for (const page of pages) {
+    if (cutCaptions(page, measured).length > 0) for (const itemId of page.itemIds) cut.add(itemId)
     for (const r of photoReadings(book, page)) {
       for (const itemId of page.itemIds) {
         if (r.dpi !== null) minDpi.set(itemId, Math.min(minDpi.get(itemId) ?? Infinity, r.dpi))
@@ -696,6 +734,7 @@ function flagItems(book: Book, views: ItemView[], pages: BookPage[], layoutsByIt
     if (v.textChanged) flags.push({ kind: 'text-changed', severity: 'hard', label: 'Text changed since hiding' })
     if (v.copyChanged || v.heading.changed) flags.push({ kind: 'journal-changed', severity: 'hard', label: 'Journal changed since you edited' })
     if (v.breaks.lost.length > 0) flags.push({ kind: 'break-lost', severity: 'hard', label: 'Page break lost its place' })
+    if (cut.has(v.item.id)) flags.push({ kind: 'caption-cut', severity: 'soft', label: 'Caption shortened' })
     if (v.item.included && (layoutsByItem.get(v.item.id)?.paused.length ?? 0) > 0) {
       flags.push({ kind: 'layouts-paused', severity: 'hard', label: 'Page layouts paused' })
     }

@@ -158,95 +158,109 @@ export function useUpsertSection() {
   })
 }
 
+/**
+ * Uploads a journal photo: the display copy, the print copy (best effort)
+ * and the thumbnail to storage, then one entry_photos row. A failure after
+ * an upload removes this photo's files. Writes no other journal table.
+ */
+export async function uploadJournalPhoto(
+  client: Pick<typeof supabase, 'from' | 'storage'>,
+  {
+    entryId,
+    entryDate,
+    userId,
+    blob,
+    width,
+    height,
+    print,
+    thumb,
+    takenAt,
+  }: {
+    entryId: string
+    entryDate: string
+    userId: string
+    blob: Blob
+    width?: number
+    height?: number
+    /** 3000 px print copy for the book builder (preparePhotoUpload). */
+    print?: { blob: Blob; width: number; height: number } | null
+    /** 400 px thumbnail (preparePhotoUpload, migration 040). */
+    thumb?: Blob | null
+    /** The camera's local capture time from EXIF (prepareJournalUpload), or null. 046. */
+    takenAt?: string | null
+  },
+): Promise<EntryPhoto> {
+  const uuid = crypto.randomUUID()
+  const fileName = `${entryDate}/${uuid}.jpg`
+  console.error(`[useUploadPhoto] Uploading to Storage: kristory-photos/${fileName} (${blob.size} bytes)`)
+
+  const { error: uploadError } = await client.storage
+    .from('kristory-photos')
+    .upload(fileName, blob, { contentType: 'image/jpeg' })
+
+  if (uploadError) {
+    console.error('[useUploadPhoto] Storage upload FAILED:', uploadError.message)
+    throw uploadError
+  }
+  console.error('[useUploadPhoto] Storage upload succeeded, inserting into entry_photos...')
+
+  // The print copy is best effort: the journal photo still saves without it.
+  let printPath: string | null = null
+  if (print) {
+    const path = `print/${entryDate}/${uuid}.jpg`
+    const { error: printError } = await client.storage
+      .from('kristory-photos')
+      .upload(path, print.blob, { contentType: 'image/jpeg' })
+    if (printError) console.error('[useUploadPhoto] Print copy upload failed:', printError.message)
+    else printPath = path
+  }
+  const uploaded = [fileName, ...(printPath ? [printPath] : [])]
+  // Removes this photo's files when a later step fails, so nothing is left half made.
+  const cleanUp = () => client.storage.from('kristory-photos').remove(uploaded)
+
+  let thumbPath: string | null = null
+  if (thumb) {
+    const path = thumbPathFor(fileName)
+    const { error: thumbError } = await client.storage.from('kristory-photos').upload(path, thumb, { contentType: 'image/jpeg' })
+    if (thumbError) {
+      await cleanUp()
+      throw thumbError
+    }
+    uploaded.push(path)
+    thumbPath = path
+  }
+
+  const { data, error } = await client
+    .from('entry_photos')
+    .insert({
+      entry_id: entryId,
+      user_id: userId,
+      storage_path: fileName,
+      width: width ?? null,
+      height: height ?? null,
+      print_path: printPath,
+      print_width: printPath ? print!.width : null,
+      print_height: printPath ? print!.height : null,
+      thumb_path: thumbPath,
+      taken_at: takenAt ?? null,
+    })
+    .select()
+    .single()
+
+  if (error) {
+    console.error('[useUploadPhoto] DB insert FAILED:', error.message, error.details)
+    await cleanUp()
+    throw error
+  }
+  console.error(`[useUploadPhoto] entry_photos row created: ${data.id}`)
+  return data as EntryPhoto
+}
+
 export function useUploadPhoto() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({
-      entryId,
-      entryDate,
-      userId,
-      blob,
-      width,
-      height,
-      print,
-      thumb,
-    }: {
-      entryId: string
-      entryDate: string
-      userId: string
-      blob: Blob
-      width?: number
-      height?: number
-      /** 3000 px print copy for the book builder (preparePhotoUpload). */
-      print?: { blob: Blob; width: number; height: number } | null
-      /** 400 px thumbnail (preparePhotoUpload, migration 040). */
-      thumb?: Blob | null
-    }) => {
-      const uuid = crypto.randomUUID()
-      const fileName = `${entryDate}/${uuid}.jpg`
-      console.error(`[useUploadPhoto] Uploading to Storage: kristory-photos/${fileName} (${blob.size} bytes)`)
-
-      const { error: uploadError } = await supabase.storage
-        .from('kristory-photos')
-        .upload(fileName, blob, { contentType: 'image/jpeg' })
-
-      if (uploadError) {
-        console.error('[useUploadPhoto] Storage upload FAILED:', uploadError.message)
-        throw uploadError
-      }
-      console.error('[useUploadPhoto] Storage upload succeeded, inserting into entry_photos...')
-
-      // The print copy is best effort: the journal photo still saves without it.
-      let printPath: string | null = null
-      if (print) {
-        const path = `print/${entryDate}/${uuid}.jpg`
-        const { error: printError } = await supabase.storage
-          .from('kristory-photos')
-          .upload(path, print.blob, { contentType: 'image/jpeg' })
-        if (printError) console.error('[useUploadPhoto] Print copy upload failed:', printError.message)
-        else printPath = path
-      }
-      const uploaded = [fileName, ...(printPath ? [printPath] : [])]
-      // Removes this photo's files when a later step fails, so nothing is left half made.
-      const cleanUp = () => supabase.storage.from('kristory-photos').remove(uploaded)
-
-      let thumbPath: string | null = null
-      if (thumb) {
-        const path = thumbPathFor(fileName)
-        const { error: thumbError } = await supabase.storage.from('kristory-photos').upload(path, thumb, { contentType: 'image/jpeg' })
-        if (thumbError) {
-          await cleanUp()
-          throw thumbError
-        }
-        uploaded.push(path)
-        thumbPath = path
-      }
-
-      const { data, error } = await supabase
-        .from('entry_photos')
-        .insert({
-          entry_id: entryId,
-          user_id: userId,
-          storage_path: fileName,
-          width: width ?? null,
-          height: height ?? null,
-          print_path: printPath,
-          print_width: printPath ? print!.width : null,
-          print_height: printPath ? print!.height : null,
-          thumb_path: thumbPath,
-        })
-        .select()
-        .single()
-
-      if (error) {
-        console.error('[useUploadPhoto] DB insert FAILED:', error.message, error.details)
-        await cleanUp()
-        throw error
-      }
-      console.error(`[useUploadPhoto] entry_photos row created: ${data.id}`)
-      return data as EntryPhoto
-    },
+    mutationFn: (args: Parameters<typeof uploadJournalPhoto>[1]) => uploadJournalPhoto(supabase, args),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['entry', variables.entryDate] })
     },

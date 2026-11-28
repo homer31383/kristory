@@ -40,6 +40,12 @@ export interface EntryPhoto {
   print_height?: number | null
   /** 400 px thumbnail (040); null until made, missing before the migration. */
   thumb_path?: string | null
+  /**
+   * The camera's local capture time from EXIF, "yyyy-MM-ddTHH:mm:ss"
+   * (046, timestamp without time zone). New uploads only; null without EXIF
+   * and on every photo uploaded before 046.
+   */
+  taken_at?: string | null
 }
 
 export type MediaFileType = 'video' | 'audio'
@@ -355,6 +361,8 @@ export interface Book {
   entry_source: 'journal' | 'none'
   /** How pages mark who wrote what (038): see AuthorMarks in src/book/tokens.ts. */
   author_marks: 'badge_colors' | 'colors' | 'none'
+  /** "Show time on all photos" (046); a photo's own show_time overrides it. */
+  show_photo_times: boolean
   created_by: string | null
   created_at: string
   updated_at: string
@@ -401,6 +409,10 @@ export interface BookPhotoSlot {
    * the text before the first break; `page` then counts within the segment.
    */
   seg?: number
+  /** Batch C: the book's caption for this photo (src/book/captions.ts); missing or empty: none. */
+  caption?: string
+  /** Batch C: print the capture time; overrides book_books.show_photo_times, missing follows it. */
+  show_time?: boolean
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */

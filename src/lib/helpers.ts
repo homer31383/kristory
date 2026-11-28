@@ -1,3 +1,4 @@
+import { readTakenAt, withTakenAt } from './exifTime'
 import { format, parse, isValid } from 'date-fns'
 import DOMPurify from 'dompurify'
 
@@ -124,6 +125,25 @@ export async function preparePhotoUpload(file: File): Promise<{
     print: { blob: print.blob, width: print.width, height: print.height },
     thumb,
   }
+}
+
+/**
+ * A journal photo's upload files (preparePhotoUpload) plus its capture time
+ * from EXIF (entry_photos.taken_at, 046). The EXIF read starts first, on the
+ * original file (resizing strips EXIF), and runs alongside the resize; it is
+ * never waited for more than EXIF_GRACE_MS after the resize, and missing,
+ * unreadable or failing EXIF just gives takenAt null. `deps` is for tests.
+ */
+export async function prepareJournalUpload(
+  file: File,
+  deps: { prepare: typeof preparePhotoUpload; read: (file: Blob) => Promise<string | null>; graceMs?: number } = {
+    prepare: preparePhotoUpload,
+    read: readTakenAt,
+  },
+): Promise<Awaited<ReturnType<typeof preparePhotoUpload>> & { takenAt: string | null }> {
+  const exif = deps.read(file)
+  const { result, takenAt } = await withTakenAt(exif, deps.prepare(file), deps.graceMs)
+  return { ...result, takenAt }
 }
 
 export const THUMB_MAX_EDGE = 400

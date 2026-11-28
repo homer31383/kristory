@@ -17,6 +17,7 @@ import {
 } from '../book/model'
 import { newCustomFields, placeKey, type NewPageType, type Placement } from '../book/custom'
 import { remapCoverChoice } from '../book/cover'
+import { readTakenAt, withTakenAt } from '../lib/exifTime'
 import type { AddPlan } from '../book/addEntries'
 import type { KeyMove } from '../book/reorder'
 
@@ -246,7 +247,7 @@ export function useDuplicateBook() {
 export function useUpdateBook() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: Partial<NewBook & Pick<Book, 'cover_choice'>> }) => {
+    mutationFn: async ({ id, patch }: { id: string; patch: Partial<NewBook & Pick<Book, 'cover_choice' | 'show_photo_times'>> }) => {
       const { data, error } = await supabase
         .from('book_books')
         .update({ ...patch, updated_at: new Date().toISOString() })
@@ -328,8 +329,12 @@ export function useBookPhotos(bookId: string | undefined) {
 }
 
 export interface BookPhotoMeta {
-  /** Local wall time "yyyy-MM-ddTHH:mm:ss" from EXIF, or null. */
-  taken_at: string | null
+  /**
+   * Local wall time "yyyy-MM-ddTHH:mm:ss" from EXIF, or null. Left out, it is
+   * read from the file alongside the resize (never waited on; null when
+   * missing, unreadable or slow).
+   */
+  taken_at?: string | null
 }
 
 async function sha256Hex(file: Blob): Promise<string> {
@@ -345,7 +350,8 @@ async function sha256Hex(file: Blob): Promise<string> {
  * uploaded is removed when a later step fails, so a failure leaves nothing.
  */
 export async function uploadBookPhoto(bookId: string, file: File, meta: BookPhotoMeta, userId: string | null): Promise<BookPhotoRow> {
-  const [prepared, hash] = await Promise.all([preparePhotoUpload(file), sha256Hex(file)])
+  const exif = meta.taken_at === undefined ? readTakenAt(file) : Promise.resolve(meta.taken_at)
+  const { result: [prepared, hash], takenAt } = await withTakenAt(exif, Promise.all([preparePhotoUpload(file), sha256Hex(file)]))
   const uuid = crypto.randomUUID()
   const path = `book/${bookId}/${uuid}.jpg`
   const printPath = prepared.print ? `print/book/${bookId}/${uuid}.jpg` : null
@@ -374,7 +380,7 @@ export async function uploadBookPhoto(bookId: string, file: File, meta: BookPhot
         height: prepared.height,
         print_width: prepared.print?.width ?? null,
         print_height: prepared.print?.height ?? null,
-        taken_at: meta.taken_at,
+        taken_at: takenAt,
         original_name: file.name || null,
         original_size: file.size,
         content_hash: hash,
@@ -398,7 +404,7 @@ export function useUploadBookPhotos(bookId: string) {
   return useMutation({
     mutationFn: async (files: File[]) => {
       const rows: BookPhotoRow[] = []
-      for (const f of files) rows.push(await uploadBookPhoto(bookId, f, { taken_at: null }, user?.id ?? null))
+      for (const f of files) rows.push(await uploadBookPhoto(bookId, f, {}, user?.id ?? null))
       return rows
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['book-photos', bookId] }),

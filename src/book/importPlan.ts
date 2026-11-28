@@ -6,38 +6,8 @@ import { differenceInMinutes, format, parse } from 'date-fns'
  * so it can be checked in Node. The screen is src/views/BookImport.tsx.
  */
 
-/** EXIF date tags, best first. DateTimeOriginal is when the shutter fired. */
-export const EXIF_DATE_TAGS = ['DateTimeOriginal', 'CreateDate', 'DateTimeDigitized'] as const
-
-/**
- * An EXIF date ("2025:07:17 14:03:22", read with reviveValues off so it is
- * never turned into a UTC Date) as local wall time "2025-07-17T14:03:22".
- * Null for missing, zeroed or malformed values.
- */
-export function exifWallTime(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null
-  const m = raw.trim().match(/^(\d{4})[:\-/](\d{2})[:\-/](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/)
-  if (!m) return null
-  const [, y, mo, d, h, mi, s] = m
-  const year = Number(y)
-  const month = Number(mo)
-  const day = Number(d)
-  if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31 || Number(h) > 23 || Number(mi) > 59) return null
-  // Rejects dates like Feb 30 (parse would roll them over).
-  const probe = parse(`${y}-${mo}-${d}`, 'yyyy-MM-dd', new Date())
-  if (Number.isNaN(probe.getTime()) || format(probe, 'yyyy-MM-dd') !== `${y}-${mo}-${d}`) return null
-  return `${y}-${mo}-${d}T${h}:${mi}:${s ?? '00'}`
-}
-
-/** The first usable date among the EXIF tags. */
-export function captureTime(tags: Record<string, unknown> | null | undefined): string | null {
-  if (!tags) return null
-  for (const t of EXIF_DATE_TAGS) {
-    const w = exifWallTime(tags[t])
-    if (w) return w
-  }
-  return null
-}
+// The EXIF date helpers live in src/lib/exifTime.ts (journal uploads use them too).
+export { EXIF_DATE_TAGS, captureTime, exifWallTime } from '../lib/exifTime'
 
 /** "yyyy-MM-dd" of a local wall time. */
 export function dayOf(wall: string): string {

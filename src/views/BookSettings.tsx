@@ -4,6 +4,7 @@ import { useDeleteBook, useUpdateBook, type BookWording } from '../hooks/useBook
 import { useBookPagination } from '../hooks/useBookPagination'
 import { bookWording, buildCoverData, withCoverPhotos, wordingOf, type CoverPhotoChoice } from '../book/cover'
 import { CoverPhotos } from '../book/CoverPhotos'
+import { formatTakenTime } from '../book/captions'
 import { bookTheme } from '../book/tokens'
 import type { BookPhoto } from '../book/model'
 import { bookDateLine } from '../book/layouts/cover'
@@ -60,6 +61,12 @@ function SettingsForm({
   const [authors, setAuthors] = useState<BookAuthors>(book.include_authors)
   const [pageLimit, setPageLimit] = useState(book.page_limit)
   const [wording, setWording] = useState<BookWording>(() => wordingOf(book))
+  const [photoTimes, setPhotoTimes] = useState(!!book.show_photo_times)
+  // How many of the included photos have a capture time (046 journal uploads, imports, the photo tray).
+  const timed = useMemo(() => {
+    const photos = new Map(views.filter((v) => v.item.included).flatMap((v) => v.photos.map((p) => [p.photo.id, p.photo] as const)))
+    return { all: photos.size, withTime: [...photos.values()].filter((p) => !!formatTakenTime(p.taken_at)).length }
+  }, [views])
   // Cover photos (cover_choice: photo ids, focal points, strengths, No photo, style), saved with the form.
   const [coverPick, setCoverPick] = useState<CoverPhotoChoice>(() => {
     const c = book.cover_choice ?? {}
@@ -114,6 +121,7 @@ function SettingsForm({
           cover_date_line: wording.cover_date_line == null ? null : wording.cover_date_line.trim(),
           author_marks: wording.author_marks,
           cover_choice: withCoverPhotos(book.cover_choice, coverPick),
+          show_photo_times: photoTimes,
         },
       },
       {
@@ -213,6 +221,18 @@ function SettingsForm({
           />
         </div>
       )}
+
+      <div className="rounded-xl border p-4 mb-4 space-y-2" style={cardStyle}>
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Photo captions</h2>
+        <label className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: 'var(--text-primary)' }}>
+          <input type="checkbox" checked={photoTimes} onChange={(e) => setPhotoTimes(e.target.checked)} className="w-4 h-4" style={{ accentColor: 'var(--accent)' }} data-book-times />
+          Show time on all photos
+        </label>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Prints when each photo was taken, like "2:35 pm", from the camera's own clock. A photo can turn it on or off for itself, and get its own caption, in the editor.
+          {timed.all > 0 && ` ${timed.withTime} of the ${timed.all} photos in this book have a time; the others print none.`}
+        </p>
+      </div>
 
       {error && <p className="text-xs mb-2" style={{ color: '#E0504A' }}>{error}</p>}
       <div className="flex gap-2">

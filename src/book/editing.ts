@@ -1,7 +1,6 @@
 import type { Book, BookHiddenRange, BookItem, BookPhotoSlot } from '../types'
-import { LAYOUTS, slotInches, trimInches } from './catalog'
 import { DEFAULT_FOCAL, DEFAULT_ZOOM, clampZoom, cropOf, type CropValue, type Size } from './crop'
-import { cropFlag, dpiFlag, photoReadings, type BookPage, type ItemFlag, type Pagination } from './paginate'
+import { cropFlag, dpiFlag, photoReadings, printedSlotInches, type BookPage, type ItemFlag, type Pagination } from './paginate'
 import { hashText, resolveHiddenRanges } from './text'
 
 /**
@@ -29,6 +28,9 @@ export function placementOf(slot: BookPhotoSlot): BookPhotoSlot {
   if (slot.page != null) out.page = slot.page
   if (slot.full) out.full = true
   if (slot.seg) out.seg = slot.seg
+  // Captions and times are the photo's, not its crop (Batch C).
+  if (slot.caption) out.caption = slot.caption
+  if (typeof slot.show_time === 'boolean') out.show_time = slot.show_time
   return out
 }
 
@@ -53,11 +55,9 @@ export function cropsOf(slots: BookPhotoSlot[]): Map<string, CropValue> {
   return new Map(slots.map((s) => [s.photo_id, cropOf(s)]))
 }
 
-/** The printed size in inches (with bleed) of slot `index` on a page. */
+/** The printed size in inches (with bleed) of the photo in slot `index` on a page (less its caption line on light pages). */
 export function pageSlotInches(book: Book, page: BookPage, index: number): Size | null {
-  const slot = LAYOUTS[page.layout].slots[index]
-  if (!slot) return null
-  return slotInches(slot, trimInches(book.trim_size), Number(book.bleed_in) || 0)
+  return printedSlotInches(book, page, index)
 }
 
 /** An item's pages, in order. */
