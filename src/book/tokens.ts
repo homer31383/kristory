@@ -168,6 +168,36 @@ export function useBookTheme(): BookTheme {
   return useContext(BookThemeContext)
 }
 
+// ── Author marks ─────────────────────────────────────────────────────────────
+
+/**
+ * How a book marks who wrote each passage (book_books.author_marks, 038).
+ * badge_colors: initial badges in the header and colored rules.
+ * colors: colored rules only (Chris purple, Krista pink, neutral for no one).
+ * none: no badges and one neutral rule color for every author.
+ */
+export type AuthorMarks = 'badge_colors' | 'colors' | 'none'
+
+export const DEFAULT_AUTHOR_MARKS: AuthorMarks = 'colors'
+
+export const AUTHOR_MARKS_OPTIONS: { value: AuthorMarks; label: string; hint: string }[] = [
+  { value: 'colors', label: 'Colors', hint: 'A colored line beside each person\'s words' },
+  { value: 'badge_colors', label: 'Initials and colors', hint: 'C and K badges in the header, plus the colored line' },
+  { value: 'none', label: 'None', hint: 'The same neutral line for everyone' },
+]
+
+/** A stored value, or the default for a book saved before 038. */
+export function authorMarks(v: string | null | undefined): AuthorMarks {
+  return v === 'badge_colors' || v === 'colors' || v === 'none' ? v : DEFAULT_AUTHOR_MARKS
+}
+
+/** Set by BookPageView and BookCoverView from CoverData.marks. */
+export const AuthorMarksContext = createContext<AuthorMarks>(DEFAULT_AUTHOR_MARKS)
+
+export function useAuthorMarks(): AuthorMarks {
+  return useContext(AuthorMarksContext)
+}
+
 export const FONT = {
   script: "'Great Vibes', cursive",
   body: 'Lora, Georgia, serif',

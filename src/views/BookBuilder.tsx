@@ -4,7 +4,7 @@ import { format, parse } from 'date-fns'
 import { useBooks, useCreateBook, useDuplicateBook, type BookWording, type NewBook } from '../hooks/useBooks'
 import { DEFAULT_BYLINE, bookWording } from '../book/cover'
 import { bookDateLine } from '../book/layouts/cover'
-import { DEFAULT_THEME, bookTheme } from '../book/tokens'
+import { DEFAULT_AUTHOR_MARKS, DEFAULT_THEME, bookTheme } from '../book/tokens'
 import { WordingFields, WordingPreview } from '../book/WordingForm'
 import { useTrips } from '../hooks/useTrips'
 import type { Book, BookAuthors } from '../types'
@@ -58,6 +58,7 @@ export default function BookBuilder() {
     byline: DEFAULT_BYLINE,
     dedication: null,
     cover_date_line: null,
+    author_marks: DEFAULT_AUTHOR_MARKS,
   })
   const [error, setError] = useState<string | null>(null)
 
@@ -109,6 +110,7 @@ export default function BookBuilder() {
       byline: wording.byline?.trim() ?? '',
       dedication: wording.dedication?.trim() || null,
       cover_date_line: wording.cover_date_line == null ? null : wording.cover_date_line.trim(),
+      author_marks: wording.author_marks,
     }
     try {
       const book = await createBook.mutateAsync(input)
@@ -267,7 +269,7 @@ export default function BookBuilder() {
           </div>
 
           <div className="pt-1 space-y-3">
-            <div className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Cover and title page</div>
+            <div className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Cover, title page and author marks</div>
             <WordingPreview cover={preview} style={bookTheme(DEFAULT_THEME).coverStyle} />
             <WordingFields
               value={wording}

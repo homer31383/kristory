@@ -258,6 +258,7 @@ All app tables run with **RLS disabled** (no Supabase Auth; the client is truste
   - REPLICA IDENTITY FULL; added to `supabase_realtime`.
 - **`book_photos`** (037): `id PK`, `book_id NOT NULL → book_books CASCADE`, `path text NOT NULL`, `print_path text`, `width int`, `height int`, `print_width int`, `print_height int`, `taken_at timestamp` (no time zone), `original_name text`, `original_size bigint`, `content_hash text`, `created_by → users`, `created_at`. Indexes on `(book_id, taken_at)`, `path`, `content_hash`. Files in `kristory-photos` at `book/{book_id}/` and `print/book/{book_id}/`.
 - `book_books.entry_source text NOT NULL DEFAULT 'journal' CHECK IN ('journal','none')` (037).
+- `book_books.author_marks text NOT NULL DEFAULT 'colors' CHECK IN ('badge_colors','colors','none')` (038, constraint `book_books_author_marks_check`).
 - All three tables: RLS on, `household_only` policy, anon revoked, `select, insert, update, delete` to `authenticated, service_role`; truncate, references, trigger revoked.
 - **`035_book_revoke_extra.sql`** (2026-10-30): revokes truncate, references, trigger on both tables from authenticated, anon, public. Applied by hand on the live database first; idempotent.
 - Pages are not stored; `src/book/paginate.ts` computes them. Layout components: `src/book/layouts/` (from `docs/book-layouts/*.dc.html`); catalog and `chooseLayout()`: `src/book/catalog.ts`.

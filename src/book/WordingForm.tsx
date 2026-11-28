@@ -1,9 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useElementWidth } from './useElementWidth'
 import { BookDefs, type CoverData, type CoverStyle } from './layouts'
 import { ScaledCover, ScaledPage } from './ScaledPage'
-import type { BookPage } from './paginate'
+import { paginate, type BookPage } from './paginate'
+import { buildItemView, type BookEntry } from './model'
+import { AUTHOR_MARKS_OPTIONS, type AuthorMarks } from './tokens'
 import type { BookWording } from '../hooks/useBooks'
+import type { Book, BookItem } from '../types'
 import './fonts.css'
 
 /**
@@ -122,6 +125,33 @@ export function WordingFields({
         )}
       </div>
       <div>
+        <Label>Author marks</Label>
+        <div className="grid grid-cols-3 gap-2">
+          {AUTHOR_MARKS_OPTIONS.map((o) => {
+            const on = value.author_marks === o.value
+            return (
+              <button
+                key={o.value}
+                type="button"
+                onClick={() => onChange({ author_marks: o.value })}
+                aria-pressed={on}
+                className="py-2 px-2 rounded-lg text-xs font-medium border cursor-pointer text-left"
+                style={{
+                  borderColor: on ? 'var(--accent)' : 'var(--border-card)',
+                  backgroundColor: on ? 'var(--accent)' : 'transparent',
+                  color: on ? 'white' : 'var(--text-primary)',
+                }}
+              >
+                {o.label}
+              </button>
+            )
+          })}
+        </div>
+        <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+          {AUTHOR_MARKS_OPTIONS.find((o) => o.value === value.author_marks)?.hint}. See the inside page in the preview.
+        </p>
+      </div>
+      <div>
         <Label>Dedication</Label>
         <textarea
           value={value.dedication ?? ''}
@@ -155,10 +185,49 @@ function fixedPage(kind: 'title' | 'dedication'): BookPage {
 const TITLE_PAGE = fixedPage('title')
 const DEDICATION_PAGE = fixedPage('dedication')
 
+// A made-up day with both authors, paginated for real, so the preview shows
+// exactly what the badges and rules look like under each setting.
+const SAMPLE_ENTRY: BookEntry = {
+  id: 'sample-entry',
+  entry_date: '2025-07-17',
+  sections: [
+    {
+      id: 'sample-c',
+      user_id: 'sample-chris',
+      content: '<p>We rode our bikes to the ferry and spent the afternoon on the beach on the far side of the island.</p>',
+      updated_at: '',
+      user: { id: 'sample-chris', name: 'Chris' },
+    },
+    {
+      id: 'sample-k',
+      user_id: 'sample-krista',
+      content: '<p>Swam twice, then fell asleep in the sun. Ice cream on the way home.</p>',
+      updated_at: '',
+      user: { id: 'sample-krista', name: 'Krista' },
+    },
+  ],
+  photos: [],
+  tagged_items: [],
+  trip_entries: [],
+}
+
+function samplePage(marks: AuthorMarks): BookPage | null {
+  const book = { include_authors: 'both', author_marks: marks, dedication: null, trip_id: null } as unknown as Book
+  const item = {
+    id: 'sample-item', book_id: '', entry_id: SAMPLE_ENTRY.id, kind: 'entry', sort_key: 0, included: true, done: false,
+    split_authors: false, hero_photo_id: null, photo_ids: [], hidden_text: [], layout_override: null, caption_override: null,
+    pin_side: null, updated_by: null, updated_at: '', custom_style: 'page', custom_date: null, custom_title: null,
+    custom_author: 'none', custom_body: null,
+  } as BookItem
+  const view = buildItemView(item, SAMPLE_ENTRY, book, new Map(), new Map())
+  return paginate(book, [view], null, null).pages.find((p) => p.itemIds.includes(item.id)) ?? null
+}
+
 /** Front cover, title page, dedication (when filled in) and back cover, live. */
 export function WordingPreview({ cover, style }: { cover: CoverData; style: CoverStyle }) {
   const [ref, width] = useElementWidth<HTMLDivElement>()
-  const count = cover.dedication ? 4 : 3
+  const sample = useMemo(() => samplePage(cover.marks), [cover.marks])
+  const count = (cover.dedication ? 4 : 3) + (sample ? 1 : 0)
   const gap = 10
   const size = Math.max(90, Math.min(220, Math.floor((width - gap * (count - 1)) / count)))
   const items: { key: string; label: string; node: ReactNode }[] = [
@@ -166,6 +235,7 @@ export function WordingPreview({ cover, style }: { cover: CoverData; style: Cove
     { key: 'title', label: 'Title page', node: <ScaledPage page={TITLE_PAGE} cover={cover} size={size} /> },
     ...(cover.dedication ? [{ key: 'ded', label: 'Page 3', node: <ScaledPage page={DEDICATION_PAGE} cover={cover} size={size} /> }] : []),
     { key: 'back', label: 'Back cover', node: <ScaledCover which="back" style={style} cover={cover} size={size} /> },
+    ...(sample ? [{ key: 'inside', label: 'Inside page', node: <ScaledPage page={sample} cover={cover} size={size} /> }] : []),
   ]
   return (
     <div ref={ref}>

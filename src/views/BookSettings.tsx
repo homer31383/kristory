@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useDeleteBook, useUpdateBook, type BookWording } from '../hooks/useBooks'
 import { useBookPagination } from '../hooks/useBookPagination'
 import { bookWording } from '../book/cover'
+import { authorMarks } from '../book/tokens'
 import { bookDateLine } from '../book/layouts/cover'
 import { WordingFields, WordingPreview } from '../book/WordingForm'
 import type { Book, BookAuthors } from '../types'
@@ -22,6 +23,7 @@ function wordingOf(book: Book): BookWording {
     byline: book.byline,
     dedication: book.dedication,
     cover_date_line: book.cover_date_line,
+    author_marks: authorMarks(book.author_marks),
   }
 }
 
@@ -101,6 +103,7 @@ function SettingsForm({
           byline: wording.byline?.trim() ?? '',
           dedication: wording.dedication?.trim() || null,
           cover_date_line: wording.cover_date_line == null ? null : wording.cover_date_line.trim(),
+          author_marks: wording.author_marks,
         },
       },
       {

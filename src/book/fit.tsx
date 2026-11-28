@@ -4,7 +4,7 @@ import { BookPageView } from './layouts'
 import { MeasureContext } from './layouts/measure'
 import { pageFitBlocks, type BookPage, type FitFn } from './paginate'
 import { hashText, runsToHtml, tokenRuns, tokensText } from './text'
-import { DEFAULT_THEME } from './tokens'
+import { DEFAULT_AUTHOR_MARKS, DEFAULT_THEME } from './tokens'
 import './fonts.css'
 
 /**
@@ -16,7 +16,7 @@ import './fonts.css'
  */
 
 // Themes change colors only (fonts are shared), so measuring in the default theme fits every theme.
-const EMPTY_COVER = { title: '', subtitle: '', byline: '', dateLine: '', dedication: '', theme: DEFAULT_THEME, backQuote: '' }
+const EMPTY_COVER = { title: '', subtitle: '', byline: '', dateLine: '', dedication: '', theme: DEFAULT_THEME, marks: DEFAULT_AUTHOR_MARKS, backQuote: '' }
 const cache = new Map<string, number>()
 let host: HTMLDivElement | null = null
 

@@ -1,5 +1,6 @@
 import { differenceInCalendarDays, format, parse } from 'date-fns'
 import type { PagePhoto } from '../paginate'
+import type { AuthorMarks } from '../tokens'
 
 /** What the title page, dedication and covers show. Built in src/book/cover.ts. */
 export interface CoverData {
@@ -15,6 +16,8 @@ export interface CoverData {
   dedication: string
   /** A key of THEMES in src/book/tokens.ts. */
   theme: string
+  /** How pages mark who wrote what (book_books.author_marks). */
+  marks: AuthorMarks
   frontPhoto?: PagePhoto
   backPhoto?: PagePhoto
   /** The back cover line. */

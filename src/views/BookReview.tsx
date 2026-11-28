@@ -1,7 +1,10 @@
-import { useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { format, formatDistanceToNow, parse } from 'date-fns'
 import {
+  ensurePhotoSize,
+  invalidateBookPhotos,
   useBookItemsRealtime,
   useCreateCustomItem,
   useKristoryUsers,
@@ -11,9 +14,13 @@ import {
 } from '../hooks/useBooks'
 import { BookThemeContext, bookTheme } from '../book/tokens'
 import { useBookPagination } from '../hooks/useBookPagination'
-import type { ItemView } from '../book/model'
+import { bookPhotoAsPhoto, heroIdFor, isBookPhotoId, type BookPhoto, type ItemView } from '../book/model'
 import type { NewPageType, Placement } from '../book/custom'
-import type { BookPage, ItemFlag } from '../book/paginate'
+import { photoFlagsByItem, type BookPage, type ItemFlag } from '../book/paginate'
+import { itemPages } from '../book/editing'
+import { AddPhotosSheet, PhotoSheet, PhotoStrip } from '../book/ReviewPhotos'
+import { BookDefs } from '../book/layouts'
+import type { BookPhotoSlot } from '../types'
 import { AuthorBadge, FlagChip, PageThumb } from '../book/components'
 
 const inputStyle = {
@@ -41,7 +48,9 @@ function pageRange(pages: number[] | undefined) {
 export default function BookReview() {
   const { bookId } = useParams<{ bookId: string }>()
   const navigate = useNavigate()
-  const { book, entries, items, isLoading, error: entriesError, views, pagination, bookTrip, measured } = useBookPagination(bookId)
+  const { book, entries, items, isLoading, error: entriesError, views, pagination, bookTrip, measured, coverData, bookPhotos } =
+    useBookPagination(bookId)
+  const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
   const updateItems = useUpdateBookItems(bookId ?? '')
   const createCustom = useCreateCustomItem(bookId ?? '')
@@ -49,6 +58,20 @@ export default function BookReview() {
   // Where the "Add page" menu is open: 'start', 'end' or an item id.
   const [addAt, setAddAt] = useState<string | null>(null)
   const [addError, setAddError] = useState<string | null>(null)
+  // The open photo sheet: one photo's actions, or the tray of photos to add.
+  const [sheet, setSheet] = useState<{ kind: 'photo'; itemId: string; photoId: string } | { kind: 'add'; itemId: string } | null>(null)
+  // The last removal, so it can be undone.
+  const [undo, setUndo] = useState<{ itemId: string; photo_ids: BookPhotoSlot[] } | null>(null)
+  useEffect(() => {
+    if (!undo) return
+    const t = setTimeout(() => setUndo(null), 8000)
+    return () => clearTimeout(t)
+  }, [undo])
+
+  const photoFlags = useMemo(
+    () => (book && pagination ? photoFlagsByItem(book, views, pagination.pages) : new Map<string, Map<string, ItemFlag[]>>()),
+    [book, views, pagination],
+  )
 
   useBookItemsRealtime(bookId)
   useSyncBookItems(book, entries, items)
@@ -112,6 +135,28 @@ export default function BookReview() {
       },
     )
   }
+  // Photo changes save like the editor's: photo_ids, with the hero kept in step.
+  const setSlots = (itemId: string, next: BookPhotoSlot[]) =>
+    updateItems.mutate({ ids: [itemId], patch: { photo_ids: next, hero_photo_id: heroIdFor(next) } })
+  const removePhoto = (v: ItemView, photoId: string) => {
+    setUndo({ itemId: v.item.id, photo_ids: v.item.photo_ids })
+    setSlots(v.item.id, v.item.photo_ids.filter((s) => s.photo_id !== photoId))
+  }
+  const addPhoto = (v: ItemView, photo: BookPhoto) => {
+    if (v.item.photo_ids.some((s) => s.photo_id === photo.id)) return
+    setSlots(v.item.id, [...v.item.photo_ids, { photo_id: photo.id }])
+    // Older journal photos have no size yet; measure it, as the editor does.
+    if (!isBookPhotoId(photo.id) && (!photo.width || !photo.height)) ensurePhotoSize(photo).then(() => invalidateBookPhotos(queryClient))
+  }
+  /** Photos that could join this item: its own day's unused photos, or the book's for a custom page. */
+  const candidatesOf = (v: ItemView): BookPhoto[] => {
+    const used = new Set(v.item.photo_ids.map((s) => s.photo_id))
+    const pool: BookPhoto[] = v.custom
+      ? (bookPhotos ?? []).map(bookPhotoAsPhoto)
+      : v.entry.photos.map((p) => ({ ...p, entry_date: v.entry.entry_date }))
+    return pool.filter((p) => !used.has(p.id))
+  }
+
   const menu = (key: string, place: Placement) =>
     addAt === key ? <AddPageMenu busy={createCustom.isPending} onPick={(t) => addPage(t, place)} onClose={() => setAddAt(null)} /> : null
 
@@ -250,7 +295,8 @@ export default function BookReview() {
         ) : (
           <div className="space-y-2">
             {visible.map((v) => (
-              <div key={v.item.id}>
+              // Rows far off screen skip layout and paint, so hundreds of entries stay smooth.
+              <div key={v.item.id} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 150px' }}>
                 <EntryRow
                   view={v}
                   flags={flagsOf(v)}
@@ -260,7 +306,11 @@ export default function BookReview() {
                   onToggleDone={() => updateItems.mutate({ ids: [v.item.id], patch: { done: !v.item.done } })}
                   onOpenJournal={() => navigate(`/journal/${v.entry.entry_date}`)}
                   onEdit={() => navigate(`/book/${book.id}/entry/${v.item.id}`)}
-                  onAddAfter={filter === 'all' ? () => setAddAt(addAt === v.item.id ? null : v.item.id) : undefined}
+                  onAddAfter={filter === 'all' ? () => setAddAt((cur) => (cur === v.item.id ? null : v.item.id)) : undefined}
+                  flagsByPhoto={photoFlags.get(v.item.id)}
+                  canAddPhotos={v.custom || candidatesOf(v).length > 0}
+                  onOpenPhoto={(photoId) => setSheet({ kind: 'photo', itemId: v.item.id, photoId })}
+                  onAddPhotos={() => setSheet({ kind: 'add', itemId: v.item.id })}
                 />
                 {menu(v.item.id, { at: 'after', itemId: v.item.id })}
               </div>
@@ -279,6 +329,72 @@ export default function BookReview() {
           <p className="text-xs mt-4 text-center" style={{ color: 'var(--text-muted)' }}>
             Entries come from the trip "{bookTrip.title}".
           </p>
+        )}
+
+        {sheet && <BookDefs />}
+        {sheet && (() => {
+          const v = views.find((x) => x.item.id === sheet.itemId)
+          if (!v) return null
+          const name = v.custom ? v.item.custom_title?.trim() || 'Custom page' : format(parse(v.entry.entry_date, 'yyyy-MM-dd', new Date()), 'EEE, MMM d, yyyy')
+          if (sheet.kind === 'add') {
+            return (
+              <AddPhotosSheet
+                title={`Add photos: ${name}`}
+                photos={candidatesOf(v)}
+                emptyText={v.custom ? 'Every book photo is on this page. Add more from the page editor.' : 'Every photo from this day is in the book.'}
+                onAdd={(p) => addPhoto(v, p)}
+                onClose={() => setSheet(null)}
+              />
+            )
+          }
+          const placed = v.photos.find((p) => p.photo.id === sheet.photoId)
+          if (!placed || !coverData) return null
+          let page: BookPage | null = null
+          let index = 0
+          for (const pg of itemPages(pagination ?? null, v.item.id)) {
+            const i = pg.photos.findIndex((p) => p.photo.id === sheet.photoId)
+            if (i >= 0) {
+              page = pg
+              index = i
+              break
+            }
+          }
+          return (
+            <PhotoSheet
+              key={sheet.photoId}
+              book={book}
+              title={name}
+              photo={placed.photo}
+              slots={v.item.photo_ids}
+              flags={photoFlags.get(v.item.id)?.get(sheet.photoId) ?? []}
+              page={page}
+              index={index}
+              cover={coverData.cover}
+              onSetSlots={(next) => setSlots(v.item.id, next)}
+              onRemove={() => removePhoto(v, sheet.photoId)}
+              onClose={() => setSheet(null)}
+            />
+          )
+        })()}
+
+        {undo && (
+          <div
+            className="fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg text-sm"
+            style={{ bottom: 'max(1.5rem, env(safe-area-inset-bottom))', backgroundColor: 'var(--text-primary)', color: 'var(--bg-card)' }}
+            role="status"
+          >
+            <span>Photo removed from the book.</span>
+            <button
+              onClick={() => {
+                setSlots(undo.itemId, undo.photo_ids)
+                setUndo(null)
+              }}
+              className="font-semibold cursor-pointer px-2 py-1"
+              style={{ color: 'var(--accent)' }}
+            >
+              Undo
+            </button>
+          </div>
         )}
       </div>
     </BookThemeContext.Provider>
@@ -465,7 +581,18 @@ function BulkActions({ views, onSetIncluded }: { views: ItemView[]; onSetInclude
 
 const SWIPE_COMMIT_PX = 80
 
-function EntryRow({
+const EntryRow = memo(EntryRowInner, (a, b) =>
+  // Handlers are rebuilt every render; everything they read is compared here.
+  a.view === b.view &&
+  a.flags === b.flags &&
+  a.pages === b.pages &&
+  a.changedBy === b.changedBy &&
+  a.flagsByPhoto === b.flagsByPhoto &&
+  a.canAddPhotos === b.canAddPhotos &&
+  !!a.onAddAfter === !!b.onAddAfter,
+)
+
+function EntryRowInner({
   view,
   flags,
   pages,
@@ -475,6 +602,10 @@ function EntryRow({
   onOpenJournal,
   onEdit,
   onAddAfter,
+  flagsByPhoto,
+  canAddPhotos,
+  onOpenPhoto,
+  onAddPhotos,
 }: {
   view: ItemView
   flags: ItemFlag[]
@@ -485,6 +616,10 @@ function EntryRow({
   onOpenJournal: () => void
   onEdit: () => void
   onAddAfter?: () => void
+  flagsByPhoto: Map<string, ItemFlag[]> | undefined
+  canAddPhotos: boolean
+  onOpenPhoto: (photoId: string) => void
+  onAddPhotos: () => void
 }) {
   const { item, entry } = view
   const [dx, setDx] = useState(0)
@@ -637,6 +772,18 @@ function EntryRow({
             <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>Done</span>
           </label>
         </div>
+        {/* Full card width, so four thumbnails, +N and + fit on one line on a phone. */}
+        {!(view.custom && item.custom_style === 'chapter' && view.photos.length === 0) && (
+          <div className="md:pl-[52px]">
+            <PhotoStrip
+              photos={view.photos.map((p) => p.photo)}
+              flagsByPhoto={flagsByPhoto}
+              canAdd={canAddPhotos}
+              onOpen={onOpenPhoto}
+              onAdd={onAddPhotos}
+            />
+          </div>
+        )}
       </div>
     </div>
   )

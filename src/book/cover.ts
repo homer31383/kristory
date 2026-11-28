@@ -1,7 +1,7 @@
 import type { Book } from '../types'
 import type { CoverStyle, CoverData } from './layouts'
 import { bookDateLine } from './layouts/cover'
-import { bookTheme } from './tokens'
+import { authorMarks, bookTheme } from './tokens'
 import type { BookPhoto, ItemView } from './model'
 import type { PagePhoto } from './paginate'
 
@@ -27,10 +27,11 @@ export const DEFAULT_BYLINE = 'Chris & Krista'
 export type BookWordingFields = Pick<
   Book,
   'title' | 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'theme' | 'date_from' | 'date_to'
->
+> &
+  Partial<Pick<Book, 'author_marks'>>
 
 /** The words a book prints on its covers, title page and dedication. */
-export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 'subtitle' | 'byline' | 'dateLine' | 'dedication' | 'theme'> {
+export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 'subtitle' | 'byline' | 'dateLine' | 'dedication' | 'theme' | 'marks'> {
   return {
     title: (book.cover_title ?? '').trim() || book.title.trim(),
     subtitle: (book.subtitle ?? '').trim(),
@@ -38,6 +39,7 @@ export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 
     dateLine: book.cover_date_line == null ? bookDateLine(book.date_from, book.date_to) : book.cover_date_line.trim(),
     dedication: (book.dedication ?? '').trim(),
     theme: book.theme,
+    marks: authorMarks(book.author_marks),
   }
 }
 

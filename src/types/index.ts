@@ -331,6 +331,8 @@ export interface Book {
   theme: string
   /** 'journal': entries from the range or trip. 'none': the book starts blank (037). */
   entry_source: 'journal' | 'none'
+  /** How pages mark who wrote what (038): see AuthorMarks in src/book/tokens.ts. */
+  author_marks: 'badge_colors' | 'colors' | 'none'
   created_by: string | null
   created_at: string
   updated_at: string

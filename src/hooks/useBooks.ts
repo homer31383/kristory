@@ -97,8 +97,11 @@ export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' |
   Partial<BookWording> &
   Partial<Pick<Book, 'entry_source'>>
 
-/** The words a book prints on its covers, title page and dedication (migration 036). */
-export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line'>
+/**
+ * The words a book prints on its covers, title page and dedication (036),
+ * and how its pages mark who wrote what (038).
+ */
+export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'author_marks'>
 
 /** Creates the book, then drafts one item per entry. */
 export function useCreateBook() {

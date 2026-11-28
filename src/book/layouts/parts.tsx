@@ -4,7 +4,7 @@ import { photoPixels, type AuthorKey } from '../model'
 import type { BookPage, PageBlock, PagePhoto } from '../paginate'
 import { MeasureContext, PageContext, PhotoSourceContext } from './measure'
 import { lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
-import { FONT, TYPE, useBookTheme, type BookPalette } from '../tokens'
+import { FONT, TYPE, useAuthorMarks, useBookTheme, type BookPalette } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
 
 /**
@@ -185,6 +185,8 @@ export function TextBlocks({
   startIndex?: number
 }) {
   const { color: COLOR } = useBookTheme()
+  // 'none': every author gets the neutral rule, like a page by no one.
+  const neutral = useAuthorMarks() === 'none'
   const scale = useContext(PageContext).textScale
   return (
     <>
@@ -193,7 +195,7 @@ export function TextBlocks({
         const style: CSSProperties = {
           margin: `${i === 0 ? firstMargin : gap}px 0 0 0`,
           paddingLeft: 14,
-          borderLeft: `3px solid ${ruleColor(COLOR, b.author, tone)}`,
+          borderLeft: `3px solid ${ruleColor(COLOR, neutral ? null : b.author, tone)}`,
           fontSize: TYPE.bodySize,
           lineHeight: TYPE.bodyLine,
           whiteSpace: 'pre-line',

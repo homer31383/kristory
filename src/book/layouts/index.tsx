@@ -5,7 +5,7 @@ import type { LayoutProps } from './parts'
 import type { CoverData } from './cover'
 import { PageContext } from './measure'
 import { matTone } from '../catalog'
-import { BookThemeContext, bookTheme, type CoverStyle } from '../tokens'
+import { AuthorMarksContext, BookThemeContext, bookTheme, type CoverStyle } from '../tokens'
 import BandText from './BandText'
 import BackCover from './BackCover'
 import BackScript from './BackScript'
@@ -59,6 +59,7 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
   const Component = PAGE_COMPONENTS[page.layout] ?? Blank
   return (
     <BookThemeContext.Provider value={bookTheme(cover.theme)}>
+      <AuthorMarksContext.Provider value={cover.marks}>
       {page.layout === 'title' ? (
         <Title cover={cover} />
       ) : page.layout === 'dedication' ? (
@@ -68,6 +69,7 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
           <Component page={page} />
         </PageContext.Provider>
       )}
+      </AuthorMarksContext.Provider>
     </BookThemeContext.Provider>
   )
 }
@@ -80,5 +82,9 @@ export function BookCoverView({ which, style, cover }: { which: 'front' | 'back'
     style === 'a'
       ? which === 'front' ? <Main cover={cover} /> : <BackCover cover={cover} />
       : which === 'front' ? <CoverScript cover={cover} /> : <BackScript cover={cover} />
-  return <BookThemeContext.Provider value={bookTheme(cover.theme)}>{view}</BookThemeContext.Provider>
+  return (
+    <BookThemeContext.Provider value={bookTheme(cover.theme)}>
+      <AuthorMarksContext.Provider value={cover.marks}>{view}</AuthorMarksContext.Provider>
+    </BookThemeContext.Provider>
+  )
 }

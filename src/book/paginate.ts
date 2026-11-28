@@ -11,7 +11,7 @@ import {
   type LayoutId,
 } from './catalog'
 import { tokensText, type Token } from './text'
-import { TYPE } from './tokens'
+import { TYPE, authorMarks } from './tokens'
 import { CROP_HARD, CROP_SOFT, DEFAULT_FOCAL, clampZoom, cropLabel, cropReading, shownDpi, type CropReading } from './crop'
 import {
   isPortrait,
@@ -201,6 +201,9 @@ function badgesOf(blocks: PageBlock[], fallback: AuthorKey[]): AuthorKey[] {
 
 export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | null, fit?: FitFn | null): Pagination {
   const fitWords: FitFn = fit ?? estimateFit
+  // Initial badges only for 'badge_colors'; the other settings print none.
+  const withBadges = authorMarks(book.author_marks) === 'badge_colors'
+  const badgesFor = (blocks: PageBlock[], fallback: AuthorKey[]) => (withBadges ? badgesOf(blocks, fallback) : [])
   const pages: BookPage[] = []
   const pagesByItem = new Map<string, number[]>()
 
@@ -284,7 +287,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       const def = LAYOUTS[layout]
       const placed = part.photos.slice(0, def.slots.length)
       let rest = part.photos.slice(def.slots.length)
-      const partBadges = badgesOf(remainingBlocks(cursor), entryBadges)
+      const partBadges = badgesFor(remainingBlocks(cursor), entryBadges)
 
       const base = {
         itemIds: [v.item.id],
@@ -451,7 +454,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         const blocks = x.sections
           .filter((s) => s.words > 0)
           .map((s) => ({ sectionId: s.section.id, author: s.author, tokens: s.tokens }))
-        return { itemId: x.item.id, entryDate: x.entry.entry_date, badges: badgesOf(blocks, x.authors), blocks }
+        return { itemId: x.item.id, entryDate: x.entry.entry_date, badges: badgesFor(blocks, x.authors), blocks }
       }
       const page = draft({
         kind: 'entry',
@@ -567,6 +570,47 @@ function flagItems(book: Book, views: ItemView[], pages: BookPage[]): Map<string
     }
     if (v.textChanged) flags.push({ kind: 'text-changed', severity: 'hard', label: 'Text changed since hiding' })
     out.set(v.item.id, flags)
+  }
+  return out
+}
+
+/**
+ * Flags for each photo as placed, by item then photo id: low DPI and crop
+ * loss where the photo landed, and a duplicate flag when another included
+ * item uses the same photo. The review screen's thumbnails show these.
+ */
+export function photoFlagsByItem(book: Book, views: ItemView[], pages: BookPage[]): Map<string, Map<string, ItemFlag[]>> {
+  const out = new Map<string, Map<string, ItemFlag[]>>()
+  const own = new Map(views.map((v) => [v.item.id, new Set(v.photos.map((p) => p.photo.id))]))
+  const add = (itemId: string, photoId: string, flag: ItemFlag) => {
+    const byPhoto = out.get(itemId) ?? new Map<string, ItemFlag[]>()
+    const list = byPhoto.get(photoId) ?? []
+    const same = list.findIndex((f) => f.kind === flag.kind)
+    if (same < 0) list.push(flag)
+    else if (flag.severity === 'hard' && list[same].severity === 'soft') list[same] = flag
+    byPhoto.set(photoId, list)
+    out.set(itemId, byPhoto)
+  }
+  for (const page of pages) {
+    for (const r of photoReadings(book, page)) {
+      const itemId = page.itemIds.find((id) => own.get(id)?.has(r.photoId))
+      if (!itemId) continue
+      const dpi = r.dpi !== null ? dpiFlag(r.dpi) : null
+      if (dpi) add(itemId, r.photoId, dpi)
+      const crop = r.crop ? cropFlag(r.crop) : null
+      if (crop) add(itemId, r.photoId, crop)
+    }
+  }
+  const uses = new Map<string, number>()
+  for (const v of views) {
+    if (!v.item.included) continue
+    for (const id of new Set(v.photos.map((p) => p.photo.id))) uses.set(id, (uses.get(id) ?? 0) + 1)
+  }
+  for (const v of views) {
+    if (!v.item.included) continue
+    for (const p of v.photos) {
+      if ((uses.get(p.photo.id) ?? 0) > 1) add(v.item.id, p.photo.id, { kind: 'duplicate-photo', severity: 'soft', label: 'Also in another entry' })
+    }
   }
   return out
 }

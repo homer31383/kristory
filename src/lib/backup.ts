@@ -357,6 +357,7 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       cover_date_line: b.cover_date_line ?? null,
       theme: b.theme ?? null,
       entry_source: b.entry_source ?? 'journal',
+      author_marks: b.author_marks ?? 'colors',
       // Photos that belong to the book, not the journal (037). Files are in
       // photos/ at their path, like journal photos.
       book_photos: raw.bookPhotos
@@ -1040,7 +1041,7 @@ CREATE INDEX IF NOT EXISTS journal_media_entry_id_idx ON journal_media(entry_id)
 ALTER TABLE journal_media DISABLE ROW LEVEL SECURITY;
 
 -- ============================================
--- BOOK BUILDER (migrations 034, 036 and 037, household only)
+-- BOOK BUILDER (migrations 034, 036, 037 and 038, household only)
 -- ============================================
 
 CREATE TABLE IF NOT EXISTS book_books (
@@ -1061,6 +1062,7 @@ CREATE TABLE IF NOT EXISTS book_books (
   cover_date_line text,
   theme text NOT NULL DEFAULT 'navy',
   entry_source text NOT NULL DEFAULT 'journal' CHECK (entry_source IN ('journal', 'none')),
+  author_marks text NOT NULL DEFAULT 'colors' CHECK (author_marks IN ('badge_colors', 'colors', 'none')),
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
