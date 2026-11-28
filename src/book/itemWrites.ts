@@ -1,6 +1,7 @@
 import type { supabase } from '../lib/supabase'
 import type { BookItem, BookPhotoSlot } from '../types'
 import type { Step } from './editor/baseline'
+import { remapSizes } from './sizes'
 
 /** What a book item save may change (useUpdateBookItems). */
 export type BookItemPatch = Partial<
@@ -16,6 +17,7 @@ export type BookItemPatch = Partial<
     | 'page_layouts'
     | 'page_breaks'
     | 'seg_captions'
+    | 'photo_sizes'
     | 'heading_title'
     | 'heading_date'
     | 'heading_hide_date'
@@ -54,10 +56,11 @@ export async function writeItemPatch(
 /**
  * One item of a duplicated book (Duplicate book): every column carries over,
  * the book-only text copies (text_copy), per-page layouts (page_layouts),
- * page breaks (page_breaks), segment captions (seg_captions) and heading
+ * page breaks (page_breaks), segment captions (seg_captions), heading
  * overrides (heading_title, heading_date, heading_hide_date,
- * heading_source_hash) included, with book photo ids
- * remapped, done reset and a new id from the database.
+ * heading_source_hash) and photo sizes (photo_sizes) included, with book
+ * photo ids remapped (in photo_sizes too), done reset and a new id from the
+ * database.
  */
 export function duplicateItemRow(
   item: BookItem,
@@ -67,6 +70,7 @@ export function duplicateItemRow(
   now: string,
 ) {
   const { id: _i, book_id: _bk, updated_at: _ua, updated_by: _ub, done: _d, ...rest } = item
+  const remapId = (id: string) => remapSlots([{ photo_id: id }])[0]?.photo_id ?? id
   return {
     ...rest,
     photo_ids: remapSlots(rest.photo_ids),
@@ -74,6 +78,7 @@ export function duplicateItemRow(
     page_layouts: rest.page_layouts ?? [],
     page_breaks: rest.page_breaks ?? [],
     seg_captions: rest.seg_captions ?? [],
+    photo_sizes: remapSizes(rest.photo_sizes, remapId),
     heading_title: rest.heading_title ?? null,
     heading_date: rest.heading_date ?? null,
     heading_hide_date: rest.heading_hide_date ?? false,

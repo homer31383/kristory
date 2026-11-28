@@ -119,6 +119,37 @@ export const fitPage: FitFn = (page) => {
   return result
 }
 
+/**
+ * The px a page's text leaves empty: the free space above its page number
+ * (the folio's auto margin), measured on the page as designed with its own
+ * words. Photo sizes (049) grow the photo area into at most this much, so
+ * the words, the text box and the page number stay where they are. 0 when
+ * the page has no page number or its content already fills the box.
+ */
+export function measureRoom(page: BookPage): number {
+  const key = `room:${signature(page)}`
+  const hit = cache.get(key)
+  if (hit !== undefined) return hit
+  const el = getHost()
+  el.innerHTML = renderToStaticMarkup(
+    <MeasureContext.Provider value={true}>
+      <BookPageView page={{ ...page, sizes: null }} cover={EMPTY_COVER} />
+    </MeasureContext.Provider>,
+  )
+  const box = el.querySelector<HTMLElement>('[data-fit-box]')
+  const folio = el.querySelector<HTMLElement>('[data-folio]')
+  let room = 0
+  if (box && folio && box.scrollHeight <= box.clientHeight + 1) {
+    const at = folio.getBoundingClientRect().top
+    folio.style.marginTop = '0px'
+    room = Math.max(0, Math.floor(at - folio.getBoundingClientRect().top))
+  }
+  el.innerHTML = ''
+  cache.set(key, room)
+  return room
+}
+fitPage.room = measureRoom
+
 const FONT_FACES = ['400 15px Lora', 'italic 400 15px Lora', '600 15px Lora', '500 15px Lora', '400 58px "Great Vibes"', '700 20px "Playfair Display"']
 
 /** Resolves once the book fonts are loaded (or failed), never rejects. */

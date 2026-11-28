@@ -1,6 +1,7 @@
 import type { BookPhotoSlot } from '../types'
 import { LAYOUTS, PAGE_WIDTH_PX, type LayoutId, type SlotRect } from './catalog'
 import { LABEL_INSET_PX } from './captions'
+import { sizedRects, type PageSizes } from './sizes'
 
 /**
  * Edge safety (book_books.edge_safety, 048): how close photos, text and
@@ -174,16 +175,29 @@ export function photoSlot(layout: LayoutId, index: number, side: PageSide, edge:
   return r ? { x: r.x / P, y: r.y / P, w: r.w / P, h: r.h / P } : null
 }
 
-/** What a page tells the geometry: its layout, side, Edge safety and each photo's "Bleed on purpose". */
+/** What a page tells the geometry: its layout, side, Edge safety, each photo's "Bleed on purpose" and its photo sizes (049). */
 export interface EdgePage {
   layout: LayoutId
   side: PageSide
   edge?: EdgeSafety
   photos: { bleed?: boolean }[]
+  /** Photo sizes picked by hand, resolved (sizes.ts); missing or null: as designed. */
+  sizes?: PageSizes | null
 }
 
-/** Where the photo in slot `index` of this page prints, in px. */
+/** Every slot of the page's layout where it prints as designed (Edge safety, side, bleed marks), before photo sizes. */
+export function designRectsPx(page: EdgePage): RectPx[] {
+  const n = LAYOUTS[page.layout]?.slots.length ?? 0
+  const edge = edgeSafety(page.edge)
+  return Array.from({ length: n }, (_, i) => photoRectPx(page.layout, i, page.side, edge, !!page.photos[i]?.bleed) ?? { x: 0, y: 0, w: 0, h: 0 })
+}
+
+/** Where the photo in slot `index` of this page prints, in px: as designed, or with the page's photo sizes. */
 export function pagePhotoPx(page: EdgePage, index: number): RectPx {
+  if (page.sizes) {
+    const sized = sizedRects(page.layout, designRectsPx(page), page.sizes)
+    if (sized?.[index]) return sized[index]
+  }
   return (
     photoRectPx(page.layout, index, page.side, edgeSafety(page.edge), !!page.photos[index]?.bleed) ??
     { x: 0, y: 0, w: 0, h: 0 }
@@ -192,6 +206,10 @@ export function pagePhotoPx(page: EdgePage, index: number): RectPx {
 
 /** The same as a fraction of the page, or null for a slot the layout does not have. */
 export function pageSlot(page: EdgePage, index: number): SlotRect | null {
+  if (page.sizes && LAYOUTS[page.layout]?.slots[index]) {
+    const r = pagePhotoPx(page, index)
+    return { x: r.x / P, y: r.y / P, w: r.w / P, h: r.h / P }
+  }
   return photoSlot(page.layout, index, page.side, edgeSafety(page.edge), !!page.photos[index]?.bleed)
 }
 

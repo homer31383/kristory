@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import type { BookPhotoSize } from '../types'
 import { supabase } from './supabase'
 import { getStorageUrl } from './helpers'
 import { getMediaUrl } from './media'
@@ -441,6 +442,16 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             source_hash: b.source_hash,
           })),
           seg_captions: (i.seg_captions ?? []).map((c: any) => ({ seg: c.seg, caption: c.caption })),
+          // 049: photo sizes picked by hand, per page (the page's photos in slot order and its layout).
+          photo_sizes: ((i.photo_sizes ?? []) as BookPhotoSize[]).map((z) => ({
+            photos: z.photos ?? [],
+            layout: z.layout,
+            fill: !!z.fill,
+            grow: z.grow ?? 0,
+            rows: z.rows ?? null,
+            cols: z.cols ?? null,
+            empty: z.empty ?? null,
+          })),
           // 045: book-only heading for a journal entry (null: the journal's).
           heading_title: i.heading_title ?? null,
           heading_date: i.heading_date ?? null,
@@ -1144,6 +1155,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   page_layouts jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_layouts_array CHECK (jsonb_typeof(page_layouts) = 'array'),
   page_breaks jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_breaks_array CHECK (jsonb_typeof(page_breaks) = 'array'),
   seg_captions jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_seg_captions_array CHECK (jsonb_typeof(seg_captions) = 'array'),
+  photo_sizes jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_photo_sizes_array CHECK (jsonb_typeof(photo_sizes) = 'array'),
   heading_title text,
   heading_date text,
   heading_hide_date boolean NOT NULL DEFAULT false,

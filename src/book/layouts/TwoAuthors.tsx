@@ -1,14 +1,13 @@
 import { Decor, EntryHeader, Facts, Folio, Leaf, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
-import { pad } from './style'
+import { pad, slotPx } from './style'
 import { useBookTheme } from '../tokens'
-import { fitFrame, pagePhotoPx } from '../edge'
+import { fitFrame } from '../edge'
 
 /** TwoAuthors.dc.html: pale blue-gray, both authors' text, two photos. */
 export default function TwoAuthors({ page }: LayoutProps) {
   const { color: COLOR, bg: BG } = useBookTheme()
   // Edge safety: the text box ends 0.25 in above the trim; the photos give up as much height (edge.ts).
   const f = fitFrame(page.edge, 40)
-  const h = pagePhotoPx(page, 0).h
   return (
     <PageFrame background={BG.pale()} color={COLOR.ink}>
       <Decor>
@@ -24,8 +23,9 @@ export default function TwoAuthors({ page }: LayoutProps) {
         />
         {page.photos.length > 0 && (
           <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
-            <Photo photo={page.photos[0]} width={277} height={h} style={{ borderRadius: 2 }} />
-            <Photo photo={page.photos[1]} width={277} height={h} style={{ borderRadius: 2 }} />
+            {/* Photo sizes (049) set the widths and the shared height; the gap stays as designed. */}
+            <Photo photo={page.photos[0]} {...slotPx(page, 0, 277)} style={{ borderRadius: 2 }} />
+            <Photo photo={page.photos[1]} {...slotPx(page, 1, 277)} style={{ borderRadius: 2 }} />
           </div>
         )}
         <Facts facts={page.facts} tone="light" marginTop={16} border={COLOR.ruleMid} />

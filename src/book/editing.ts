@@ -1,6 +1,6 @@
-import type { Book, BookHiddenRange, BookItem, BookPhotoSlot } from '../types'
+import type { Book, BookHiddenRange, BookItem, BookPhotoSize, BookPhotoSlot } from '../types'
 import { DEFAULT_FOCAL, DEFAULT_ZOOM, clampZoom, cropOf, type CropValue, type Size } from './crop'
-import { cropFlag, dpiFlag, photoReadings, printedSlotInches, type BookPage, type ItemFlag, type Pagination } from './paginate'
+import { SIZES_UNUSED_FLAG, cropFlag, dpiFlag, photoReadings, printedSlotInches, sizesUnusedOn, type BookPage, type ItemFlag, type Pagination } from './paginate'
 import { hashText, resolveHiddenRanges } from './text'
 
 /**
@@ -73,8 +73,11 @@ export function itemPages(pagination: Pagination | null, itemId: string): BookPa
  * An item's flags with DPI and crop loss read from the given pages (which
  * carry the draft's crops), the rest from the pagination.
  */
-export function itemFlags(book: Book, pagination: Pagination | null, itemId: string, pages: BookPage[]): ItemFlag[] {
-  const base = (pagination?.flagsByItem.get(itemId) ?? []).filter((f) => f.kind !== 'low-dpi' && f.kind !== 'crop-loss')
+export function itemFlags(book: Book, pagination: Pagination | null, itemId: string, pages: BookPage[], sizes?: BookPhotoSize[]): ItemFlag[] {
+  // With the draft's photo sizes (049), "Photo sizes not used" is read from them, not from the saved row.
+  const base = (pagination?.flagsByItem.get(itemId) ?? []).filter(
+    (f) => f.kind !== 'low-dpi' && f.kind !== 'crop-loss' && (sizes === undefined || f.kind !== 'sizes-unused'),
+  )
   let dpi = Infinity
   let crop: ItemFlag | null = null
   let lost = -1
@@ -91,6 +94,7 @@ export function itemFlags(book: Book, pagination: Pagination | null, itemId: str
   const d = dpi < Infinity ? dpiFlag(dpi) : null
   if (d) out.push(d)
   if (crop) out.push(crop)
+  if (sizes !== undefined && pages.length > 0 && sizesUnusedOn(sizes, pages)) out.push(SIZES_UNUSED_FLAG)
   return out
 }
 

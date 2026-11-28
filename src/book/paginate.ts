@@ -1,5 +1,5 @@
 import { format, parse } from 'date-fns'
-import type { Book, BookPhotoSlot } from '../types'
+import type { Book, BookItem, BookPhotoSlot } from '../types'
 import {
   DPI_HARD,
   DPI_SOFT,
@@ -27,6 +27,7 @@ import { pageOf } from './photoPages'
 import { printedSeg, segCaption, segOf } from './breaks'
 import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
+import { applySizes, unusedSizes, type PageSizes } from './sizes'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
 
 /**
@@ -111,15 +112,28 @@ export interface BookPage {
   segPage?: number
   /** The book's Edge safety (048, src/book/edge.ts); missing: 'off'. */
   edge?: EdgeSafety
+  /**
+   * Photo sizes picked by hand (049, src/book/sizes.ts), resolved for this
+   * page; missing or null: as designed. Set after the page is laid out
+   * (applySizes()), so they never change the words on it.
+   */
+  sizes?: PageSizes | null
 }
 
 /**
  * How many words of a page's blocks (in order) fit on it. The DOM version in
  * fit.ts measures the real page; without one, estimates are used.
  */
-export type FitFn = (page: BookPage) => number
+export type FitFn = ((page: BookPage) => number) & {
+  /**
+   * The px the page's text leaves empty below everything it prints (the
+   * page number's free space), measured on the real page; photo sizes
+   * (049) may grow the photo area into it.
+   */
+  room?: (page: BookPage) => number
+}
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -617,6 +631,14 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
   if (pages.length % 2 === 1) push(blank())
 
+  // Photo sizes (049): applied after the pages are laid out, as crops are, so they never change the words on a page.
+  const viewById = new Map(included.map((v) => [v.item.id, v]))
+  pages.forEach((page, k) => {
+    if (page.itemIds.length !== 1 || page.quiet) return
+    const list = viewById.get(page.itemIds[0])?.item.photo_sizes
+    if (list && list.length > 0) pages[k] = applySizes(page, list, fit?.room)
+  })
+
   // An item that was not laid out on its own pages (a shared quiet page) uses none of its picks.
   for (const v of included) {
     if (!layoutsByItem.has(v.item.id) && (v.item.page_layouts?.length ?? 0) > 0) {
@@ -634,6 +656,14 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     includedCount: included.length,
     measured: !!fit,
   }
+}
+
+/** The soft flag for photo sizes that no page of the item uses now (its photos or layout changed). */
+export const SIZES_UNUSED_FLAG: ItemFlag = { kind: 'sizes-unused', severity: 'soft', label: 'Photo sizes not used' }
+
+/** Whether any of the item's stored photo sizes matches none of its pages. */
+export function sizesUnusedOn(list: BookItem['photo_sizes'] | null | undefined, pages: BookPage[]): boolean {
+  return unusedSizes(list, pages).length > 0
 }
 
 /** One placed photo's print readings at its current zoom and focal point. */
@@ -750,6 +780,7 @@ function flagItems(
     if (v.copyChanged || v.heading.changed) flags.push({ kind: 'journal-changed', severity: 'hard', label: 'Journal changed since you edited' })
     if (v.breaks.lost.length > 0) flags.push({ kind: 'break-lost', severity: 'hard', label: 'Page break lost its place' })
     if (cut.has(v.item.id)) flags.push({ kind: 'caption-cut', severity: 'soft', label: 'Caption shortened' })
+    if (v.item.included && sizesUnusedOn(v.item.photo_sizes, pages.filter((p) => p.itemIds.includes(v.item.id)))) flags.push(SIZES_UNUSED_FLAG)
     if (v.item.included && (layoutsByItem.get(v.item.id)?.paused.length ?? 0) > 0) {
       flags.push({ kind: 'layouts-paused', severity: 'hard', label: 'Page layouts paused' })
     }

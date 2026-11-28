@@ -20,6 +20,7 @@ export type Fields = Pick<
   | 'page_layouts'
   | 'page_breaks'
   | 'seg_captions'
+  | 'photo_sizes'
   | 'heading_title'
   | 'heading_date'
   | 'heading_hide_date'
@@ -41,6 +42,7 @@ export const fieldsOf = (i: BookItem): Fields => ({
   page_layouts: i.page_layouts ?? [],
   page_breaks: i.page_breaks ?? [],
   seg_captions: i.seg_captions ?? [],
+  photo_sizes: i.photo_sizes ?? [],
   heading_title: i.heading_title ?? null,
   heading_date: i.heading_date ?? null,
   heading_hide_date: i.heading_hide_date ?? false,
@@ -77,9 +79,10 @@ interface Draft {
  * When someone else saves the same item meanwhile, `theirs` is true until
  * loadTheirs() or keepMine().
  *
- * `structural` is the draft without its crops (pass it to useBookPagination,
- * so a crop drag does not repaginate the book) and `crops` are applied to
- * this item's pages afterwards.
+ * `structural` is the draft without its crops and photo sizes (pass it to
+ * useBookPagination, so a crop or size drag does not repaginate the book);
+ * `crops` and `sizes` are applied to this item's pages afterwards
+ * (applyCrops(), applySizes()).
  *
  * `baseline` (src/book/editor/baseline.ts) is the page's state when the
  * panel opened on it, for Accept and Revert page edits: a new one each time
@@ -195,10 +198,12 @@ export function useItemDraft(bookId: string, itemId: string | null) {
     [active, itemsQ.data, fieldsJson, itemId],
   )
 
-  const structJson = saved && current ? JSON.stringify(withoutCrops({ ...saved, ...current })) : null
+  // Crops and photo sizes (049) are applied to the item's pages after pagination, so a drag never repaginates.
+  const structJson = saved && current ? JSON.stringify({ ...withoutCrops({ ...saved, ...current }), photo_sizes: [] }) : null
   const structural = useParsed<BookItem>(structJson)
   const slots = useParsed<BookItem['photo_ids']>(current ? JSON.stringify(current.photo_ids) : null)
   const crops = useMemo(() => cropsOf(slots ?? []), [slots])
+  const sizes = useParsed<BookItem['photo_sizes']>(current ? JSON.stringify(current.photo_sizes ?? []) : null)
 
   return {
     itemsQ,
@@ -211,6 +216,8 @@ export function useItemDraft(bookId: string, itemId: string | null) {
     savedJson,
     structural,
     crops,
+    /** The draft's photo sizes (049): apply them to the item's pages with applySizes(), as crops with applyCrops(). */
+    sizes: sizes ?? [],
     setCrop: (photoId: string, crop: CropValue) =>
       edit((f) => ({ ...f, photo_ids: f.photo_ids.map((s) => (s.photo_id === photoId ? withCrop(s, crop) : s)) })),
     loadTheirs: () => setDraft(null),

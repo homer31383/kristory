@@ -7,7 +7,7 @@ import { lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from 
 import { FONT, TYPE, alpha, useAuthorMarks, useBookTheme, type BookPalette } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
 import { CAPTION_BAND_PX, CAPTION_FONT_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
-import { decorAt } from '../edge'
+import { decorAt, pagePhotoPx } from '../edge'
 
 /**
  * Pieces shared by the page layouts. Every value here is copied from the
@@ -331,6 +331,27 @@ export function Folio({ page, color, align }: { page: BookPage; color: string; a
 }
 
 // ── Photos ───────────────────────────────────────────────────────────────────
+
+/**
+ * Rows of photos (slot indices per row, top to bottom) at the sizes where
+ * they print (pagePhotoPx()), `gap` px between rows and between photos.
+ * The grid layouts use it for a page with photo sizes, whose rows can each
+ * divide differently.
+ */
+export function PhotoRows({ page, rows, gap }: { page: BookPage; rows: number[][]; gap: number }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap }}>
+      {rows.map((row, k) => (
+        <div key={k} style={{ display: 'flex', gap }}>
+          {row.map((i) => {
+            const r = pagePhotoPx(page, i)
+            return <Photo key={i} photo={page.photos[i]} width={r.w} height={r.h} style={{ borderRadius: 2 }} />
+          })}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /** A photo filling its box with object-fit: cover around its focal point. */
 /**

@@ -30,6 +30,9 @@ import { HeadingEditor } from './Heading'
 import { PagePosition } from './PagePosition'
 export { PageEditsBar } from './PageEdits'
 export { BookWordingPanel, PageNote } from './BookWording'
+export { SizeHandles } from './SizeHandles'
+import { PhotoSizes } from './PhotoSizes'
+import { applySizes } from '../sizes'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 /**
@@ -63,6 +66,8 @@ export function ItemEditorPanel({
   onExpand,
   views,
   onMoved,
+  sizeHandles,
+  onSizeHandles,
 }: {
   bookId: string
   book: Book
@@ -89,19 +94,26 @@ export function ItemEditorPanel({
   views: ItemView[]
   /** This item was moved to this sort_key: the spread follows it. */
   onMoved: (itemId: string, key: number) => void
+  /** Photo sizes (049): the preview's handles on the page, on or off. */
+  sizeHandles: boolean
+  onSizeHandles: (on: boolean) => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
   const userName = useMemo(() => new Map(users.map((u) => [u.id, u.name])), [users])
   const { saved, current, edit, crops } = draft
-  const pages = useMemo(() => itemPages(pagination, itemId).map((p) => applyCrops(p, crops)), [pagination, itemId, crops])
+  // The draft's photo sizes (049) and crops go on the item's pages after pagination, as in the preview.
+  const pages = useMemo(
+    () => itemPages(pagination, itemId).map((p) => applyCrops(applySizes(p, draft.sizes, fit?.room), crops)),
+    [pagination, itemId, crops, draft.sizes, fit],
+  )
   const deleteCustom = useDeleteCustomItem(bookId)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const { user } = useUser()
   // Edit text: which section is open, and the size to go back to.
   const [textEdit, setTextEdit] = useState<{ itemId: string; sectionId: string; wasExpanded: boolean } | null>(null)
   if (!saved || !current) return null
-  const flags = itemFlags(book, pagination, itemId, pages)
+  const flags = itemFlags(book, pagination, itemId, pages, current?.photo_sizes ?? [])
 
   const isCustom = saved.kind === 'custom'
   const isChapter = isCustom && saved.custom_style === 'chapter'
@@ -328,6 +340,20 @@ export function ItemEditorPanel({
             onSplit={(id, next) => edit((f) => ({ ...f, layout_override: id, photo_ids: next, hero_photo_id: heroIdFor(next) }))}
           />
         )
+      )}
+
+      {!isChapter && (
+        <PhotoSizes
+          book={book}
+          page={selPage}
+          title={pages.length > 1 && selPage ? `Photo sizes: page ${pages.indexOf(selPage) + 1} of ${pages.length} in this entry` : 'Photo sizes'}
+          pages={pages}
+          list={current.photo_sizes ?? []}
+          room={selPage && fit?.room ? fit.room({ ...selPage, sizes: null }) : null}
+          onChange={(next) => edit((f) => ({ ...f, photo_sizes: next }))}
+          handles={sizeHandles}
+          onHandles={onSizeHandles}
+        />
       )}
 
       {!isChapter && (

@@ -8,6 +8,7 @@ import { PAGE_PX } from '../book/layouts/parts'
 import { PhotoSourceContext } from '../book/layouts/measure'
 import { useTextFitter } from '../book/fit'
 import { applyCrops } from '../book/editing'
+import { applySizes } from '../book/sizes'
 import { cropOf, photoBox, type CropValue, type Size } from '../book/crop'
 import { photoPixels } from '../book/model'
 import { BookThemeContext, bookTheme } from '../book/tokens'
@@ -26,6 +27,7 @@ const PageEditsBar = lazyRetry(() => import('../book/editor/ItemEditorPanel').th
 // Book wording (a tap on a cover, the title page or the dedication) and the note for pages with nothing to edit.
 const BookWordingPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.BookWordingPanel })))
 const PageNote = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.PageNote })))
+const SizeHandles = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.SizeHandles })))
 
 type Slot = { key: string; label: string; node: ReactNode; page: BookPage | null } | null
 
@@ -72,6 +74,7 @@ const EDIT_ROW = 34
 /** The panel's size choice (normal or expanded), kept for the session. */
 const SAFE_LINE_KEY = 'kristory-book-safe-line'
 const EXPANDED_KEY = 'kristory-book-panel-expanded'
+const SIZE_HANDLES_KEY = 'kristory-book-size-handles'
 const GOLD = '#D4A24C'
 /** A pointer that moves further than this (screen px) between down and click is a drag or a swipe, not a tap. */
 const TAP_SLOP = 8
@@ -151,6 +154,12 @@ export default function BookPreview() {
     setSafeLineState(v)
     sessionStorage.setItem(SAFE_LINE_KEY, v ? '1' : '0')
   }
+  // Photo sizes (049): handles on the edited page, on unless turned off in the panel, remembered for the session.
+  const [sizeHandles, setSizeHandlesState] = useState(() => sessionStorage.getItem(SIZE_HANDLES_KEY) !== '0')
+  const setSizeHandles = (v: boolean) => {
+    setSizeHandlesState(v)
+    sessionStorage.setItem(SIZE_HANDLES_KEY, v ? '1' : '0')
+  }
   const setExpanded = (v: boolean) => {
     setExpandedState(v)
     sessionStorage.setItem(EXPANDED_KEY, v ? '1' : '0')
@@ -168,13 +177,13 @@ export default function BookPreview() {
   const touchX = useRef<number | null>(null)
   const drag = useRef<Drag | null>(null)
 
-  // The edited item's pages carry its unsaved crops; nothing repaginates during a drag.
+  // The edited item's pages carry its unsaved crops and photo sizes (049); nothing repaginates during a drag.
   const pages = useMemo(() => {
     if (!pagination) return []
     if (!editingId) return pagination.pages
     const mine = new Set(pagination.pagesByItem.get(editingId) ?? [])
-    return pagination.pages.map((p) => (mine.has(p.number) ? applyCrops(p, draft.crops) : p))
-  }, [pagination, editingId, draft.crops])
+    return pagination.pages.map((p) => (mine.has(p.number) ? applyCrops(applySizes(p, draft.sizes, fit?.room), draft.crops) : p))
+  }, [pagination, editingId, draft.crops, draft.sizes, fit])
 
   const spreads = useMemo<Slot[][]>(() => {
     if (!pagination || !coverData) return []
@@ -521,6 +530,18 @@ export default function BookPreview() {
                         <div style={{ position: 'relative', width: PAGE_PX, height: PAGE_PX, transform: `scale(${scale})`, transformOrigin: '0 0' }}>
                           {s.node}
                           {safeLine && <SafeLine side={s.page?.side ?? null} />}
+                          {sizeHandles && !mini && s.page && editingId && s.page.itemIds.length === 1 && s.page.itemIds[0] === editingId && draft.current && (
+                            <Suspense fallback={null}>
+                              <SizeHandles
+                                book={book}
+                                page={s.page}
+                                room={fit?.room ? fit.room({ ...s.page, sizes: null }) : 0}
+                                list={draft.current.photo_sizes ?? []}
+                                scale={scale}
+                                onChange={(next) => draft.edit((f) => ({ ...f, photo_sizes: next }))}
+                              />
+                            </Suspense>
+                          )}
                         </div>
                       )}
                     </div>
@@ -676,6 +697,8 @@ export default function BookPreview() {
                 onMoved={(id, key) => {
                   follow.current = { id, key }
                 }}
+                sizeHandles={sizeHandles}
+                onSizeHandles={setSizeHandles}
               />
             ) : null}
           </Suspense>

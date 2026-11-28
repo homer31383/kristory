@@ -494,6 +494,28 @@ export interface BookPageBreak {
   source_hash: string
 }
 
+/**
+ * Photo sizes for one page (049, book_items.photo_sizes; src/book/sizes.ts),
+ * found by the page's photos (in slot order) and layout: a page with other
+ * photos or another layout does not use them. Sizes never change which
+ * words print on a page: the photo area only grows into space the text
+ * leaves empty, and dividers move inside the photo area.
+ */
+export interface BookPhotoSize {
+  photos: string[]
+  layout: string
+  /** "Fill the page": the photo area takes all the room the text leaves. */
+  fill?: boolean
+  /** px the photo area grows (clamped to the room the text leaves). */
+  grow?: number
+  /** Divider positions between rows (or, on Photo grid, between its two small photos), 0 to 1. */
+  rows?: number[]
+  /** Divider positions in each row, 0 to 1; null for a row left as designed. */
+  cols?: (number[] | null)[]
+  /** For a layout with more slots than photos (a later stage): 'share' or 'blank'. */
+  empty?: 'share' | 'blank'
+}
+
 /** An optional caption for segment `seg` (1 and up; segment 0 uses caption_override). */
 export interface BookSegCaption {
   seg: number
@@ -537,6 +559,8 @@ export interface BookItem {
   page_breaks: BookPageBreak[]
   /** 044: captions for segments after the first. */
   seg_captions: BookSegCaption[]
+  /** 049: photo sizes picked by hand, per page (src/book/sizes.ts). */
+  photo_sizes: BookPhotoSize[]
   /**
    * 045: book-only heading for a journal entry (src/book/heading.ts). null:
    * the journal's (no title); text: printed as the title.

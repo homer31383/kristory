@@ -1,4 +1,4 @@
-import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, TextBlocks, type LayoutProps } from './parts'
+import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, PhotoRows, TextBlocks, type LayoutProps } from './parts'
 import { useBookTheme } from '../tokens'
 import { fitFrame, pagePhotoPx } from '../edge'
 
@@ -22,16 +22,21 @@ function WhiteGrid({ page, five }: LayoutProps & { five: boolean }) {
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: f.height, boxSizing: 'border-box', padding: `40px 48px ${f.bottom}px 48px`, display: 'flex', flexDirection: 'column' }}>
         <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" />
-        <div style={{ display: 'grid', gridTemplateColumns: '283px 283px', gridAutoRows: row, gap: 10 }}>
-          {Array.from({ length: count }, (_, i) => {
-            const wide = five && i === 0
-            return (
-              <div key={i} style={wide ? { gridColumn: '1 / span 2' } : undefined}>
-                <Photo photo={page.photos[i]} width={wide ? 576 : 283} height={row} style={{ borderRadius: 2 }} />
-              </div>
-            )
-          })}
-        </div>
+        {/* With photo sizes (049) the rows take their own heights and each row divides on its own; the gaps stay as designed. */}
+        {page.sizes ? (
+          <PhotoRows page={page} rows={five ? [[0], [1, 2], [3, 4]] : [[0, 1], [2, 3], [4, 5]]} gap={10} />
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: '283px 283px', gridAutoRows: row, gap: 10 }}>
+            {Array.from({ length: count }, (_, i) => {
+              const wide = five && i === 0
+              return (
+                <div key={i} style={wide ? { gridColumn: '1 / span 2' } : undefined}>
+                  <Photo photo={page.photos[i]} width={wide ? 576 : 283} height={row} style={{ borderRadius: 2 }} />
+                </div>
+              )
+            })}
+          </div>
+        )}
         <TextBlocks
           blocks={page.blocks}
           tone="light"

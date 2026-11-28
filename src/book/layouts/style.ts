@@ -3,11 +3,22 @@ import type { CSSProperties } from 'react'
 import { format, parse } from 'date-fns'
 import { getStorageUrl } from '../../lib/helpers'
 import type { AuthorKey } from '../model'
-import type { PagePhoto } from '../paginate'
+import type { BookPage, PagePhoto } from '../paginate'
+import { pagePhotoPx } from '../edge'
 import type { PhotoSource } from './measure'
 import type { BookPalette } from '../tokens'
 
 /** Style values and helpers shared by the page layouts (see parts.tsx). */
+
+/**
+ * The width and height of the photo in slot `i`: the design's width
+ * (`designW`) and the height where it prints under Edge safety, or both
+ * from the page's photo sizes (049, src/book/sizes.ts) when it has them.
+ */
+export function slotPx(page: BookPage, i: number, designW: number): { width: number; height: number } {
+  const r = pagePhotoPx(page, i)
+  return { width: page.sizes ? r.w : designW, height: r.h }
+}
 
 /** Light pages (white, pale blue-gray) or dark pages (navy, mid blue, photo). */
 export type Tone = 'light' | 'dark' | 'mid'

@@ -1,4 +1,4 @@
-import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, TextBlocks, type LayoutProps } from './parts'
+import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, PhotoRows, TextBlocks, type LayoutProps } from './parts'
 import { useBookTheme } from '../tokens'
 import { fitFrame, pagePhotoPx } from '../edge'
 
@@ -14,11 +14,16 @@ export default function WhiteMosaic({ page }: LayoutProps) {
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: f.height, boxSizing: 'border-box', padding: `40px 48px ${f.bottom}px 48px`, display: 'flex', flexDirection: 'column' }}>
         <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" />
-        <div style={{ display: 'grid', gridTemplateColumns: '283px 283px', gap: 10 }}>
-          {[0, 1, 2, 3].map((i) => (
-            <Photo key={i} photo={page.photos[i]} width={283} height={pagePhotoPx(page, i).h} style={{ borderRadius: 2 }} />
-          ))}
-        </div>
+        {/* With photo sizes (049) each row divides on its own; the gaps stay as designed. */}
+        {page.sizes ? (
+          <PhotoRows page={page} rows={[[0, 1], [2, 3]]} gap={10} />
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: '283px 283px', gap: 10 }}>
+            {[0, 1, 2, 3].map((i) => (
+              <Photo key={i} photo={page.photos[i]} width={283} height={pagePhotoPx(page, i).h} style={{ borderRadius: 2 }} />
+            ))}
+          </div>
+        )}
         <TextBlocks
           blocks={page.blocks}
           tone="light"
