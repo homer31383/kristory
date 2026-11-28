@@ -485,6 +485,10 @@ export default function BookPreview() {
               selectedId={selectedId}
               onSelect={setSelected}
               onDeleted={close}
+              onOpenItem={(id) => {
+                jumpTo.current = id
+                open(id)
+              }}
             />
           </Suspense>
         </BookThemeContext.Provider>

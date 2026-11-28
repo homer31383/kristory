@@ -136,6 +136,24 @@ export function useItemDraft(bookId: string, itemId: string | null) {
       setSaveError(null)
       setDraft((d) => (d && savedJson ? { ...d, base: savedJson } : d))
     },
+    /**
+     * Applies a change and saves it at once (not after the debounce), for
+     * changes that also write another item: both are saved before anything
+     * emptied is deleted. Rejects when the save fails.
+     */
+    commit: async (fn: (f: Fields) => Fields) => {
+      if (!itemId || !current) return
+      const fields = fn(current)
+      const json = JSON.stringify(fields)
+      setDraft({ id: itemId, fields, base: json })
+      setSaveError(null)
+      try {
+        await updateItems.mutateAsync({ ids: [itemId], patch: fields })
+      } catch (e) {
+        setSaveError((e as Error).message)
+        throw e
+      }
+    },
     /** Include and done save at once, outside the draft. */
     setFlag: (patch: Partial<Pick<BookItem, 'included' | 'done'>>) => itemId && updateItems.mutate({ ids: [itemId], patch }),
   }

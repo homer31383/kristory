@@ -21,6 +21,7 @@ import {
   type BookTrip,
   type ItemView,
 } from './model'
+import { isPlacedByHand, pageOf } from './photoPages'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -155,6 +156,26 @@ function firstSentence(text: string): string {
   return s.length > 140 ? s.slice(0, 137).trimEnd() + '...' : s
 }
 
+/** What every page of an item shares. */
+type PageBase = Pick<BookPage, 'itemIds' | 'entryDate' | 'chapter' | 'heading'>
+
+/**
+ * An item's photos by page when they are placed by hand: page 0 first (it
+ * may be empty), then each later page in order. `full` marks a page made
+ * with "Make full page" (one photo, printed full).
+ */
+function photoGroupsOf(v: ItemView): { photos: BookPhoto[]; full: boolean }[] {
+  const by = new Map<number, { photos: BookPhoto[]; full: boolean }>([[0, { photos: [], full: false }]])
+  for (const { slot, photo } of v.photos) {
+    const k = pageOf(slot)
+    const g = by.get(k) ?? { photos: [], full: false }
+    g.photos.push(photo)
+    g.full = g.photos.length === 1 && !!slot.full
+    by.set(k, g)
+  }
+  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, g]) => g)
+}
+
 function slotFor(v: ItemView, photo: BookPhoto): PagePhoto {
   const slot = v.photos.find((p) => p.photo.id === photo.id)?.slot
   return {
@@ -261,15 +282,57 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // The title of the last custom chapter divider, used as the folio label after it.
   let customChapter: string | null = null
 
+  // Photo pages of up to `max` photos (layouts chosen as for any page); `full` forces one full photo.
+  const photoPages = (photos: BookPhoto[], v: ItemView, base: PageBase, badges: AuthorKey[], grids: boolean, full: boolean) => {
+    let rest = photos
+    while (rest.length > 0) {
+      const chunk = rest.slice(0, grids ? 6 : 4)
+      const next: LayoutId =
+        full && rest.length === 1
+          ? 'full-bleed'
+          : chooseLayout(
+              { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false, grids },
+              lastLayout(),
+            )
+      const n = LAYOUTS[next].slots.length
+      const more = rest.slice(0, n)
+      push({
+        ...base,
+        kind: 'continued',
+        layout: next,
+        photoIds: more.map((p) => p.id),
+        photos: more.map((p) => slotFor(v, p)),
+        blocks: [],
+        badges,
+        facts: [],
+      })
+      rest = rest.slice(n)
+    }
+  }
+
   const placeEntry = (v: ItemView) => {
     const withText = v.sections.filter((s) => s.words > 0)
-    const allPhotos = v.photos.map((p) => p.photo)
+    // Photos placed by hand (src/book/photoPages.ts): page 0 here, the rest on their own pages after the text.
+    const byHand = isPlacedByHand(v.item.photo_ids)
+    const groups = byHand ? photoGroupsOf(v) : []
+    if (byHand && groups[0].photos.length === 0 && v.words === 0 && groups.length > 1) groups.shift()
+    const firstGroup = byHand ? groups[0] : null
+    const laterGroups = byHand ? groups.slice(1) : []
+    const allPhotos = firstGroup ? firstGroup.photos : v.photos.map((p) => p.photo)
     const parts =
       v.item.split_authors && withText.length > 1
         ? withText.map((s, k) => ({ sections: [s], photos: k === 0 ? allPhotos : [] }))
         : [{ sections: withText, photos: allPhotos }]
     const chapter = chapterLabel(v, customChapter)
     const entryBadges = v.authors
+    const base: PageBase = {
+      itemIds: [v.item.id],
+      // A custom page can keep its date for ordering but not print it (039).
+      entryDate: printedDate(v),
+      chapter,
+      heading: v.custom ? v.item.custom_title?.trim() || null : null,
+    }
+    let lastBadges: AuthorKey[] = badgesFor([], entryBadges)
 
     parts.forEach((part, k) => {
       const cursor: Cursor = {
@@ -279,29 +342,26 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       }
       const words = remainingCount(cursor)
       const override = k === 0 && isEntryLayout(v.item.layout_override) ? v.item.layout_override : null
-      const layout =
+      const fullFirst = k === 0 && !!firstGroup?.full && part.photos.length === 1 && words === 0
+      const layout: LayoutId =
         override ??
-        chooseLayout(
-          {
-            photoCount: part.photos.length,
-            portraitCount: part.photos.filter(isPortrait).length,
-            words,
-            milestone: k === 0 && !!v.milestone,
-          },
-          lastLayout(),
-        )
+        (fullFirst
+          ? 'full-bleed'
+          : chooseLayout(
+              {
+                photoCount: part.photos.length,
+                portraitCount: part.photos.filter(isPortrait).length,
+                words,
+                milestone: k === 0 && !!v.milestone,
+                grids: byHand,
+              },
+              lastLayout(),
+            ))
       const def = LAYOUTS[layout]
       const placed = part.photos.slice(0, def.slots.length)
-      let rest = part.photos.slice(def.slots.length)
+      const rest = part.photos.slice(def.slots.length)
       const partBadges = badgesFor(remainingBlocks(cursor), entryBadges)
-
-      const base = {
-        itemIds: [v.item.id],
-        // A custom page can keep its date for ordering but not print it (039).
-        entryDate: printedDate(v),
-        chapter,
-        heading: v.custom ? v.item.custom_title?.trim() || null : null,
-      }
+      lastBadges = partBadges
 
       // First page of this part.
       const first = draft({
@@ -340,27 +400,11 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       }
 
       // Photos that do not fit continue on photo pages.
-      while (rest.length > 0) {
-        const chunk = rest.slice(0, 4)
-        const next = chooseLayout(
-          { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false },
-          lastLayout(),
-        )
-        const n = LAYOUTS[next].slots.length
-        const more = rest.slice(0, n)
-        push({
-          ...base,
-          kind: 'continued',
-          layout: next,
-          photoIds: more.map((p) => p.id),
-          photos: more.map((p) => slotFor(v, p)),
-          blocks: [],
-          badges: partBadges,
-          facts: [],
-        })
-        rest = rest.slice(n)
-      }
+      photoPages(rest, v, base, partBadges, byHand, false)
     })
+
+    // Photo pages placed by hand, after the text, in order.
+    for (const g of laterGroups) photoPages(g.photos, v, base, lastBadges, true, g.full)
   }
 
   const included = views.filter((v) => v.item.included)

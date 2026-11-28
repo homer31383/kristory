@@ -1,3 +1,4 @@
+import { isPlacedByHand, pageOf } from './photoPages'
 import type { Book, BookItem, BookPhotoSlot } from '../types'
 import { DAY_SORT_SPAN, draftItem, heroIdFor, isBookPhotoId, keyBetween, type BookEntry } from './model'
 import { sectionPlainText } from './text'
@@ -43,9 +44,19 @@ export interface AddPlan {
   emptied: Map<string, string[]>
 }
 
+/**
+ * The entry's photos plus the moved ones (crops kept). The moved photos'
+ * page placement (Import's photos per page) is dropped: an automatic entry
+ * stays automatic, and an entry placed by hand gets them on a new photo page
+ * after its own.
+ */
 function addSlots(base: BookPhotoSlot[], extra: BookPhotoSlot[]): BookPhotoSlot[] {
   const have = new Set(base.map((s) => s.photo_id))
-  return [...base, ...extra.filter((s) => !have.has(s.photo_id))]
+  const next = isPlacedByHand(base) ? Math.max(...base.map(pageOf)) + 1 : null
+  const moved = extra
+    .filter((s) => !have.has(s.photo_id))
+    .map(({ page: _page, full: _full, ...slot }) => (next === null ? slot : { ...slot, page: next }))
+  return [...base, ...moved]
 }
 
 /**

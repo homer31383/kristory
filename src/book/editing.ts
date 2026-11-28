@@ -14,7 +14,7 @@ import { hashText, resolveHiddenRanges } from './text'
 
 /** A slot with a crop applied; default values are left out of the row. */
 export function withCrop(slot: BookPhotoSlot, crop: CropValue): BookPhotoSlot {
-  const out: BookPhotoSlot = { photo_id: slot.photo_id }
+  const out: BookPhotoSlot = placementOf(slot)
   if (crop.focalX !== DEFAULT_FOCAL || crop.focalY !== DEFAULT_FOCAL) {
     out.focal_x = crop.focalX
     out.focal_y = crop.focalY
@@ -23,9 +23,17 @@ export function withCrop(slot: BookPhotoSlot, crop: CropValue): BookPhotoSlot {
   return out
 }
 
-/** The item without crops, so moving a crop does not repaginate the book. */
+/** A slot's photo and page placement, without its crop. */
+export function placementOf(slot: BookPhotoSlot): BookPhotoSlot {
+  const out: BookPhotoSlot = { photo_id: slot.photo_id }
+  if (slot.page != null) out.page = slot.page
+  if (slot.full) out.full = true
+  return out
+}
+
+/** The item without crops, so moving a crop does not repaginate the book (page placement stays). */
 export function withoutCrops<T extends Pick<BookItem, 'photo_ids'>>(item: T): T {
-  return { ...item, photo_ids: item.photo_ids.map((s) => ({ photo_id: s.photo_id })) }
+  return { ...item, photo_ids: item.photo_ids.map(placementOf) }
 }
 
 /** A page with the given crops (by photo id) in place of the ones it was paginated with. */

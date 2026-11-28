@@ -1,3 +1,4 @@
+import { chunkBalanced } from '../book/photoPages'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -78,6 +79,16 @@ const GAP_OPTIONS: { value: number | null; label: string }[] = [
   { value: 180, label: 'New page after a 3 hour gap' },
 ]
 
+/** Import's "Photos per page": Auto keeps one page per group, laid out automatically. */
+const PER_PAGE_OPTIONS: { value: number | null; label: string }[] = [
+  { value: null, label: 'Auto' },
+  { value: 1, label: '1' },
+  { value: 2, label: '2' },
+  { value: 3, label: '3' },
+  { value: 4, label: '4' },
+  { value: 6, label: '6' },
+]
+
 const TRAY = 'tray'
 
 function niceDay(day: string, withYear = true): string {
@@ -113,6 +124,7 @@ export default function BookImport() {
   const [readCount, setReadCount] = useState(0)
   const [readTotal, setReadTotal] = useState(0)
   const [gap, setGap] = useState<number | null>(null)
+  const [perPage, setPerPage] = useState<number | null>(null)
   const [skipped, setSkipped] = useState<Set<string>>(new Set())
   const [offGroups, setOffGroups] = useState<Set<string>>(new Set())
   const [assign, setAssign] = useState<Record<string, string>>({})
@@ -280,9 +292,14 @@ export default function BookImport() {
         photos: [...g.photos, ...undated.filter((u) => assignOf(u.key) === g.key)].filter((p) => !skipped.has(p.key)),
       }))
       .filter((g) => g.photos.length > 0)
+      // Photos per page: each group split in capture order into even pages (7 at 3: 3, 2, 2).
+      .flatMap((g) => (perPage ? chunkBalanced(g.photos, perPage).map((photos, i) => ({ ...g, key: `${g.key}~${i + 1}`, photos })) : [g]))
     const tray = undated.filter((u) => assignOf(u.key) === TRAY && !skipped.has(u.key))
     return { pages, tray, photos: [...pages.flatMap((g) => g.photos), ...tray] }
-  }, [groups, offGroups, undated, skipped, assign]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [groups, offGroups, undated, skipped, assign, perPage]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Photos on each page a group becomes (after skips), for the per-page note. */
+  const sizesOf = (key: string) => plan.pages.filter((p) => p.key === key || p.key.startsWith(`${key}~`)).map((p) => p.photos.length)
 
   const estimate = estimateBytes(plan.photos, {
     display: storage?.avg.display ?? DEFAULT_DISPLAY_BYTES,
@@ -348,7 +365,7 @@ export default function BookImport() {
         day: g.day,
         rows: g.photos.map((p) => uploaded.current.get(p.key)).filter((r): r is BookPhotoRow => !!r),
       }))
-      const ids = await createImportedItems(bookId!, groupsDone, items ?? [], user?.id ?? null)
+      const ids = await createImportedItems(bookId!, groupsDone, items ?? [], user?.id ?? null, perPage)
       setMadeItems(ids)
     } catch (err) {
       setError(`The photos are in the book's photo tray, but making the pages failed: ${err instanceof Error ? err.message : String(err)}`)
@@ -469,6 +486,26 @@ export default function BookImport() {
                 ))}
               </select>
             </label>
+            <label className="flex items-center gap-2">
+              <span>Photos per page:</span>
+              <select
+                value={perPage ?? ''}
+                onChange={(e) => setPerPage(e.target.value === '' ? null : Number(e.target.value))}
+                className="rounded-lg border px-2 py-1 text-xs"
+                style={{ borderColor: 'var(--border-card)', backgroundColor: 'var(--bg-page)', color: 'var(--text-primary)' }}
+              >
+                {PER_PAGE_OPTIONS.map((o) => (
+                  <option key={o.label} value={o.value ?? ''}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+            <div style={{ color: 'var(--text-muted)' }}>
+              {perPage === 1
+                ? 'Each photo gets a page of its own, printed as a full photo.'
+                : perPage
+                ? `Each page above is split in capture order into pages of up to ${perPage}, as even as possible (7 at 3 per page: 3, 2, 2).`
+                : 'Auto: one page per group; photos that do not fit continue on the next page.'}
+            </div>
             <div style={{ color: 'var(--text-muted)' }}>Tap a photo to skip it. Pages go after anything already on their day.</div>
           </div>
 
@@ -491,6 +528,7 @@ export default function BookImport() {
                   <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{groupLabel(g, splitDays)}</span>
                   <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                     {g.photos.length + extra.length} photo{g.photos.length + extra.length === 1 ? '' : 's'}
+                    {perPage && !off && sizesOf(g.key).length > 1 ? `, ${sizesOf(g.key).length} pages (${sizesOf(g.key).join(', ')})` : ''}
                   </span>
                 </label>
                 <PhotoGrid photos={[...g.photos, ...extra]} skipped={skipped} setSkipped={setSkipped} />

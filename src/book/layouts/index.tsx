@@ -29,6 +29,7 @@ import Title from './Title'
 import TwoAuthors from './TwoAuthors'
 import TwoQuiet from './TwoQuiet'
 import WhiteMosaic from './WhiteMosaic'
+import { WhiteFive, WhiteSix } from './WhiteGrid'
 
 export { BookDefs } from './BookDefs'
 export type { CoverData } from './cover'
@@ -51,6 +52,8 @@ const PAGE_COMPONENTS: Partial<Record<LayoutId, ComponentType<LayoutProps>>> = {
   'navy-trio': NavyTrio,
   'mid-arch': MidArch,
   'white-mosaic': WhiteMosaic,
+  'white-five': WhiteFive,
+  'white-six': WhiteSix,
   'navy-panel': NavyPanel,
 }
 

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
 import { format, formatDistanceToNow, parse } from 'date-fns'
@@ -22,6 +22,8 @@ import { AddPhotosSheet, PhotoSheet, PhotoStrip } from '../book/ReviewPhotos'
 import { BookDefs } from '../book/layouts'
 import type { BookPhotoSlot } from '../types'
 import { previewEditUrl } from '../book/editor/url'
+import { makeFullPage, materialize } from '../book/photoPages'
+import { UndoToast } from '../book/UndoToast'
 import { AuthorBadge, FlagChip, PageThumb } from '../book/components'
 
 const inputStyle = {
@@ -62,12 +64,8 @@ export default function BookReview() {
   // The open photo sheet: one photo's actions, or the tray of photos to add.
   const [sheet, setSheet] = useState<{ kind: 'photo'; itemId: string; photoId: string } | { kind: 'add'; itemId: string } | null>(null)
   // The last removal, so it can be undone.
-  const [undo, setUndo] = useState<{ itemId: string; photo_ids: BookPhotoSlot[] } | null>(null)
-  useEffect(() => {
-    if (!undo) return
-    const t = setTimeout(() => setUndo(null), 8000)
-    return () => clearTimeout(t)
-  }, [undo])
+  const [undo, setUndo] = useState<{ itemId: string; photo_ids: BookPhotoSlot[]; message: string } | null>(null)
+  const clearUndo = useCallback(() => setUndo(null), [])
 
   const photoFlags = useMemo(
     () => (book && pagination ? photoFlagsByItem(book, views, pagination.pages) : new Map<string, Map<string, ItemFlag[]>>()),
@@ -140,8 +138,15 @@ export default function BookReview() {
   const setSlots = (itemId: string, next: BookPhotoSlot[]) =>
     updateItems.mutate({ ids: [itemId], patch: { photo_ids: next, hero_photo_id: heroIdFor(next) } })
   const removePhoto = (v: ItemView, photoId: string) => {
-    setUndo({ itemId: v.item.id, photo_ids: v.item.photo_ids })
+    setUndo({ itemId: v.item.id, photo_ids: v.item.photo_ids, message: 'Photo removed from the book.' })
     setSlots(v.item.id, v.item.photo_ids.filter((s) => s.photo_id !== photoId))
+  }
+  // Make full page: the photo goes on a page of its own just after its page, crop kept (src/book/photoPages.ts).
+  const makeFull = (v: ItemView, photoId: string) => {
+    const next = makeFullPage(materialize(v.item.photo_ids, itemPages(pagination ?? null, v.item.id)), photoId)
+    if (!next) return
+    setUndo({ itemId: v.item.id, photo_ids: v.item.photo_ids, message: 'Photo moved to a full page.' })
+    setSlots(v.item.id, next)
   }
   const addPhoto = (v: ItemView, photo: BookPhoto) => {
     if (v.item.photo_ids.some((s) => s.photo_id === photo.id)) return
@@ -389,30 +394,13 @@ export default function BookReview() {
               cover={coverData.cover}
               onSetSlots={(next) => setSlots(v.item.id, next)}
               onRemove={() => removePhoto(v, sheet.photoId)}
+              onMakeFull={() => makeFull(v, sheet.photoId)}
               onClose={() => setSheet(null)}
             />
           )
         })()}
 
-        {undo && (
-          <div
-            className="fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg text-sm"
-            style={{ bottom: 'max(1.5rem, env(safe-area-inset-bottom))', backgroundColor: 'var(--text-primary)', color: 'var(--bg-card)' }}
-            role="status"
-          >
-            <span>Photo removed from the book.</span>
-            <button
-              onClick={() => {
-                setSlots(undo.itemId, undo.photo_ids)
-                setUndo(null)
-              }}
-              className="font-semibold cursor-pointer px-2 py-1"
-              style={{ color: 'var(--accent)' }}
-            >
-              Undo
-            </button>
-          </div>
-        )}
+        {undo && <UndoToast message={undo.message} onUndo={() => setSlots(undo.itemId, undo.photo_ids)} onDone={clearUndo} />}
       </div>
     </BookThemeContext.Provider>
   )

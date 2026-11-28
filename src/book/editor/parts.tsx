@@ -5,7 +5,7 @@ import { useJournalPhotos, useReplaceWithOriginal, useUploadBookPhotos } from '.
 import RichTextEditor from '../../components/RichTextEditor'
 import { photoThumbUrl, sanitizeHtml } from '../../lib/helpers'
 import { sectionRich } from '../text'
-import { LAYOUTS, matTone, rankLayouts, type LayoutId } from '../catalog'
+import { ENTRY_LAYOUTS, LAYOUTS, matTone, rankLayouts, type LayoutId } from '../catalog'
 import type { CropValue } from '../crop'
 import { CropControl } from '../CropControl'
 import { AuthorBadge } from '../components'
@@ -13,9 +13,10 @@ import type { CoverData } from '../layouts'
 import { ScaledPage } from '../ScaledPage'
 import type { useTextFitter } from '../fit'
 import { paginate, type BookPage } from '../paginate'
-import { bookPhotoAsPhoto, isBookPhotoId, type BookPhoto, type ItemSectionView, type ItemView } from '../model'
+import { bookPhotoAsPhoto, isBookPhotoId, isPortrait, type BookPhoto, type ItemSectionView, type ItemView } from '../model'
 import { applyCrops, pageSlotInches, sectionHidden, snapToWords } from '../editing'
 import type { Fields } from './useItemDraft'
+import { isPlacedByHand, pageOf, splitFirstPage } from '../photoPages'
 import type { Book, BookCustomAuthor, BookHiddenRange, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 export const NEARBY_DAYS = 3
@@ -464,6 +465,7 @@ export function LayoutPicker({
   cover,
   value,
   onChange,
+  onSplit,
 }: {
   view: ItemView
   book: Book
@@ -472,16 +474,33 @@ export function LayoutPicker({
   cover: CoverData
   value: LayoutId | null
   onChange: (id: LayoutId | null) => void
+  /** A layout with fewer slots than the first page has photos: use it and put the rest on a new page after it. */
+  onSplit: (id: LayoutId, slots: BookPhotoSlot[]) => void
 }) {
-  const options = useMemo(() => {
-    const ids = [...rankLayouts({ photoCount: view.photos.length, portraitCount: view.portraitCount, words: view.words, milestone: !!view.milestone })]
-    if (view.photos.length === 1 && !ids.includes('mid-arch')) ids.push('mid-arch')
+  const { options, splits } = useMemo(() => {
+    // The photos meant for the first page: page 0 when placed by hand, else all of them.
+    const byHand = isPlacedByHand(view.item.photo_ids)
+    const first = byHand ? view.photos.filter((p) => pageOf(p.slot) === 0) : view.photos
+    const portraits = first.filter((p) => isPortrait(p.photo)).length
+    const ids = [...rankLayouts({ photoCount: first.length, portraitCount: portraits, words: view.words, milestone: !!view.milestone, grids: byHand })]
+    if (first.length === 1 && !ids.includes('mid-arch')) ids.push('mid-arch')
     if (value && !ids.includes(value)) ids.push(value)
-    return [null, ...ids].map((id) => {
-      const v = { ...view, item: { ...view.item, included: true, layout_override: id } }
+    const pageWith = (id: LayoutId | null, photo_ids: BookPhotoSlot[]) => {
+      const v = { ...view, item: { ...view.item, included: true, layout_override: id, photo_ids } }
       const page = paginate(book, [v], null, fit).pages.find((p) => p.kind === 'entry' && p.itemIds.includes(view.item.id))
-      return { id, page: page ? applyCrops(page, crops) : null }
+      return page ? applyCrops(page, crops) : null
+    }
+    const options = [null, ...ids].map((id) => ({ id, page: pageWith(id, view.item.photo_ids) }))
+    // Layouts that hold fewer photos than the first page has: offered as "Split into 2 pages".
+    const all = byHand ? view.item.photo_ids : view.item.photo_ids.map((s) => ({ ...s, page: 0 }))
+    const splits = ENTRY_LAYOUTS.filter((id) => {
+      const n = LAYOUTS[id].slots.length
+      return n > 0 && n < first.length && !ids.includes(id) && id !== 'milestone' && (byHand || (id !== 'white-five' && id !== 'white-six'))
+    }).flatMap((id) => {
+      const slots = splitFirstPage(all, LAYOUTS[id].slots.length)
+      return slots ? [{ id, slots, page: pageWith(id, slots) }] : []
     })
+    return { options, splits }
   }, [view, book, fit, crops, value])
 
   return (
@@ -507,8 +526,25 @@ export function LayoutPicker({
           )
         })}
       </div>
+      {splits.length > 0 && (
+        <>
+          <div className="text-[11px] font-medium mt-3 mb-1" style={{ color: 'var(--text-secondary)' }}>
+            Split into 2 pages
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-1">
+            {splits.map(({ id, slots, page }) => (
+              <button key={id} onClick={() => onSplit(id, slots)} className="flex flex-col items-center gap-1 cursor-pointer flex-shrink-0" style={{ width: 120 }}>
+                {page ? <ScaledPage page={page} cover={cover} size={120} /> : <div style={{ width: 120, height: 120 }} />}
+                <span className="text-[11px] text-center leading-tight" style={{ color: 'var(--text-secondary)' }}>
+                  {LAYOUTS[id].label}, rest on a new page
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-        Only layouts with a slot for every photo here are shown. Text that does not fit continues on the next page.
+        The first row has a slot for every photo on this page. Split into 2 pages uses a layout with fewer slots and moves the other photos to a new page right after. Text that does not fit continues on the next page.
       </p>
     </Section>
   )

@@ -12,6 +12,8 @@ import { heroIdFor, isBookPhotoId, type BookEntry, type BookPhoto, type ItemView
 import { applyCrops, itemFlags, itemPages, rewriteHidden } from '../editing'
 import { AddPhotos, Banner, CropPanel, CustomFields, LayoutPicker, PhotoSelector, Section, TextEditor, smallButton } from './parts'
 import type { ItemDraft } from './useItemDraft'
+import { PageTools } from './PageTools'
+import { isPlacedByHand, pageOf } from '../photoPages'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 /**
@@ -38,6 +40,7 @@ export function ItemEditorPanel({
   selectedId,
   onSelect,
   onDeleted,
+  onOpenItem,
 }: {
   bookId: string
   book: Book
@@ -55,6 +58,8 @@ export function ItemEditorPanel({
   onSelect: (photoId: string) => void
   /** After a custom page is deleted. */
   onDeleted: () => void
+  /** Opens another item in the panel (a photo move emptied and deleted this one). */
+  onOpenItem: (itemId: string) => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -73,6 +78,10 @@ export function ItemEditorPanel({
   const used = new Set(slots.map((s) => s.photo_id))
   const selected = selectedId && used.has(selectedId) ? selectedId : slots[0]?.photo_id ?? null
 
+  // With photos placed by hand, a new photo joins the selected photo's page.
+  const selectedSlot = slots.find((s) => s.photo_id === selected)
+  const placedNear = (photoId: string): BookPhotoSlot =>
+    isPlacedByHand(slots) ? { photo_id: photoId, page: selectedSlot ? pageOf(selectedSlot) : 0 } : { photo_id: photoId }
   const setSlots = (next: BookPhotoSlot[]) => edit((f) => ({ ...f, photo_ids: next, hero_photo_id: heroIdFor(next) }))
   const move = (from: number, to: number) => {
     if (to < 0 || to >= slots.length || from === to) return
@@ -83,7 +92,7 @@ export function ItemEditorPanel({
   }
   const addPhoto = (photo: BookPhoto) => {
     if (used.has(photo.id)) return
-    setSlots([...slots, { photo_id: photo.id }])
+    setSlots([...slots, placedNear(photo.id)])
     onSelect(photo.id)
     if (!isBookPhotoId(photo.id) && (!photo.width || !photo.height)) ensurePhotoSize(photo).then(() => invalidateBookPhotos(queryClient))
   }
@@ -150,6 +159,10 @@ export function ItemEditorPanel({
         />
       )}
 
+      {!isChapter && (
+        <PageTools itemId={itemId} draft={draft} pages={pages} pagination={pagination} selectedId={selected} onOpenItem={onOpenItem} />
+      )}
+
       {view && !isChapter && (
         <LayoutPicker
           view={view}
@@ -159,6 +172,7 @@ export function ItemEditorPanel({
           cover={cover}
           value={isEntryLayout(current.layout_override) ? current.layout_override : null}
           onChange={(id) => edit((f) => ({ ...f, layout_override: id }))}
+          onSplit={(id, next) => edit((f) => ({ ...f, layout_override: id, photo_ids: next, hero_photo_id: heroIdFor(next) }))}
         />
       )}
 
@@ -222,7 +236,7 @@ export function ItemEditorPanel({
         onAddMany={(photos) => {
           const fresh = photos.filter((p) => !used.has(p.id))
           if (fresh.length === 0) return
-          setSlots([...slots, ...fresh.map((p) => ({ photo_id: p.id }))])
+          setSlots([...slots, ...fresh.map((p) => placedNear(p.id))])
           onSelect(fresh[0].id)
         }}
       />

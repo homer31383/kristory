@@ -131,7 +131,19 @@ export interface ImportGroupResult {
  * after everything already on that day (keyForDate). Groups go in date order,
  * so two parts of one day stay in order. Returns the new item ids.
  */
-export async function createImportedItems(bookId: string, groups: ImportGroupResult[], items: BookItem[], userId: string | null): Promise<string[]> {
+/**
+ * One custom photo page per group, after everything on its day. With
+ * `perPage` (Import's "Photos per page"), each page's photos are placed by
+ * hand on its first page (so the five and six photo grids can be used), and
+ * a page of one prints as a full photo.
+ */
+export async function createImportedItems(
+  bookId: string,
+  groups: ImportGroupResult[],
+  items: BookItem[],
+  userId: string | null,
+  perPage: number | null = null,
+): Promise<string[]> {
   const local = [...items]
   const ids: string[] = []
   const now = new Date().toISOString()
@@ -152,7 +164,9 @@ export async function createImportedItems(bookId: string, groups: ImportGroupRes
         kind: 'custom',
         sort_key: plan.key,
         included: true,
-        photo_ids: g.rows.map((r) => ({ photo_id: bookPhotoKey(r.id) })),
+        photo_ids: g.rows.map((r) =>
+          perPage ? { photo_id: bookPhotoKey(r.id), page: 0, ...(perPage === 1 ? { full: true } : {}) } : { photo_id: bookPhotoKey(r.id) },
+        ),
         hero_photo_id: null,
         custom_style: 'page',
         custom_author: 'none',

@@ -184,6 +184,7 @@ export function PhotoSheet({
   cover,
   onSetSlots,
   onRemove,
+  onMakeFull,
   onClose,
 }: {
   book: Book
@@ -197,6 +198,8 @@ export function PhotoSheet({
   cover: CoverData
   onSetSlots: (next: BookPhotoSlot[]) => void
   onRemove: () => void
+  /** Puts the photo on a page of its own just after its page (with Undo). */
+  onMakeFull: () => void
   onClose: () => void
 }) {
   const [cropping, setCropping] = useState(false)
@@ -233,6 +236,8 @@ export function PhotoSheet({
   }
 
   const isHero = at === 0
+  // Already alone on a full page made for it.
+  const alone = !!slots[at]?.full && (page?.photos.length ?? 0) === 1
   const slotIn = page ? pageSlotInches(book, page, index) : null
   const livePage = page ? applyCrops(page, new Map([[photo.id, crop]])) : null
   const size = Math.max(160, Math.min(300, width))
@@ -269,7 +274,7 @@ export function PhotoSheet({
               ))}
             </div>
           )}
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
             <button onClick={() => { onRemove(); onClose() }} className={smallButton} style={{ ...sheetBorder, color: '#E0504A', minHeight: 44 }}>
               Remove from book
             </button>
@@ -283,6 +288,18 @@ export function PhotoSheet({
             </button>
             <button onClick={() => setCropping(true)} disabled={!slotIn} className={smallButton} style={{ ...sheetBorder, minHeight: 44 }}>
               Adjust crop
+            </button>
+            <button
+              onClick={() => {
+                flush()
+                onMakeFull()
+                onClose()
+              }}
+              disabled={!page || alone}
+              className={smallButton}
+              style={{ ...sheetBorder, minHeight: 44 }}
+            >
+              {alone ? 'On its own page' : 'Make full page'}
             </button>
           </div>
           {!slotIn && (

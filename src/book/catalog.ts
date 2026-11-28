@@ -42,6 +42,8 @@ export type LayoutId =
   | 'navy-trio'
   | 'mid-arch'
   | 'white-mosaic'
+  | 'white-five'
+  | 'white-six'
   | 'navy-panel'
 
 export interface SlotRect {
@@ -117,6 +119,17 @@ export const LAYOUTS: Record<LayoutId, LayoutDef> = {
     slots: [px(48, 116, 283, 215), px(341, 116, 283, 215), px(48, 341, 283, 215), px(341, 341, 283, 215)],
     textBox: px(48, 574, 576, 40), text: 'body', facts: false, textWords: 15, tone: 'white',
   },
+  // Five and six photos (no design file; the Four-photo mosaic's frame, header, text line and folio).
+  'white-five': {
+    id: 'white-five', label: 'Five-photo grid', file: null,
+    slots: [px(48, 116, 576, 140), px(48, 266, 283, 140), px(341, 266, 283, 140), px(48, 416, 283, 140), px(341, 416, 283, 140)],
+    textBox: px(48, 574, 576, 40), text: 'body', facts: false, textWords: 15, tone: 'white',
+  },
+  'white-six': {
+    id: 'white-six', label: 'Six-photo grid', file: null,
+    slots: [px(48, 116, 283, 140), px(341, 116, 283, 140), px(48, 266, 283, 140), px(341, 266, 283, 140), px(48, 416, 283, 140), px(341, 416, 283, 140)],
+    textBox: px(48, 574, 576, 40), text: 'body', facts: false, textWords: 15, tone: 'white',
+  },
   'navy-panel': { id: 'navy-panel', label: 'Photo with navy panel', file: 'NavyPanel.dc.html', slots: [px(0, 0, 672, 672)], textBox: px(60, 430, 564, 170), text: 'body', facts: false, textWords: 45, tone: 'photo' },
 }
 
@@ -129,7 +142,7 @@ export function matTone(layout: LayoutId): MatTone {
 /** Layouts an entry page can use (for the phase 2 picker and overrides). */
 export const ENTRY_LAYOUTS: LayoutId[] = [
   'text-day', 'photo-day', 'two-authors', 'milestone', 'full-bleed', 'band-text', 'grid-day',
-  'split-day', 'navy-top', 'navy-frame', 'navy-trio', 'mid-arch', 'white-mosaic', 'navy-panel',
+  'split-day', 'navy-top', 'navy-frame', 'navy-trio', 'mid-arch', 'white-mosaic', 'white-five', 'white-six', 'navy-panel',
 ]
 
 export function isLayoutId(v: string | null | undefined): v is LayoutId {
@@ -192,6 +205,12 @@ export interface LayoutNeeds {
   portraitCount: number
   words: number
   milestone: boolean
+  /**
+   * True for photos placed by hand (photo pages, Import with photos per
+   * page): the five and six photo grids may be used. Automatic layout never
+   * uses them, so books laid out before they existed do not change.
+   */
+  grids?: boolean
 }
 
 /**
@@ -200,8 +219,10 @@ export interface LayoutNeeds {
  * Only layouts with no more photo slots than photos are listed, so no slot
  * is left empty. Never includes MANUAL_ONLY_LAYOUTS.
  */
-export function rankLayouts({ photoCount: n, portraitCount: p, words, milestone }: LayoutNeeds): LayoutId[] {
-  if (milestone) return ['milestone', ...rankLayouts({ photoCount: n, portraitCount: p, words, milestone: false })]
+export function rankLayouts({ photoCount: n, portraitCount: p, words, milestone, grids }: LayoutNeeds): LayoutId[] {
+  if (milestone) return ['milestone', ...rankLayouts({ photoCount: n, portraitCount: p, words, milestone: false, grids })]
+  if (grids && n >= 6) return ['white-six', ...rankLayouts({ photoCount: 4, portraitCount: Math.min(p, 4), words, milestone: false })]
+  if (grids && n === 5) return ['white-five', ...rankLayouts({ photoCount: 4, portraitCount: Math.min(p, 4), words, milestone: false })]
   if (n === 0) return ['text-day']
   const portraitHeavy = p * 2 > n
   if (n === 1) return byRoom(portraitHeavy ? ONE_PORTRAIT : ONE_LANDSCAPE, words)
@@ -216,9 +237,16 @@ export function rankLayouts({ photoCount: n, portraitCount: p, words, milestone 
 /**
  * The draft's pick for an entry page: the best ranked layout that differs
  * from the page before (`avoid`). When nothing else suits (a day with no
- * photos has only text-day), the best one is used anyway.
+ * photos has only text-day), the best one is used anyway. For photos placed
+ * by hand (`grids`), only a layout holding as many photos counts as
+ * different, so a page placed by hand never spills onto an extra page.
  */
 export function chooseLayout(needs: LayoutNeeds, avoid?: LayoutId | null): LayoutId {
   const ranked = rankLayouts(needs)
+  if (needs.grids) {
+    // Photos placed by hand stay together: change the layout only for one that holds as many.
+    const most = LAYOUTS[ranked[0]].slots.length
+    return ranked.find((l) => l !== avoid && LAYOUTS[l].slots.length >= most) ?? ranked[0]
+  }
   return ranked.find((l) => l !== avoid) ?? ranked[0]
 }

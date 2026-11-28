@@ -368,6 +368,14 @@ export interface BookPhotoSlot {
   focal_y?: number
   /** Fit zoom: 1 fills the slot (default), 0 shows the whole photo on a mat. */
   zoom?: number
+  /**
+   * Which of the item's photo pages the photo is on: 0 is the first page,
+   * higher numbers are photo pages after the text, in order. When no slot has
+   * one, the photos are laid out automatically (see src/book/photoPages.ts).
+   */
+  page?: number
+  /** Made with "Make full page": alone on its page, printed as a full photo. */
+  full?: boolean
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */
