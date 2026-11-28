@@ -14,9 +14,9 @@ export default function FullBleed({ page }: LayoutProps) {
       <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 190, background: `linear-gradient(to bottom, ${alpha(COLOR.navyDeep, 0)}, ${alpha(COLOR.navyDeep, 0.6)})` }} />
       {(big || small || page.caption) && (
         <div style={{ position: 'absolute', left: 48, right: 48, bottom: 44, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14 }}>
-          {big && <span style={{ fontFamily: FONT.script, fontSize: Math.round(52 * lengthScale(big, 16, 0.6)), lineHeight: 1, color: COLOR.cream }}>{big}</span>}
+          {big && <span data-region="heading" style={{ fontFamily: FONT.script, fontSize: Math.round(52 * lengthScale(big, 16, 0.6)), lineHeight: 1, color: COLOR.cream }}>{big}</span>}
           {(page.caption || small) && (
-            <span style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.creamSoft }}>
+            <span data-region={page.caption ? 'page-caption' : 'heading'} style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.creamSoft }}>
               {page.caption || small}
             </span>
           )}

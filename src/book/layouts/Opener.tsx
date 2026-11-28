@@ -27,9 +27,9 @@ export default function Opener({ page }: LayoutProps) {
         <Dot x={620} y={620} color={COLOR.coral} />
       </Decor>
       <div style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '52px 52px 52px 52px', display: 'flex', flexDirection: 'column' }}>
-        <p style={{ margin: '0 0 6px 0', minHeight: 15, fontSize: 12, letterSpacing: '0.3em', textTransform: 'uppercase', color: COLOR.gold, fontWeight: 600 }}>{label}</p>
-        <h1 style={{ margin: 0, fontFamily: FONT.script, fontWeight: 400, fontSize: size, lineHeight: 1.05, color: COLOR.cream }}>{title}</h1>
-        <p style={{ margin: '0 0 26px 0', minHeight: 28, fontStyle: 'italic', fontSize: 19, color: COLOR.creamSoft }}>
+        <p data-region="heading" style={{ margin: '0 0 6px 0', minHeight: 15, fontSize: 12, letterSpacing: '0.3em', textTransform: 'uppercase', color: COLOR.gold, fontWeight: 600 }}>{label}</p>
+        <h1 data-region="heading" style={{ margin: 0, fontFamily: FONT.script, fontWeight: 400, fontSize: size, lineHeight: 1.05, color: COLOR.cream }}>{title}</h1>
+        <p data-region="heading" style={{ margin: '0 0 26px 0', minHeight: 28, fontStyle: 'italic', fontSize: 19, color: COLOR.creamSoft }}>
           {dateLine}
         </p>
         {page.photos[0] ? (

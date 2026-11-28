@@ -145,7 +145,7 @@ export function EntryHeader({
   if (!big && !small) {
     if (badges.length === 0) return null
     return (
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom }}>
+      <div data-region="heading" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom }}>
         {badges.map((a) => (
           <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a))}>{initial(a)}</span>
         ))}
@@ -155,7 +155,7 @@ export function EntryHeader({
   // As designed, plus two guards for long dates in narrow columns (BandText):
   // the date never breaks, and the weekday wraps below it when there is no room.
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14, marginBottom }}>
+    <div data-region="heading" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14, marginBottom }}>
       <h1
         style={{
           margin: 0,
@@ -252,6 +252,7 @@ export function TextBlocks({
           <p
             key={b.sectionId + i}
             data-fit-para=""
+            data-section={b.sectionId}
             style={style}
           >
             {dropCap && i === 0 && (
@@ -360,7 +361,7 @@ export function Photo({
     return (
       <div style={{ width, height, flexShrink: 0, ...outer }}>
         <PhotoImage photo={photo} width={width} height={Math.max(0, height - CAPTION_BAND_PX)} style={{ borderRadius }} />
-        <div data-caption style={{ ...line, width, height: CAPTION_BAND_PX, boxSizing: 'border-box', paddingTop: 5, lineHeight: '13px', color: COLOR.slate }}>
+        <div data-caption data-caption-of={photo.photo.id} style={{ ...line, width, height: CAPTION_BAND_PX, boxSizing: 'border-box', paddingTop: 5, lineHeight: '13px', color: COLOR.slate }}>
           {caption}
         </div>
       </div>
@@ -371,6 +372,7 @@ export function Photo({
       <PhotoImage photo={photo} width={width} height={height} />
       <span
         data-caption
+        data-caption-of={photo.photo.id}
         style={{
           ...line,
           position: 'absolute',

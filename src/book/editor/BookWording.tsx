@@ -1,0 +1,90 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useUpdateBook, type BookWording } from '../../hooks/useBooks'
+import { WordingFields } from '../WordingForm'
+import { wordingOf } from '../cover'
+import { bookDateLine } from '../layouts/cover'
+import { Section } from './parts'
+import type { Book } from '../../types'
+
+const SAVE_MS = 700
+
+/** What book settings saves for these fields: trimmed, empty optional ones as null. */
+function cleanWording(patch: Partial<BookWording>): Partial<BookWording> {
+  const out: Partial<BookWording> = {}
+  if ('cover_title' in patch) out.cover_title = patch.cover_title?.trim() || null
+  if ('subtitle' in patch) out.subtitle = patch.subtitle?.trim() ?? ''
+  if ('byline' in patch) out.byline = patch.byline?.trim() ?? ''
+  if ('dedication' in patch) out.dedication = patch.dedication?.trim() || null
+  if ('cover_date_line' in patch) out.cover_date_line = patch.cover_date_line == null ? null : patch.cover_date_line.trim()
+  if ('author_marks' in patch) out.author_marks = patch.author_marks
+  return out
+}
+
+/**
+ * "Book wording" in the preview panel, opened by a tap on a cover, the
+ * title page or the dedication: the same fields as book settings (cover
+ * title, subtitle, byline, date line, author marks, dedication), saved to
+ * book_books 700 ms after the last change and when the panel closes (last
+ * save wins). It belongs to the whole book, not a page, so Revert page
+ * edits does not cover it.
+ */
+export function BookWordingPanel({ book }: { book: Book }) {
+  const update = useUpdateBook()
+  const [value, setValue] = useState<BookWording>(() => wordingOf(book))
+  const pending = useRef<Partial<BookWording> | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { mutate } = update
+  const save = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = null
+    const patch = pending.current
+    pending.current = null
+    if (patch) mutate({ id: book.id, patch: cleanWording(patch) })
+  }, [mutate, book.id])
+  // Closing the panel (or leaving) saves what is pending.
+  useEffect(() => () => save(), [save])
+  const onChange = (patch: Partial<BookWording>) => {
+    setValue((v) => ({ ...v, ...patch }))
+    pending.current = { ...pending.current, ...patch }
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(save, SAVE_MS)
+  }
+
+  return (
+    <div className="space-y-4 min-w-0" data-panel-wording>
+      <Section title="Book wording" name="wording">
+        <p className="text-[11px] mb-3" style={{ color: 'var(--text-muted)' }}>
+          Prints on the front and back cover, the title page and the dedication page. It belongs to the whole book, so Revert page edits does not
+          change it.
+        </p>
+        <WordingFields value={value} onChange={onChange} derivedDateLine={bookDateLine(book.date_from, book.date_to)} titlePlaceholder={book.title} />
+        <p className="text-[11px] mt-2" style={{ color: update.isError ? '#B23A35' : 'var(--text-muted)' }} data-wording-status>
+          {update.isError ? `Could not save: ${(update.error as Error).message}` : update.isPending ? 'Saving...' : update.isSuccess ? 'Saved.' : ''}
+        </p>
+      </Section>
+      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        Cover photos, the cover style and the back cover quote are in{' '}
+        <Link to={`/book/${book.id}/settings`} className="underline" style={{ color: 'var(--accent)' }}>
+          Book settings
+        </Link>
+        .
+      </p>
+    </div>
+  )
+}
+
+/** A page with nothing to edit: a trip's chapter opener, or a blank page the book adds. */
+export function PageNote({ kind, title, page }: { kind: 'trip' | 'blank'; title: string | null; page: number }) {
+  return (
+    <div className="space-y-4 min-w-0">
+      <Section title={kind === 'trip' ? 'Trip chapter page' : 'Blank page'} name="note">
+        <p className="text-sm" style={{ color: 'var(--text-secondary)' }} data-panel-note={kind}>
+          {kind === 'trip'
+            ? `Page ${page} opens the trip${title ? ` "${title}"` : ''}. The book makes this page from the trip in the journal (its name, dates and cover photo), so there is nothing to edit here.`
+            : `Page ${page} is a blank page the book adds so a chapter starts on a right-hand page or the page count stays even. There is nothing to edit here.`}
+        </p>
+      </Section>
+    </div>
+  )
+}

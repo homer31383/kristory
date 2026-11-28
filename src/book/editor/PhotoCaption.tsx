@@ -43,7 +43,7 @@ export function PhotoCaption({
   const cut = !!page && index >= 0 && cutCaptions(page, measured).includes(index)
 
   return (
-    <Section title="This photo: caption and time">
+    <Section title="This photo: caption and time" name="photo-caption">
       <div data-photo-caption>
         <label
           className={`flex items-center gap-2 text-sm ${time ? 'cursor-pointer' : 'cursor-default'}`}

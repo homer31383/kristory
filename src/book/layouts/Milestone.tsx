@@ -17,7 +17,7 @@ export default function Milestone({ page }: LayoutProps) {
         <h1 style={{ margin: 0, fontFamily: FONT.script, fontWeight: 400, fontSize: 60, lineHeight: 1.15, color: COLOR.ivory }}>
           {page.milestone?.title ?? ''}
         </h1>
-        <p style={{ margin: '0 0 20px 0', fontStyle: 'italic', fontSize: 17, color: COLOR.folioMid }}>{[page.heading?.trim(), page.dateLine != null ? page.dateLine.trim() : scriptDate(page.entryDate, 'MMMM d, yyyy')].filter(Boolean).join(' \u00b7 ')}</p>
+        <p data-region="heading" style={{ margin: '0 0 20px 0', fontStyle: 'italic', fontSize: 17, color: COLOR.folioMid }}>{[page.heading?.trim(), page.dateLine != null ? page.dateLine.trim() : scriptDate(page.entryDate, 'MMMM d, yyyy')].filter(Boolean).join(' \u00b7 ')}</p>
         <div style={{ width: 564, boxSizing: 'border-box', background: COLOR.white, padding: 12, boxShadow: `0 10px 28px ${SHADE.shadowSoft}` }}>
           <Photo photo={page.photos[0]} width={540} height={290} />
         </div>

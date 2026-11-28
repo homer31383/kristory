@@ -54,7 +54,7 @@ export function WordingFields({
 
   return (
     <div className="space-y-3">
-      <div>
+      <div data-wording-field="cover">
         <Label>Cover title</Label>
         <input
           spellCheck
@@ -70,7 +70,7 @@ export function WordingFields({
           The big script title. Its first letter is the large initial; a leading "The" sits small above.
         </p>
       </div>
-      <div>
+      <div data-wording-field="title">
         <Label>Subtitle</Label>
         <input
           spellCheck
@@ -160,7 +160,7 @@ export function WordingFields({
           {AUTHOR_MARKS_OPTIONS.find((o) => o.value === value.author_marks)?.hint}. See the inside page in the preview.
         </p>
       </div>
-      <div>
+      <div data-wording-field="dedication">
         <Label>Dedication</Label>
         <textarea
           spellCheck

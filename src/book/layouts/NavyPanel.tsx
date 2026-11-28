@@ -27,7 +27,7 @@ export default function NavyPanel({ page }: LayoutProps) {
         }}
       >
         {(big || small) && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14 }}>
+          <div data-region="heading" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14 }}>
             {big && <span style={{ fontFamily: FONT.script, fontSize: Math.round(50 * lengthScale(big, 16, 0.6)), lineHeight: 1, color: COLOR.gold }}>{big}</span>}
             {small && <span style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.creamSoft }}>{small}</span>}
           </div>

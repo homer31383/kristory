@@ -15,12 +15,16 @@ import type { BookPage } from '../book/paginate'
 import { useItemDraft } from '../book/editor/useItemDraft'
 import { usePageEdits } from '../book/editor/usePageEdits'
 import { UndoToast } from '../book/UndoToast'
+import { regionOf, selectorsFor, targetFor, type Attrs, type PanelTarget } from '../book/editor/regions'
 import { lazyRetry } from '../lib/lazyRetry'
 
 // The edit panel (photo selector, crop, layout, caption, text) loads only when a page is edited.
 const ItemEditorPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.ItemEditorPanel })))
 // Accept and Revert page edits, from the same chunk.
 const PageEditsBar = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.PageEditsBar })))
+// Book wording (a tap on a cover, the title page or the dedication) and the note for pages with nothing to edit.
+const BookWordingPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.BookWordingPanel })))
+const PageNote = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.PageNote })))
 
 type Slot = { key: string; label: string; node: ReactNode; page: BookPage | null } | null
 
@@ -67,6 +71,19 @@ const EDIT_ROW = 34
 /** The panel's size choice (normal or expanded), kept for the session. */
 const EXPANDED_KEY = 'kristory-book-panel-expanded'
 const GOLD = '#D4A24C'
+/** A pointer that moves further than this (screen px) between down and click is a drag or a swipe, not a tap. */
+const TAP_SLOP = 8
+/** How long a section the page opened stays highlighted. */
+const FLASH_MS = 1200
+
+/** Scrolls the panel to a section and highlights it briefly. */
+function flashIn(scroller: HTMLElement, el: HTMLElement) {
+  const top = scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8
+  scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' })
+  el.setAttribute('data-flash', '')
+  el.animate?.([{ boxShadow: '0 0 0 3px rgba(107,92,165,0.85)' }, { boxShadow: '0 0 0 3px rgba(107,92,165,0)' }], { duration: FLASH_MS, easing: 'ease-in' })
+  setTimeout(() => el.removeAttribute('data-flash'), FLASH_MS)
+}
 
 interface Drag {
   photoId: string
@@ -96,6 +113,12 @@ interface Drag {
  * height on a phone with a small page kept at the top.
  * Moving the edited item (the panel's Position in the book) turns the spread
  * to its new first page.
+ * Tapping anything on a page opens its section in the panel (opening the
+ * panel if needed), scrolls to it and highlights it: text to the author's
+ * text, the heading to Heading, captions, the folio to Position in the
+ * book, empty space to Layout (src/book/editor/regions.ts). Covers, the
+ * title page and the dedication open Book wording; a trip opener or an
+ * added blank page a short note. A drag on a crop or a swipe is not a tap.
  * Accept page edits and Revert page edits (usePageEdits) sit in a bar at the
  * bottom of the panel when docked or expanded, and in the header on the
  * phone's half sheet; "Edited since opened" shows under the panel's title.
@@ -111,6 +134,14 @@ export default function BookPreview() {
 
   const [editingId, setEditingId] = useState<string | null>(() => params.get('edit'))
   const [selected, setSelected] = useState<string | null>(() => params.get('photo'))
+  // The panel's other views, for pages that are not an item's (Book wording, a note).
+  const [special, setSpecial] = useState<Exclude<PanelTarget, { view: 'item' }> | null>(null)
+  // A section to scroll to and highlight once the panel shows it.
+  const [focus, setFocus] = useState<{ selectors: string[]; n: number } | null>(null)
+  const panelBody = useRef<HTMLDivElement>(null)
+  // Where the pointer went down (and on what), and whether a crop drag moved: a tap is neither a drag nor a swipe.
+  const tapAt = useRef<{ x: number; y: number; target: Element } | null>(null)
+  const dragMoved = useRef(false)
   const [expanded, setExpandedState] = useState(() => sessionStorage.getItem(EXPANDED_KEY) === '1')
   const setExpanded = (v: boolean) => {
     setExpandedState(v)
@@ -204,6 +235,7 @@ export default function BookPreview() {
 
   const go = (d: number) => setIndex(Math.max(0, Math.min(last, at + d)))
   const open = (itemId: string, photoId: string | null = null) => {
+    setSpecial(null)
     setEditingId(itemId)
     setSelected(photoId)
   }
@@ -217,13 +249,29 @@ export default function BookPreview() {
     open(id)
   }
   const close = () => {
+    setSpecial(null)
     setEditingId(null)
     setSelected(null)
   }
 
+  // A section the page asked for: wait for the panel (and its lazy code) to show it, then scroll and highlight.
+  useEffect(() => {
+    if (!focus) return
+    let raf = 0
+    const until = performance.now() + 4000
+    const tick = () => {
+      const root = panelBody.current
+      const el = root ? focus.selectors.map((s) => root.querySelector<HTMLElement>(s)).find(Boolean) : null
+      if (root && el) return flashIn(root, el)
+      if (performance.now() < until) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [focus])
+
   // Keys: arrows turn the spread, E edits the focused page, Escape closes the editor. Not while typing.
-  const keys = useRef({ last, spread, focusSlot, editingId })
-  keys.current = { last, spread, focusSlot, editingId }
+  const keys = useRef({ last, spread, focusSlot, editingId: editingId ?? (special ? 'special' : null) })
+  keys.current = { last, spread, focusSlot, editingId: editingId ?? (special ? 'special' : null) }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
@@ -250,8 +298,9 @@ export default function BookPreview() {
   const cols = spread.length || 1
   const gap = cols > 1 ? 2 : 0
   const editing = !!editingId && !!coverData && !!draft.saved
+  const panelOpen = editing || !!special
   // On a phone with the sheet expanded, only a small page stays at the top.
-  const mini = editing && expanded && !docked
+  const mini = panelOpen && expanded && !docked
   const editRow = mini ? 0 : EDIT_ROW
   const usableH = Math.max(0, stage.h - editRow)
   const scale = stage.w && usableH ? Math.min((stage.w - gap) / (cols * PAGE_PX), usableH / PAGE_PX) : 0
@@ -272,6 +321,8 @@ export default function BookPreview() {
 
   const onPagePointerDown = (e: ReactPointerEvent<HTMLDivElement>, page: BookPage | null, slotIndex: number) => {
     setFocusSlot(slotIndex)
+    tapAt.current = { x: e.clientX, y: e.clientY, target: e.target as Element }
+    dragMoved.current = false
     const el = (e.target as Element).closest('[data-photo-id]') as HTMLElement | null
     if (!el || !page) return
     const photoId = el.dataset.photoId ?? ''
@@ -311,7 +362,45 @@ export default function BookPreview() {
     })
   }
   const endDrag = () => {
+    if (drag.current?.moved) dragMoved.current = true
     drag.current = null
+  }
+
+  /** The item's facts a tap needs: custom page, chapter, its photos (the edited item's unsaved ones). */
+  const infoOf = (id: string) => {
+    const it = items?.find((i) => i.id === id)
+    if (!it) return undefined
+    return { custom: it.kind === 'custom', chapter: it.kind === 'custom' && it.custom_style === 'chapter', photoIds: (id === editingId ? editSlots : it.photo_ids).map((s) => s.photo_id) }
+  }
+  /**
+   * A tap (not a drag or a swipe) on a page or cover: open what it shows in
+   * the panel. Read on pointer up, not click: a phone does not always send a
+   * click after a tap.
+   */
+  const onPageTap = (e: ReactPointerEvent<HTMLDivElement>, s: Slot) => {
+    endDrag()
+    const start = tapAt.current
+    tapAt.current = null
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (!s || !start || dragMoved.current || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP) return
+    // The element the pointer went down on: a crop drag captures the pointer, so pointer up lands on the page itself.
+    const chain: Attrs[] = []
+    for (let el: Element | null = start.target; el && el !== e.currentTarget; el = el.parentElement) {
+      const node = el
+      chain.push({ get: (n) => node.getAttribute(n) })
+    }
+    const target = targetFor(s.key === 'front' ? 'front' : s.key === 'back' ? 'back' : null, s.page, regionOf(chain), infoOf)
+    if (!target) return
+    if (target.view === 'item') {
+      if (target.itemId !== editingId) open(target.itemId, target.photoId)
+      else if (target.photoId) setSelected(target.photoId)
+      setSpecial(null)
+    } else {
+      setEditingId(null)
+      setSelected(null)
+      setSpecial(target)
+    }
+    setFocus((f) => ({ selectors: selectorsFor(target), n: (f?.n ?? 0) + 1 }))
   }
 
   const pageStyleCss = `
@@ -390,8 +479,11 @@ export default function BookPreview() {
                       className="bk-preview-page"
                       onPointerDown={(e) => onPagePointerDown(e, s?.page ?? null, i)}
                       onPointerMove={onPagePointerMove}
-                      onPointerUp={endDrag}
-                      onPointerCancel={endDrag}
+                      onPointerUp={(e) => onPageTap(e, s)}
+                      onPointerCancel={() => {
+                        tapAt.current = null
+                        endDrag()
+                      }}
                       onPointerEnter={() => setFocusSlot(i)}
                       style={{
                         width: PAGE_PX * scale,
@@ -436,7 +528,7 @@ export default function BookPreview() {
     </div>
   )
 
-  const panel = editing && editingId && coverData && (
+  const panel = panelOpen && coverData && (
     <div
       style={{
         backgroundColor: 'var(--bg-page)',
@@ -455,44 +547,57 @@ export default function BookPreview() {
     >
       {!docked && <div style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--border-card)', margin: '8px auto 0' }} />}
       <div className="flex items-center gap-1.5 px-4 py-2 border-b" style={{ borderColor: 'var(--border-card)' }}>
-        <button
-          onClick={() => openNear(-1)}
-          disabled={at_ <= 0}
-          className="w-7 h-7 flex items-center justify-center rounded-lg border text-sm cursor-pointer disabled:opacity-30 disabled:cursor-default flex-shrink-0"
-          style={{ borderColor: 'var(--border-card)' }}
-          aria-label="Previous entry"
-          title="Previous entry"
-        >
-          ‹
-        </button>
-        <button
-          onClick={() => openNear(1)}
-          disabled={at_ < 0 || at_ >= order.length - 1}
-          className="w-7 h-7 flex items-center justify-center rounded-lg border text-sm cursor-pointer disabled:opacity-30 disabled:cursor-default flex-shrink-0"
-          style={{ borderColor: 'var(--border-card)' }}
-          aria-label="Next entry"
-          title="Next entry"
-        >
-          ›
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold truncate">{editTitle}</div>
-          <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-            {editPages.length ? `Page ${editPages[0]}${editPages.length > 1 ? `-${editPages[editPages.length - 1]}` : ''}` : 'Not placed'}
-            {draft.saveError ? ' · not saved' : ''}
-            {draft.baseline.edited && (
-              <span data-edited-marker style={{ color: 'var(--accent)', fontWeight: 600 }}>
-                {' · Edited since opened'}
-              </span>
-            )}
+        {special ? (
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold truncate">
+              {special.view === 'wording' ? 'Book wording' : special.kind === 'trip' ? 'Trip chapter page' : 'Blank page'}
+            </div>
+            <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              {special.view === 'wording' ? 'Covers, title page and dedication' : `Page ${special.page}`}
+            </div>
           </div>
-        </div>
-        {siblings.length > 1 &&
-          siblings.map((id, k) => (
-            <button key={id} onClick={() => open(id)} className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer" style={{ borderColor: id === editingId ? 'var(--accent)' : 'var(--border-card)' }}>
-              Entry {k + 1}
+        ) : (
+          <>
+            <button
+              onClick={() => openNear(-1)}
+              disabled={at_ <= 0}
+              className="w-7 h-7 flex items-center justify-center rounded-lg border text-sm cursor-pointer disabled:opacity-30 disabled:cursor-default flex-shrink-0"
+              style={{ borderColor: 'var(--border-card)' }}
+              aria-label="Previous entry"
+              title="Previous entry"
+            >
+              ‹
             </button>
-          ))}
+            <button
+              onClick={() => openNear(1)}
+              disabled={at_ < 0 || at_ >= order.length - 1}
+              className="w-7 h-7 flex items-center justify-center rounded-lg border text-sm cursor-pointer disabled:opacity-30 disabled:cursor-default flex-shrink-0"
+              style={{ borderColor: 'var(--border-card)' }}
+              aria-label="Next entry"
+              title="Next entry"
+            >
+              ›
+            </button>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold truncate">{editTitle}</div>
+              <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                {editPages.length ? `Page ${editPages[0]}${editPages.length > 1 ? `-${editPages[editPages.length - 1]}` : ''}` : 'Not placed'}
+                {draft.saveError ? ' · not saved' : ''}
+                {draft.baseline.edited && (
+                  <span data-edited-marker style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                    {' · Edited since opened'}
+                  </span>
+                )}
+              </div>
+            </div>
+            {siblings.length > 1 &&
+              siblings.map((id, k) => (
+                <button key={id} onClick={() => open(id)} className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer" style={{ borderColor: id === editingId ? 'var(--accent)' : 'var(--border-card)' }}>
+                  Entry {k + 1}
+                </button>
+              ))}
+          </>
+        )}
         <button
           onClick={() => setExpanded(!expanded)}
           className="px-2.5 py-1 rounded-lg border text-xs cursor-pointer flex-shrink-0"
@@ -505,40 +610,48 @@ export default function BookPreview() {
           Done
         </button>
       </div>
-      {!docked && !expanded && pageEditsBar('header')}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16 }}>
+      {editing && !docked && !expanded && pageEditsBar('header')}
+      <div ref={panelBody} data-panel-body style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16 }}>
         <BookThemeContext.Provider value={bookTheme(book.theme)}>
           <Suspense fallback={<p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading the editor...</p>}>
-            <ItemEditorPanel
-              expanded={expanded}
-              onExpand={setExpanded}
-              bookId={bookId}
-              book={book}
-              itemId={editingId}
-              draft={draft}
-              view={viewById.get(editingId)}
-              entry={editEntry}
-              pagination={pagination}
-              cover={coverData.cover}
-              photoById={photoById}
-              bookPhotos={bookPhotos ?? []}
-              fit={fit}
-              selectedId={selectedId}
-              onSelect={setSelected}
-              onDeleted={close}
-              onOpenItem={(id) => {
-                jumpTo.current = id
-                open(id)
-              }}
-              views={views}
-              onMoved={(id, key) => {
-                follow.current = { id, key }
-              }}
-            />
+            {special ? (
+              special.view === 'wording' ? (
+                <BookWordingPanel book={book} />
+              ) : (
+                <PageNote kind={special.kind} title={special.title} page={special.page} />
+              )
+            ) : editingId ? (
+              <ItemEditorPanel
+                expanded={expanded}
+                onExpand={setExpanded}
+                bookId={bookId}
+                book={book}
+                itemId={editingId}
+                draft={draft}
+                view={viewById.get(editingId)}
+                entry={editEntry}
+                pagination={pagination}
+                cover={coverData.cover}
+                photoById={photoById}
+                bookPhotos={bookPhotos ?? []}
+                fit={fit}
+                selectedId={selectedId}
+                onSelect={setSelected}
+                onDeleted={close}
+                onOpenItem={(id) => {
+                  jumpTo.current = id
+                  open(id)
+                }}
+                views={views}
+                onMoved={(id, key) => {
+                  follow.current = { id, key }
+                }}
+              />
+            ) : null}
           </Suspense>
         </BookThemeContext.Provider>
       </div>
-      {(docked || expanded) && pageEditsBar('footer')}
+      {editing && (docked || expanded) && pageEditsBar('footer')}
     </div>
   )
 

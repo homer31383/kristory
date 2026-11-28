@@ -17,10 +17,10 @@ export default function MidArch({ page }: LayoutProps) {
           <div style={{ position: 'absolute', left: -8, top: -8, width: 266, height: 346, boxSizing: 'border-box', border: `1.5px solid ${COLOR.gold}`, borderRadius: '133px 133px 4px 4px' }} />
           <Photo photo={page.photos[0]} width={250} height={330} style={{ borderRadius: '125px 125px 2px 2px', position: 'relative' }} />
         </div>
-        <p style={{ margin: '34px 0 0 0', fontFamily: FONT.script, fontSize: 40, lineHeight: 1.2, textAlign: 'center', color: COLOR.ivory, ...balance }}>
+        <p data-region="page-caption" style={{ margin: '34px 0 0 0', fontFamily: FONT.script, fontSize: 40, lineHeight: 1.2, textAlign: 'center', color: COLOR.ivory, ...balance }}>
           {page.quote}
         </p>
-        <p style={{ margin: '12px 0 0 0', fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.goldPale, fontWeight: 600 }}>
+        <p data-region="heading" style={{ margin: '12px 0 0 0', fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.goldPale, fontWeight: 600 }}>
           {archLine(page.heading?.trim() || (page.dateLine != null ? page.dateLine.trim() : scriptDate(page.entryDate)), page.chapter, sep)}
         </p>
         <Folio page={page} color={COLOR.folioMid} align="center" />

@@ -62,7 +62,7 @@ Every other hostname gets the full route table below. `vercel.json` has no domai
 | `/settings` | `Settings` | ✅ | ✅ |
 | `/book` | `BookBuilder` (books list, new-book setup) | ✅ | ✅ |
 | `/book/:bookId` | `BookReview` (contact sheet) | ✅ | ✅ |
-| `/book/:bookId/preview` | `BookPreview` (spread viewer and the book's only editor: panel or bottom sheet with Expand, `?page=N`, `?edit=<item id>`, `&photo=<id>`; no Layout) | ✅ | ✅ |
+| `/book/:bookId/preview` | `BookPreview` (spread viewer and the book's only editor: panel or bottom sheet with Expand; a tap on any part of a page opens its section, covers, title page and dedication open Book wording (`book_books`); `?page=N`, `?edit=<item id>`, `&photo=<id>`; no Layout) | ✅ | ✅ |
 | `/book/:bookId/print` | `BookPrint` (7 x 7 in sheets for Save as PDF, no Layout) | ✅ | ✅ |
 | `/book/:bookId/entry/:itemId` | `EntryRedirect` (old links: redirects to `/book/:bookId/preview?edit=<item id>`; the standalone editor was removed) | ✅ | ✅ |
 | `/book/:bookId/add-entries` | `BookAddEntries` (pick journal days into the book, any book including blank ones; inside Layout) | ✅ | ✅ |

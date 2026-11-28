@@ -35,9 +35,13 @@ export function Banner({ children }: { children: ReactNode }) {
   )
 }
 
-export function Section({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
+/**
+ * A card in the panel. `name` names it for a tap on the page (data-panel-section,
+ * src/book/editor/regions.ts): the preview scrolls to it and highlights it.
+ */
+export function Section({ title, right, children, name }: { title: string; right?: ReactNode; children: ReactNode; name?: string }) {
   return (
-    <section className="rounded-xl border p-3" style={card}>
+    <section className="rounded-xl border p-3" style={card} data-panel-section={name}>
       <div className="flex items-center gap-2 mb-2">
         <h2 className="text-sm font-semibold flex-1" style={{ color: 'var(--text-primary)' }}>{title}</h2>
         {right}
@@ -83,7 +87,7 @@ export function CustomFields({
   onBody: (v: string | null) => void
 }) {
   return (
-    <Section title={chapter ? 'Chapter' : 'Page'} right={<CustomTag />}>
+    <Section title={chapter ? 'Chapter' : 'Page'} right={<CustomTag />} name="custom">
       <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
         {chapter
           ? 'A divider page on the right, like a trip opener: title, optional date and the first photo below.'
@@ -94,6 +98,7 @@ export function CustomFields({
           spellCheck
           lang="en-US"
           type="text"
+          data-panel-field="custom-title"
           value={value.custom_title ?? ''}
           onChange={(e) => onTitle(e.target.value || null)}
           placeholder={chapter ? 'Chapter title' : 'Title (optional, shows in place of the date)'}
@@ -147,14 +152,16 @@ export function CustomFields({
                 </button>
               ))}
             </div>
-            <RichTextEditor
-              content={value.custom_body ?? ''}
-              placeholder="Write the page. Paragraphs, bold and italic."
-              onChange={(html) => {
-                const clean = sanitizeHtml(html)
-                onBody(sectionRich(clean).text ? clean : null)
-              }}
-            />
+            <div data-panel-field="custom-body">
+              <RichTextEditor
+                content={value.custom_body ?? ''}
+                placeholder="Write the page. Paragraphs, bold and italic."
+                onChange={(html) => {
+                  const clean = sanitizeHtml(html)
+                  onBody(sectionRich(clean).text ? clean : null)
+                }}
+              />
+            </div>
           </>
         )}
       </div>
@@ -210,7 +217,7 @@ export function PhotoSelector({
 }) {
   const dragFrom = useRef<number | null>(null)
   return (
-    <Section title="Photos">
+    <Section title="Photos" name="photos">
       <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
         In the book {slots.length > 0 && <span style={{ color: 'var(--text-muted)' }}>(first is the hero; tap one to crop it, drag or use the arrows to reorder)</span>}
       </h3>
@@ -306,7 +313,7 @@ export function AddPhotos({
   const library = (libraryQ.data ?? []).filter((p) => !used.has(p.id))
 
   return (
-    <Section title="Add photos">
+    <Section title="Add photos" name="add-photos">
       {!custom && (
         <>
           <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>From this entry</h3>
@@ -417,7 +424,7 @@ export function CropPanel({
   const slotIn = page ? pageSlotInches(book, page, page.photoIds.indexOf(photoId)) : null
 
   return (
-    <Section title="Crop">
+    <Section title="Crop" name="crop">
       {!photo ? (
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Loading the photo...</p>
       ) : !page || !slotIn ? (
@@ -517,7 +524,7 @@ export function LayoutPicker({
   }, [view, book, fit, crops, value, seg])
 
   return (
-    <Section title={title}>
+    <Section title={title} name="layout">
       <div className="flex gap-3 overflow-x-auto pb-1">
         {options.map(({ id, page }) => {
           const active = id === value
@@ -612,14 +619,14 @@ export function TextEditor({
 
   if (sections.length === 0) {
     return (
-      <Section title="Text">
+      <Section title="Text" name="text">
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>No text from the chosen authors on this day.</p>
       </Section>
     )
   }
 
   return (
-    <Section title="Text">
+    <Section title="Text" name="text">
       <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
         Select words and tap Hide to leave them out of the book. Hidden words are struck through; tap them to put them back. Edit text
         rewrites the text for this book only. The journal is not changed.
@@ -628,19 +635,20 @@ export function TextEditor({
         {sections.map((s) => {
           if (s.copy) {
             return (
-              <CopySection
-                key={s.section.id}
-                view={s}
-                onEdit={() => copy.onEditText(s.section.id)}
-                onRevert={() => copy.onRevert(s.section.id)}
-                onKeep={() => copy.onKeep(s.section.id)}
-                onTakeJournal={() => copy.onTakeJournal(s.section.id)}
-              />
+              <div key={s.section.id} data-panel-text={s.section.id}>
+                <CopySection
+                  view={s}
+                  onEdit={() => copy.onEditText(s.section.id)}
+                  onRevert={() => copy.onRevert(s.section.id)}
+                  onKeep={() => copy.onKeep(s.section.id)}
+                  onTakeJournal={() => copy.onTakeJournal(s.section.id)}
+                />
+              </div>
             )
           }
           const hidden = sectionHidden(s.text, s.section.id, hiddenText)
           return (
-            <div key={s.section.id}>
+            <div key={s.section.id} data-panel-text={s.section.id}>
               <SectionText
                 view={s}
                 hidden={hidden}

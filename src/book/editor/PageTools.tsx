@@ -211,7 +211,7 @@ export function PageTools({
   ]
 
   return (
-    <Section title="This page">
+    <Section title="This page" name="page-tools">
       <p className="text-[11px] mb-2" style={{ color: 'var(--text-secondary)' }}>
         {onPage
           ? `The selected photo is on page ${onPage.number} (${onPage.photos.length} photo${onPage.photos.length === 1 ? '' : 's'})${segs.length > 1 ? `, in part ${seg + 1} of this entry` : ''}.`

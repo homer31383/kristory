@@ -49,7 +49,7 @@ export function PageBreaks({
     )
 
   return (
-    <Section title="Page breaks">
+    <Section title="Page breaks" name="breaks">
       <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
         Tap a + between sentences or paragraphs, then Start a new page here. Each part gets its own pages, photos, layouts and caption; removing a
         break joins its part to the one before. To give a part photos, select a photo and use Move to next page (or previous) at the edge of its

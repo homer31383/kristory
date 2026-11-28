@@ -52,7 +52,7 @@ export function PageLayoutPicker({
     ...options.map((id) => ({ id, page: { ...page, layout: id } })),
   ]
   return (
-    <Section title={`Layout: page ${index + 1} of ${count} in ${part !== undefined ? `part ${part + 1} of this entry` : 'this entry'}`}>
+    <Section name="layout" title={`Layout: page ${index + 1} of ${count} in ${part !== undefined ? `part ${part + 1} of this entry` : 'this entry'}`}>
       <div className="flex gap-3 overflow-x-auto pb-1" data-page-layouts>
         {tiles.map(({ id, page: p }) => {
           const active = id === value

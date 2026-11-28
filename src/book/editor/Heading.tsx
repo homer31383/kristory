@@ -44,7 +44,7 @@ export function HeadingEditor({
   const label = 'block text-xs font-semibold mb-1'
 
   return (
-    <Section title="Heading">
+    <Section title="Heading" name="heading">
       <div className="space-y-3" data-heading>
         {view.edited && (
           <div className="flex items-center gap-2">

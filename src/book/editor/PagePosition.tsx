@@ -121,6 +121,7 @@ export function PagePosition({
 
   return (
     <Section
+      name="position"
       title="Position in the book"
       right={
         moved ? (

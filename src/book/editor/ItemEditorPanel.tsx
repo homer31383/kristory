@@ -27,6 +27,7 @@ import { PageBreaks } from './PageBreaks'
 import { HeadingEditor } from './Heading'
 import { PagePosition } from './PagePosition'
 export { PageEditsBar } from './PageEdits'
+export { BookWordingPanel, PageNote } from './BookWording'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 /**
@@ -194,7 +195,7 @@ export function ItemEditorPanel({
     return (
       <div className="space-y-4 min-w-0">
         {draft.saveError && <Banner>Could not save: {draft.saveError}</Banner>}
-        <Section title="Text">
+        <Section title="Text" name="text">
           <CopyEditor key={`${itemId}:${editing.section.id}`} view={editing} onSave={saveText} onCancel={closeTextEdit} />
         </Section>
       </div>
@@ -317,7 +318,7 @@ export function ItemEditorPanel({
       )}
 
       {!isChapter && (
-        <Section title={segmented ? `Page caption: part ${selSeg + 1} of this entry` : 'Page caption'}>
+        <Section name="page-caption" title={segmented ? `Page caption: part ${selSeg + 1} of this entry` : 'Page caption'}>
           <textarea
             value={segCaption(current, selSeg) ?? ''}
             onChange={(e) =>
@@ -340,7 +341,7 @@ export function ItemEditorPanel({
         </Section>
       )}
 
-      <Section title="In the book">
+      <Section title="In the book" name="in-book">
         <div className="flex gap-5">
           <label className="flex items-center gap-1.5 text-sm cursor-pointer">
             <input type="checkbox" checked={saved.included} onChange={(e) => draft.setFlag({ included: e.target.checked })} style={{ accentColor: 'var(--accent)' }} />
@@ -421,7 +422,7 @@ export function ItemEditorPanel({
         }}
       />
       {isCustom && (
-        <Section title={isChapter ? 'Delete this chapter' : 'Delete this page'}>
+        <Section title={isChapter ? 'Delete this chapter' : 'Delete this page'} name="delete">
           <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
             Removes it from this book only. Its photos stay in the book's photo tray.
           </p>
