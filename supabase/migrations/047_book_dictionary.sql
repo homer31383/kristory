@@ -26,7 +26,7 @@ grant select on public.book_dictionary to service_role;
 -- Pre-seeded names. The live database was seeded with the household's own
 -- list when this was run; this list is the proposal it started from.
 insert into public.book_dictionary (word) values
-  ('remy'), ('krista'), ('chris'), ('kristory'), ('babory'), ('bernier'), ('leahy')
+  ('remy'), ('krista'), ('chris'), ('kristory'), ('bernier'), ('leahy')
 on conflict do nothing;
 
 -- Rollback: drop table if exists public.book_dictionary;
