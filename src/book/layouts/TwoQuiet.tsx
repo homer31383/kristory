@@ -19,7 +19,7 @@ export default function TwoQuiet({ page }: LayoutProps) {
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: pad(page.side, 40, 40), display: 'flex', flexDirection: 'column' }}>
         {halves.map((q, k) => (
           <div key={q.itemId} style={k > 0 ? { marginTop: 20, paddingTop: 16, borderTop: `1px solid ${alpha(COLOR.cream, 0.3)}` } : undefined}>
-            <EntryHeader entryDate={q.entryDate} badges={q.badges} tone="dark" marginBottom={14} />
+            <EntryHeader entryDate={q.entryDate} heading={q.heading} dateLine={q.dateLine} badges={q.badges} tone="dark" marginBottom={14} />
             <TextBlocks blocks={q.blocks} tone="dark" startIndex={starts[k]} />
           </div>
         ))}

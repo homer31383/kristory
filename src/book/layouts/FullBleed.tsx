@@ -5,7 +5,7 @@ import { FONT, alpha, useBookTheme } from '../tokens'
 /** FullBleed.dc.html: one hero photo, full page, script date overlay. The caption defaults to the weekday. */
 export default function FullBleed({ page }: LayoutProps) {
   const { color: COLOR } = useBookTheme()
-  const { big, small } = headerText(page.entryDate, page.heading)
+  const { big, small } = headerText(page.entryDate, page.heading, page.dateLine)
   return (
     <PageFrame background={COLOR.navyDeep} color={COLOR.cream}>
       <div style={{ position: 'absolute', left: 0, top: 0 }}>

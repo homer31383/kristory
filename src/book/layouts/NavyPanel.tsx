@@ -5,7 +5,7 @@ import { FONT, alpha, useBookTheme } from '../tokens'
 /** NavyPanel.dc.html: one full-bleed hero photo, navy text panel fading up from the bottom. */
 export default function NavyPanel({ page }: LayoutProps) {
   const { color: COLOR } = useBookTheme()
-  const { big, small } = headerText(page.entryDate, page.heading)
+  const { big, small } = headerText(page.entryDate, page.heading, page.dateLine)
   return (
     <PageFrame background={COLOR.navyDeep} color={COLOR.cream}>
       <div style={{ position: 'absolute', left: 0, top: 0 }}>

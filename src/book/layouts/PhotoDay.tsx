@@ -11,7 +11,7 @@ export default function PhotoDay({ page }: LayoutProps) {
         <Sprig x={634} y={652} r={14} s={0.8} color={COLOR.teal} fill />
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: pad(page.side, 40, 40), display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="light" marginBottom={10} />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" marginBottom={10} />
         <Photo photo={page.photos[0]} width={564} height={175} style={{ borderRadius: 2 }} />
         <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
           <Photo photo={page.photos[1]} width={277} height={118} style={{ borderRadius: 2 }} />

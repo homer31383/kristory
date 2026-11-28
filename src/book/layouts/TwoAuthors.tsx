@@ -12,7 +12,7 @@ export default function TwoAuthors({ page }: LayoutProps) {
         <Leaf x={630} y={640} r={-40} s={0.8} color={COLOR.teal} />
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: pad(page.side, 40, 40), display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="light" />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" />
         <TextBlocks
           blocks={page.blocks}
           tone="light"

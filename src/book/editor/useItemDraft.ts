@@ -17,6 +17,10 @@ export type Fields = Pick<
   | 'page_layouts'
   | 'page_breaks'
   | 'seg_captions'
+  | 'heading_title'
+  | 'heading_date'
+  | 'heading_hide_date'
+  | 'heading_source_hash'
   | 'layout_override'
   | 'caption_override'
   | 'custom_date'
@@ -34,6 +38,10 @@ export const fieldsOf = (i: BookItem): Fields => ({
   page_layouts: i.page_layouts ?? [],
   page_breaks: i.page_breaks ?? [],
   seg_captions: i.seg_captions ?? [],
+  heading_title: i.heading_title ?? null,
+  heading_date: i.heading_date ?? null,
+  heading_hide_date: i.heading_hide_date ?? false,
+  heading_source_hash: i.heading_source_hash ?? null,
   layout_override: i.layout_override,
   caption_override: i.caption_override,
   custom_date: i.custom_date,

@@ -17,7 +17,7 @@ function WhiteGrid({ page, five }: LayoutProps & { five: boolean }) {
         <Leaf x={636} y={640} r={28} s={0.8} color={COLOR.teal} />
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '40px 48px 40px 48px', display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="light" />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" />
         <div style={{ display: 'grid', gridTemplateColumns: '283px 283px', gridAutoRows: 140, gap: 10 }}>
           {Array.from({ length: count }, (_, i) => {
             const wide = five && i === 0

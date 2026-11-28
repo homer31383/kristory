@@ -12,7 +12,7 @@ export default function NavyFrame({ page }: LayoutProps) {
         <Leaf x={618} y={620} r={24} color={COLOR.gold} />
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: pad(page.side, 40, 40), display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="dark" />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="dark" />
         <div style={{ display: 'flex', gap: 30, marginTop: 8 }}>
           <div style={{ background: COLOR.ivory, padding: 8, boxShadow: `0 12px 30px ${SHADE.shadowDeep}`, alignSelf: 'flex-start' }}>
             <Photo photo={page.photos[0]} width={284} height={420} />

@@ -53,6 +53,9 @@ export interface PagePhoto {
 export interface QuietHalf {
   itemId: string
   entryDate: string
+  /** The entry's book-only title and date line (045). */
+  heading?: string | null
+  dateLine?: string | null
   badges: AuthorKey[]
   blocks: PageBlock[]
 }
@@ -75,8 +78,10 @@ export interface BookPage {
   dropCap?: boolean
   /** Folio label: the trip, the custom chapter, or the month. */
   chapter: string
-  /** A custom page's title, shown in the header in place of the date. */
+  /** A custom page's title, or a journal entry's book-only title (045), shown in the header in place of the date. */
   heading?: string | null
+  /** A journal entry's book-only date line (045): replaces the date; '' prints none; null or absent, the date. */
+  dateLine?: string | null
   /** What an opener page prints: trip openers and custom chapter dividers. */
   opener?: { label: string; title: string; dateLine: string }
   milestone?: { title: string } | null
@@ -166,7 +171,7 @@ function firstSentence(text: string): string {
 }
 
 /** What every page of an item shares. */
-type PageBase = Pick<BookPage, 'itemIds' | 'entryDate' | 'chapter' | 'heading'>
+type PageBase = Pick<BookPage, 'itemIds' | 'entryDate' | 'chapter' | 'heading' | 'dateLine'>
 
 /**
  * An item's photos by page when they are placed by hand: page 0 first (it
@@ -431,7 +436,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       // A custom page can keep its date for ordering but not print it (039).
       entryDate: printedDate(v),
       chapter: chapterLabel(v, customChapter),
-      heading: v.custom ? v.item.custom_title?.trim() || null : null,
+      heading: v.custom ? v.item.custom_title?.trim() || null : v.heading.title,
+      dateLine: v.custom ? null : v.heading.dateLine,
     }
     // Each segment in force (044) gets its own pages; layouts picked by hand (043) apply per segment and pause when its page count changed.
     const state: PageLayoutState = { count: 0, counts: {}, applied: [], paused: [] }
@@ -553,7 +559,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         const blocks = x.sections
           .filter((s) => s.words > 0)
           .map((s) => ({ sectionId: s.section.id, author: s.author, tokens: s.tokens }))
-        return { itemId: x.item.id, entryDate: x.entry.entry_date, badges: badgesFor(blocks, x.authors), blocks }
+        return { itemId: x.item.id, entryDate: x.entry.entry_date, heading: x.heading.title, dateLine: x.heading.dateLine, badges: badgesFor(blocks, x.authors), blocks }
       }
       const page = draft({
         kind: 'entry',
@@ -677,7 +683,7 @@ function flagItems(book: Book, views: ItemView[], pages: BookPage[], layoutsByIt
       flags.push({ kind: 'duplicate-photo', severity: 'soft', label: 'Duplicate photo' })
     }
     if (v.textChanged) flags.push({ kind: 'text-changed', severity: 'hard', label: 'Text changed since hiding' })
-    if (v.copyChanged) flags.push({ kind: 'journal-changed', severity: 'hard', label: 'Journal changed since you edited' })
+    if (v.copyChanged || v.heading.changed) flags.push({ kind: 'journal-changed', severity: 'hard', label: 'Journal changed since you edited' })
     if (v.breaks.lost.length > 0) flags.push({ kind: 'break-lost', severity: 'hard', label: 'Page break lost its place' })
     if (v.item.included && (layoutsByItem.get(v.item.id)?.paused.length ?? 0) > 0) {
       flags.push({ kind: 'layouts-paused', severity: 'hard', label: 'Page layouts paused' })

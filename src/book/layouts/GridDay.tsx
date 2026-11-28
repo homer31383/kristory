@@ -10,7 +10,7 @@ export default function GridDay({ page }: LayoutProps) {
         <Leaf x={630} y={636} r={30} s={0.8} color={COLOR.teal} />
       </Decor>
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '40px 48px 40px 48px', display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="light" />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" />
         <div style={{ display: 'flex', gap: 10 }}>
           <Photo photo={page.photos[0]} width={330} height={300} style={{ borderRadius: 2 }} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

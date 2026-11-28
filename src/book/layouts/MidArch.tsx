@@ -21,7 +21,7 @@ export default function MidArch({ page }: LayoutProps) {
           {page.quote}
         </p>
         <p style={{ margin: '12px 0 0 0', fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.goldPale, fontWeight: 600 }}>
-          {archLine(page.heading?.trim() || scriptDate(page.entryDate), page.chapter, sep)}
+          {archLine(page.heading?.trim() || (page.dateLine != null ? page.dateLine.trim() : scriptDate(page.entryDate)), page.chapter, sep)}
         </p>
         <Folio page={page} color={COLOR.folioMid} align="center" />
       </div>

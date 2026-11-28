@@ -77,8 +77,17 @@ export function Dot({ x, y, color }: { x: number; y: number; color: string }) {
  * else the weekday). Both are empty for an untitled custom page whose date
  * is hidden.
  */
-export function headerText(entryDate: string | undefined, heading: string | null | undefined): { big: string; small: string } {
+export function headerText(
+  entryDate: string | undefined,
+  heading: string | null | undefined,
+  /** A journal entry's book-only date line (045): replaces the date; '' prints none. */
+  dateLine?: string | null,
+): { big: string; small: string } {
   const title = heading?.trim() || ''
+  if (dateLine != null) {
+    const line = dateLine.trim()
+    return title ? { big: title, small: line } : { big: line, small: '' }
+  }
   return {
     big: title || scriptDate(entryDate),
     small: title ? scriptDate(entryDate, 'MMMM d, yyyy') : scriptDate(entryDate, 'EEEE'),
@@ -110,6 +119,7 @@ function badgeStyle(color: string): CSSProperties {
 export function EntryHeader({
   entryDate,
   heading,
+  dateLine,
   badges,
   tone,
   marginBottom = 12,
@@ -117,6 +127,8 @@ export function EntryHeader({
   entryDate?: string
   /** A custom page's title: set in the date's place, with the date small beside it. */
   heading?: string | null
+  /** A journal entry's book-only date line (045). */
+  dateLine?: string | null
   badges: AuthorKey[]
   tone: Tone
   marginBottom?: number
@@ -124,7 +136,9 @@ export function EntryHeader({
   const { color: COLOR } = useBookTheme()
   const light = tone === 'light'
   const initial = (a: AuthorKey) => (a === 'chris' ? 'C' : 'K')
-  const { big, small } = headerText(entryDate, heading)
+  const { big, small } = headerText(entryDate, heading, dateLine)
+  // Words typed for the book (a title or a date line) wrap and step down like a title; a date never breaks.
+  const typed = !!heading?.trim() || dateLine != null
   // Nothing to say: no header at all, so the text starts at the top with no
   // empty 58 px line. Under badge_colors the badges keep a slim row.
   if (!big && !small) {
@@ -144,10 +158,10 @@ export function EntryHeader({
       <h1
         style={{
           margin: 0,
-          whiteSpace: heading ? 'normal' : 'nowrap',
+          whiteSpace: typed ? 'normal' : 'nowrap',
           fontFamily: FONT.script,
           fontWeight: 400,
-          fontSize: heading ? Math.round(58 * lengthScale(heading, 16, 0.6)) : 58,
+          fontSize: typed ? Math.round(58 * lengthScale(big, 16, 0.6)) : 58,
           lineHeight: 1.1,
           color: light ? COLOR.dateOnLight : COLOR.gold,
         }}

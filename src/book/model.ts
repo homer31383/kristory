@@ -2,6 +2,7 @@ import type { Book, BookAuthors, BookItem, BookPhotoRow, BookPhotoSlot, BookText
 import { hiddenTextChanged, sectionRich, tokensText, visibleTokens, wordCount, type RichText, type Token } from './text'
 import { journalChangedSince } from './textCopy'
 import { resolveBreaks, splitSegments, type BreakState } from './breaks'
+import { PLAIN_HEADING, headingView, type HeadingView } from './heading'
 
 // ── What the book reads from the journal ────────────────────────────────────
 
@@ -179,6 +180,8 @@ export interface ItemView {
   copyChanged: boolean
   /** Page breaks (044) against the sections' active texts: in force, and lost. */
   breaks: BreakState
+  /** A journal entry's book-only heading (045); custom pages use their own title. */
+  heading: HeadingView
   /**
    * The text of each segment in force, in reading order (segment 0 first,
    * always present). Without breaks, one segment with every section.
@@ -334,6 +337,7 @@ export function buildItemView(
     copyChanged: sections.some((s) => s.journalChanged),
     breaks,
     segments,
+    heading: custom ? PLAIN_HEADING : headingView(item, entry.entry_date),
   }
 }
 

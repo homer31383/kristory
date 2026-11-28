@@ -14,7 +14,7 @@ export default function SplitDay({ page }: LayoutProps) {
       </div>
       <div style={{ position: 'absolute', left: 300, top: 0, width: 20, height: 672, background: COLOR.band }} />
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '40px 48px 40px 352px', display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="light" />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" />
         <TextBlocks
           blocks={page.blocks}
           tone="light"

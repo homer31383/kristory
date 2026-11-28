@@ -50,9 +50,10 @@ function signature(page: BookPage): string {
       s: page.textScale ?? 1,
       h: page.heading ?? null,
       dt: !!page.entryDate,
+      dl: page.dateLine ?? null,
       b: page.badges,
       m: page.milestone?.title ?? null,
-      q: page.quiet?.map((h) => [h.entryDate, h.badges]) ?? null,
+      q: page.quiet?.map((h) => [h.entryDate, h.heading ?? null, h.dateLine ?? null, h.badges]) ?? null,
       t: pageFitBlocks(page).map((x) => [x.author, x.tokens.length, tokensText(x.tokens)]),
     }),
   )

@@ -723,7 +723,9 @@ function EntryRowInner({
   const chapter = view.custom && item.custom_style === 'chapter'
   const title = view.custom
     ? item.custom_title?.trim() || dateLabel || (chapter ? 'Chapter' : 'Custom page')
-    : dateLabel
+    : view.heading.title || dateLabel
+  // A journal entry's book-only heading (045): what its date line prints, when it differs from the journal's.
+  const printedLine = view.custom || view.heading.dateLine == null ? null : view.heading.dateLine ? `prints "${view.heading.dateLine}"` : 'date hidden'
   const preview = view.sections.map((s) => s.visible).join(' ').slice(0, 140)
 
   return (
@@ -783,15 +785,23 @@ function EntryRowInner({
                   )}
                 </>
               ) : (
-                <button onClick={onOpenJournal} className="text-sm font-semibold cursor-pointer hover:underline" style={{ color: 'var(--text-primary)' }}>
-                  {title}
-                </button>
+                <>
+                  <button onClick={onOpenJournal} className="text-sm font-semibold cursor-pointer hover:underline text-left" style={{ color: 'var(--text-primary)' }}>
+                    {title}
+                  </button>
+                  {view.heading.title && dateLabel && (
+                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{dateLabel}</span>
+                  )}
+                  {printedLine && (
+                    <span className="text-xs italic" style={{ color: 'var(--text-secondary)' }} data-printed-line>{printedLine}</span>
+                  )}
+                </>
               )}
               {view.authors.map((a) => (
                 <AuthorBadge key={a} author={a} size={18} />
               ))}
               {view.milestone && <span className="text-xs" title={view.milestone.title}>⭐</span>}
-              {view.edited && (
+              {(view.edited || view.heading.edited) && (
                 <span
                   className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded"
                   style={{ backgroundColor: 'rgba(107,92,165,0.12)', color: 'var(--accent)' }}

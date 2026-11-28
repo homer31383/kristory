@@ -13,7 +13,7 @@ export default function BandText({ page }: LayoutProps) {
       <div style={{ position: 'absolute', left: 48, top: 0, width: 24, height: 250, background: COLOR.band }} />
       <div style={{ position: 'absolute', left: 72, top: 0, width: 12, height: 250, background: COLOR.pale1 }} />
       <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '40px 0 40px 108px', width: 410, display: 'flex', flexDirection: 'column' }}>
-        <EntryHeader entryDate={page.entryDate} heading={page.heading} badges={page.badges} tone="light" />
+        <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" />
         <TextBlocks blocks={page.blocks} tone="light" />
         <Folio page={page} color={COLOR.slate} />
       </div>

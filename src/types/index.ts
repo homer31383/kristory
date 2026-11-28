@@ -478,6 +478,17 @@ export interface BookItem {
   page_breaks: BookPageBreak[]
   /** 044: captions for segments after the first. */
   seg_captions: BookSegCaption[]
+  /**
+   * 045: book-only heading for a journal entry (src/book/heading.ts). null:
+   * the journal's (no title); text: printed as the title.
+   */
+  heading_title: string | null
+  /** 045: null: the journal's date; text: printed in place of the date. */
+  heading_date: string | null
+  /** 045: "Hide date": no date line. */
+  heading_hide_date: boolean
+  /** 045: hash of the journal's heading (its entry date) when an override was made. */
+  heading_source_hash: string | null
   layout_override: string | null
   caption_override: string | null
   pin_side: 'left' | 'right' | null

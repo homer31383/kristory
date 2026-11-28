@@ -15,6 +15,10 @@ export type BookItemPatch = Partial<
     | 'page_layouts'
     | 'page_breaks'
     | 'seg_captions'
+    | 'heading_title'
+    | 'heading_date'
+    | 'heading_hide_date'
+    | 'heading_source_hash'
     | 'layout_override'
     | 'caption_override'
     | 'pin_side'
@@ -49,7 +53,9 @@ export async function writeItemPatch(
 /**
  * One item of a duplicated book (Duplicate book): every column carries over,
  * the book-only text copies (text_copy), per-page layouts (page_layouts),
- * page breaks (page_breaks) and segment captions (seg_captions) included, with book photo ids
+ * page breaks (page_breaks), segment captions (seg_captions) and heading
+ * overrides (heading_title, heading_date, heading_hide_date,
+ * heading_source_hash) included, with book photo ids
  * remapped, done reset and a new id from the database.
  */
 export function duplicateItemRow(
@@ -67,6 +73,10 @@ export function duplicateItemRow(
     page_layouts: rest.page_layouts ?? [],
     page_breaks: rest.page_breaks ?? [],
     seg_captions: rest.seg_captions ?? [],
+    heading_title: rest.heading_title ?? null,
+    heading_date: rest.heading_date ?? null,
+    heading_hide_date: rest.heading_hide_date ?? false,
+    heading_source_hash: rest.heading_source_hash ?? null,
     book_id: bookId,
     done: false,
     updated_by: userId,

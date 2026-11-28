@@ -23,6 +23,7 @@ import { isPlacedByHand, pageOf } from '../photoPages'
 import { addBreak, reanchorBreaks, removeBreak, segCaption, segOf, setSegCaption, sortBySeg } from '../breaks'
 import { sectionRich } from '../text'
 import { PageBreaks } from './PageBreaks'
+import { HeadingEditor } from './Heading'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 /**
@@ -328,6 +329,15 @@ export function ItemEditorPanel({
           </label>
         </div>
       </Section>
+
+      {view && !isCustom && entry && (
+        <HeadingEditor
+          value={current}
+          entryDate={entry.entry_date}
+          onEdit={(fn) => edit(fn)}
+          onCommit={(fn) => void draft.commit(fn).catch(() => {})}
+        />
+      )}
 
       {view && !isCustom && (
         <TextEditor
