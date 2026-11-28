@@ -25,6 +25,7 @@ import { addBreak, reanchorBreaks, removeBreak, segCaption, segOf, setSegCaption
 import { sectionRich } from '../text'
 import { PageBreaks } from './PageBreaks'
 import { HeadingEditor } from './Heading'
+export { PageEditsBar } from './PageEdits'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 /**
@@ -137,14 +138,14 @@ export function ItemEditorPanel({
   const firstPick = selSeg === 0 ? (isEntryLayout(current.layout_override) ? current.layout_override : null) : pageLayoutAt(layoutState, selSeg, 0)?.layout ?? null
   const sectionTexts = (view?.sections ?? []).map((s) => ({ id: s.section.id, text: s.text }))
 
-  // A custom page's date also moves it to that day (saved at once).
+  // A custom page's date also moves it to that day (saved at once; Revert page edits puts the order back too).
   const setCustomDate = (value: string | null) => {
     edit((f) => ({ ...f, custom_date: value }))
     const items = draft.itemsQ.data
     if (!value || !items) return
     const plan = keyForDate(items, itemId, value)
-    for (const m of plan.moves) draft.updateItems.mutate({ ids: [m.id], patch: { sort_key: m.sort_key } })
-    draft.updateItems.mutate({ ids: [itemId], patch: { sort_key: plan.key } })
+    for (const m of plan.moves) void draft.writeOther([m.id], { sort_key: m.sort_key }).catch(() => {})
+    void draft.writeOther([itemId], { sort_key: plan.key }).catch(() => {})
   }
 
   // Book-only text copies (042): each action saves at once and writes text_copy and hidden_text on this item only.

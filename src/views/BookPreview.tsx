@@ -13,10 +13,14 @@ import { photoPixels } from '../book/model'
 import { BookThemeContext, bookTheme } from '../book/tokens'
 import type { BookPage } from '../book/paginate'
 import { useItemDraft } from '../book/editor/useItemDraft'
+import { usePageEdits } from '../book/editor/usePageEdits'
+import { UndoToast } from '../book/UndoToast'
 import { lazyRetry } from '../lib/lazyRetry'
 
 // The edit panel (photo selector, crop, layout, caption, text) loads only when a page is edited.
 const ItemEditorPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.ItemEditorPanel })))
+// Accept and Revert page edits, from the same chunk.
+const PageEditsBar = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.PageEditsBar })))
 
 type Slot = { key: string; label: string; node: ReactNode; page: BookPage | null } | null
 
@@ -90,6 +94,9 @@ interface Drag {
  * the Crops screen and old /book/:bookId/entry/:itemId links all open it.
  * Expand widens the panel to 60 percent on desktop, or makes the sheet full
  * height on a phone with a small page kept at the top.
+ * Accept page edits and Revert page edits (usePageEdits) sit in a bar at the
+ * bottom of the panel when docked or expanded, and in the header on the
+ * phone's half sheet; "Edited since opened" shows under the panel's title.
  */
 export default function BookPreview() {
   const { bookId = '' } = useParams<{ bookId: string }>()
@@ -108,6 +115,7 @@ export default function BookPreview() {
     sessionStorage.setItem(EXPANDED_KEY, v ? '1' : '0')
   }
   const draft = useItemDraft(bookId, editingId)
+  const edits = usePageEdits(bookId, draft)
   const { book, isLoading, error, items, views, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured } = useBookPagination(
     bookId,
     draft.structural,
@@ -310,6 +318,19 @@ export default function BookPreview() {
 
   const order = views.map((v) => v.item.id)
   const at_ = editingId ? order.indexOf(editingId) : -1
+  const pageEditsBar = (placement: 'header' | 'footer') =>
+    editingId && (
+      <div style={placement === 'header' ? { borderBottom: '1px solid var(--border-card)', paddingTop: 8 } : undefined}>
+        <Suspense fallback={null}>
+          <PageEditsBar
+            edits={edits}
+            placement={placement}
+            panelItemId={editingId}
+            entryDateOf={(id) => (id ? entryById.get(id)?.entry_date ?? null : null)}
+          />
+        </Suspense>
+      </div>
+    )
   const viewer = (
     <div style={{ flex: mini ? '0 0 auto' : 1, height: mini ? 170 : undefined, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', paddingTop: mini ? 8 : 0 }}>
       <div style={{ display: mini ? 'none' : 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '10px 16px' }}>
@@ -447,6 +468,11 @@ export default function BookPreview() {
           <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
             {editPages.length ? `Page ${editPages[0]}${editPages.length > 1 ? `-${editPages[editPages.length - 1]}` : ''}` : 'Not placed'}
             {draft.saveError ? ' · not saved' : ''}
+            {draft.baseline.edited && (
+              <span data-edited-marker style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                {' · Edited since opened'}
+              </span>
+            )}
           </div>
         </div>
         {siblings.length > 1 &&
@@ -467,6 +493,7 @@ export default function BookPreview() {
           Done
         </button>
       </div>
+      {!docked && !expanded && pageEditsBar('header')}
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16 }}>
         <BookThemeContext.Provider value={bookTheme(book.theme)}>
           <Suspense fallback={<p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading the editor...</p>}>
@@ -495,6 +522,7 @@ export default function BookPreview() {
           </Suspense>
         </BookThemeContext.Provider>
       </div>
+      {(docked || expanded) && pageEditsBar('footer')}
     </div>
   )
 
@@ -503,6 +531,14 @@ export default function BookPreview() {
       <BookDefs />
       {viewer}
       {panel}
+      {edits.undo && (
+        <UndoToast
+          message="Page edits reverted."
+          onUndo={() => edits.undo && edits.undoRevert(edits.undo)}
+          onDone={edits.clearUndo}
+          raised={editing && (docked || expanded)}
+        />
+      )}
     </div>
   )
 }

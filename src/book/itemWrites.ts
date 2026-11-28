@@ -1,5 +1,6 @@
 import type { supabase } from '../lib/supabase'
 import type { BookItem, BookPhotoSlot } from '../types'
+import type { Step } from './editor/baseline'
 
 /** What a book item save may change (useUpdateBookItems). */
 export type BookItemPatch = Partial<
@@ -81,5 +82,49 @@ export function duplicateItemRow(
     done: false,
     updated_by: userId,
     updated_at: now,
+  }
+}
+
+/** Book items by id, as saved now (Revert page edits reads them fresh before it writes; a read only). */
+export async function fetchItemsByIds(client: Pick<typeof supabase, 'from'>, ids: string[]): Promise<BookItem[]> {
+  const want = new Set(ids)
+  const out: BookItem[] = []
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await client.from('book_items').select('*').in('id', ids.slice(i, i + 200))
+    if (error) throw error
+    out.push(...((data ?? []) as BookItem[]).filter((r) => want.has(r.id)))
+  }
+  return out
+}
+
+/**
+ * Writes the steps of Revert page edits (or of its Undo) one at a time, in
+ * order, to book_items only: an update through writeItemPatch, a photo page
+ * made again with its old id and row, or (Undo) that page deleted again
+ * (custom pages only). Stops at the first failure; `done` says how many
+ * steps were written, so Undo covers exactly those.
+ */
+export async function writeSteps(
+  client: Pick<typeof supabase, 'from'>,
+  steps: Step[],
+  userId: string | null,
+  now: string,
+): Promise<{ done: number; error: unknown }> {
+  let done = 0
+  try {
+    for (const s of steps) {
+      if (s.kind === 'update') await writeItemPatch(client, [s.id], s.patch, userId, now)
+      else if (s.kind === 'create') {
+        const { error } = await client.from('book_items').insert({ ...s.row, updated_by: userId, updated_at: now })
+        if (error) throw error
+      } else {
+        const { error } = await client.from('book_items').delete().eq('id', s.id).eq('kind', 'custom')
+        if (error) throw error
+      }
+      done++
+    }
+    return { done, error: null }
+  } catch (error) {
+    return { done, error }
   }
 }

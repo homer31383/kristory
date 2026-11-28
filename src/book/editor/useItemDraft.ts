@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useBookItems, useUpdateBookItems } from '../../hooks/useBooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useBookItems, useDeleteCustomItem, useUpdateBookItems } from '../../hooks/useBooks'
 import { cropsOf, withCrop, withoutCrops } from '../editing'
 import type { CropValue } from '../crop'
+import type { BookItemPatch } from '../itemWrites'
+import { canonJson, editedIds, freeze, markDeleted, openSession, recordMine, snapshotOf, track, type Session, type Snapshot } from './baseline'
 import type { BookItem } from '../../types'
 
 /**
@@ -62,7 +64,7 @@ interface Draft {
   /** The item this draft belongs to; a draft for another item is ignored. */
   id: string
   fields: Fields
-  /** What was last saved (or loaded) as JSON: the draft is dirty when it differs. */
+  /** What was last saved (or loaded) as JSON (keys sorted, canonJson): the draft is dirty when it differs. */
   base: string
 }
 
@@ -77,9 +79,18 @@ interface Draft {
  * `structural` is the draft without its crops (pass it to useBookPagination,
  * so a crop drag does not repaginate the book) and `crops` are applied to
  * this item's pages afterwards.
+ *
+ * `baseline` (src/book/editor/baseline.ts) is the page's state when the
+ * panel opened on it, for Accept and Revert page edits: a new one each time
+ * `itemId` changes (Previous, Next, Entry 1 or 2, closing and opening),
+ * except when a move emptied and deleted this item and carried the page
+ * over (carryTo). Every write here records what it saved (writeOther and
+ * deleteItem also give other items a baseline first), so Revert can tell
+ * this panel's saves from someone else's.
  */
 export function useItemDraft(bookId: string, itemId: string | null) {
   const updateItems = useUpdateBookItems(bookId)
+  const deleteCustom = useDeleteCustomItem(bookId)
   const itemsQ = useBookItems(bookId)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -87,13 +98,51 @@ export function useItemDraft(bookId: string, itemId: string | null) {
   const saved = (itemId && itemsQ.data?.find((i) => i.id === itemId)) || null
   const mine = draft && draft.id === itemId ? draft : null
   const current = mine?.fields ?? (saved ? fieldsOf(saved) : null)
-  const savedJson = saved ? JSON.stringify(fieldsOf(saved)) : null
-  const fieldsJson = current ? JSON.stringify(current) : null
+  // Keys sorted: jsonb hands objects back with their keys reordered, which is not a change.
+  const savedJson = saved ? canonJson(fieldsOf(saved)) : null
+  const fieldsJson = current ? canonJson(current) : null
   const baseJson = mine?.base ?? savedJson
   const theirs = !!mine && !saveError && savedJson !== baseJson && savedJson !== fieldsJson
 
+  // The page's baseline (Accept and Revert page edits). The ref is read by async code, the state renders.
+  const sessionRef = useRef<Session | null>(null)
+  const [session, setSessionState] = useState<Session | null>(null)
+  const setSession = (next: Session | null) => {
+    sessionRef.current = next
+    setSessionState(next)
+  }
+  const updateSession = (fn: (s: Session) => Session) => {
+    if (sessionRef.current) setSession(fn(sessionRef.current))
+  }
+  // Opening the panel on an item is a new baseline, unless a move carried the page over to it.
+  // A draft with nothing unsaved is dropped, so the page opens as saved.
+  useLayoutEffect(() => {
+    const s = sessionRef.current
+    setSession(itemId && s?.carryTo === itemId ? { ...s, itemId, carryTo: null } : itemId ? openSession(itemId) : null)
+    setDraft((d) => (d && d.id === itemId && canonJson(d.fields) === d.base ? null : d))
+  }, [itemId])
+  const active = session && session.itemId === itemId ? session : null
+  /** The first change fixes the baseline at what the panel shows. */
+  const freezeNow = () => {
+    const s = sessionRef.current
+    if (!s || s.tracked || !saved || !current || s.itemId !== saved.id) return
+    updateSession((x) => freeze(x, saved, { ...snapshotOf(saved), ...current }))
+  }
+  const noteSaved = (id: string, patch: Partial<BookItem>) => updateSession((x) => recordMine(x, id, patch))
+  // Saves in flight, so Accept and Revert can wait for them.
+  const inflight = useRef(new Set<Promise<unknown>>())
+  const inFlight = <T,>(p: Promise<T>) => {
+    inflight.current.add(p)
+    void p.then(
+      () => inflight.current.delete(p),
+      () => inflight.current.delete(p),
+    )
+    return p
+  }
+
   const edit = (fn: (f: Fields) => Fields) => {
     if (!itemId || !current || !savedJson) return
+    freezeNow()
     setDraft((d) => {
       const prev = d && d.id === itemId ? d : null
       return { id: itemId, fields: fn(prev?.fields ?? current), base: prev?.base ?? savedJson }
@@ -112,7 +161,10 @@ export function useItemDraft(bookId: string, itemId: string | null) {
       if (!id || !f || !json || json === b) return
       setDraft((d) => (d && d.id === id ? { ...d, base: json } : d))
       setSaveError(null)
-      updateItems.mutate({ ids: [id], patch: f }, { onError: (e) => setSaveError((e as Error).message) })
+      void inFlight(updateItems.mutateAsync({ ids: [id], patch: f })).then(
+        () => noteSaved(id, f),
+        (e) => setSaveError((e as Error).message),
+      )
     }
   })
   useEffect(() => {
@@ -127,6 +179,19 @@ export function useItemDraft(bookId: string, itemId: string | null) {
     document.addEventListener('visibilitychange', flush)
     return () => document.removeEventListener('visibilitychange', flush)
   }, [])
+
+  /** An item's state now: the panel's item with its unsaved draft. Null when it is gone. */
+  const nowOf = (id: string): Snapshot | null => {
+    const row = itemsQ.data?.find((i) => i.id === id)
+    if (!row) return null
+    return id === itemId && current ? { ...snapshotOf(row), ...current } : snapshotOf(row)
+  }
+  const editedList = useMemo(
+    () => editedIds(active, nowOf),
+    // nowOf reads the items and the draft (fieldsJson).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [active, itemsQ.data, fieldsJson, itemId],
+  )
 
   const structJson = saved && current ? JSON.stringify(withoutCrops({ ...saved, ...current })) : null
   const structural = useParsed<BookItem>(structJson)
@@ -159,19 +224,76 @@ export function useItemDraft(bookId: string, itemId: string | null) {
      */
     commit: async (fn: (f: Fields) => Fields) => {
       if (!itemId || !current) return
+      freezeNow()
       const fields = fn(current)
-      const json = JSON.stringify(fields)
+      const json = canonJson(fields)
       setDraft({ id: itemId, fields, base: json })
       setSaveError(null)
       try {
-        await updateItems.mutateAsync({ ids: [itemId], patch: fields })
+        await inFlight(updateItems.mutateAsync({ ids: [itemId], patch: fields }))
+        noteSaved(itemId, fields)
       } catch (e) {
         setSaveError((e as Error).message)
         throw e
       }
     },
-    /** Include and done save at once, outside the draft. */
-    setFlag: (patch: Partial<Pick<BookItem, 'included' | 'done'>>) => itemId && updateItems.mutate({ ids: [itemId], patch }),
+    /** Include and done save at once, outside the draft. Include is part of the baseline; Done never is. */
+    setFlag: (patch: Partial<Pick<BookItem, 'included' | 'done'>>) => {
+      if (!itemId) return
+      const id = itemId
+      if ('included' in patch) freezeNow()
+      void inFlight(updateItems.mutateAsync({ ids: [id], patch })).then(
+        () => noteSaved(id, patch),
+        () => {},
+      )
+    },
+    /**
+     * Saves a patch on other items (or this item's sort_key) for this page,
+     * at once: a photo moved onto the neighbouring entry, custom pages
+     * renumbered by a date change. Each item gets a baseline first, so
+     * Revert page edits puts it back too. Rejects when the save fails.
+     */
+    writeOther: async (ids: string[], patch: BookItemPatch) => {
+      freezeNow()
+      updateSession((x) => track(x, (itemsQ.data ?? []).filter((i) => ids.includes(i.id))))
+      await inFlight(updateItems.mutateAsync({ ids, patch }))
+      for (const id of ids) noteSaved(id, patch)
+    },
+    /** Deletes a photo page this page's move or merge emptied; Revert page edits makes it again. */
+    deleteItem: async (id: string) => {
+      freezeNow()
+      updateSession((x) => track(x, (itemsQ.data ?? []).filter((i) => i.id === id)))
+      await inFlight(deleteCustom.mutateAsync(id))
+      updateSession((x) => markDeleted(x, id))
+    },
+    /** Drops the draft when it belongs to one of these items (they were just written), so it shows as saved. */
+    dropDraft: (ids: string[]) => setDraft((d) => (d && ids.includes(d.id) ? null : d)),
+    /** This item was emptied and deleted: the panel moves to `id` and the page's baseline goes with it. */
+    carryTo: (id: string) => updateSession((x) => ({ ...x, carryTo: id })),
+    baseline: {
+      /** The page's baseline; null before it is set. */
+      session: active,
+      /** The items that differ from the baseline now. */
+      editedIds: editedList,
+      edited: editedList.length > 0,
+      /** The latest session, for async code. */
+      current: () => (sessionRef.current && sessionRef.current.itemId === itemId ? sessionRef.current : null),
+      /** Saves whatever is pending and waits for every save in flight. */
+      flush: async () => {
+        save.current()
+        await Promise.allSettled([...inflight.current])
+      },
+      /** A new session (after Accept, Revert or Undo); `dropDraft` drops this item's draft so it shows as saved. */
+      replace: (next: Session | null, dropDraft = false) => {
+        setSession(next)
+        if (dropDraft) setDraft(null)
+        setSaveError(null)
+      },
+      /** Starts again from the saved row (Accept). */
+      reset: () => {
+        if (itemId) setSession(openSession(itemId))
+      },
+    },
   }
 }
 

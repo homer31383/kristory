@@ -1,5 +1,4 @@
 import { useCallback, useState } from 'react'
-import { useDeleteCustomItem } from '../../hooks/useBooks'
 import { heroIdFor } from '../model'
 import { itemPages } from '../editing'
 import type { BookPage, Pagination } from '../paginate'
@@ -32,7 +31,9 @@ function itemOnPage(page: BookPage | undefined, items: BookItem[]): BookItem | n
  * page here, Merge with next page, Move photo to the previous or next page,
  * and Make full page (with Undo). Changes inside the item go through the
  * draft like any edit. A move or merge onto another item saves both items
- * first; a photo page left empty is deleted only after that.
+ * first; a photo page left empty is deleted only after that. Those writes go
+ * through the draft (writeOther, deleteItem), so Revert page edits puts both
+ * items back and makes a deleted photo page again.
  */
 export function PageTools({
   itemId,
@@ -54,8 +55,6 @@ export function PageTools({
   /** The selected photo's segment (044): every change stays inside it, except moves past its edges. */
   seg?: number
 }) {
-  const bookId = draft.saved?.book_id ?? ''
-  const deleteCustom = useDeleteCustomItem(bookId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [undo, setUndo] = useState<{ itemId: string; photo_ids: BookPhotoSlot[] } | null>(null)
@@ -137,7 +136,8 @@ export function PageTools({
   /**
    * Saves another item's new photos and this item's, in that order, then
    * deletes whichever photo page was left empty. When this item is the one
-   * deleted, the panel moves to the other item.
+   * deleted, the panel moves to the other item and the page's baseline goes
+   * with it (carryTo), so Revert there still covers both.
    */
   const crossSave = async (other: BookItem, otherSlots: BookPhotoSlot[], mine: BookPhotoSlot[]) => {
     setBusy(true)
@@ -145,11 +145,12 @@ export function PageTools({
     try {
       const emptyMine = mine.length === 0 && isPhotoPage(saved)
       const emptyOther = otherSlots.length === 0 && isPhotoPage(other)
-      if (!emptyOther) await draft.updateItems.mutateAsync({ ids: [other.id], patch: { photo_ids: otherSlots, hero_photo_id: heroIdFor(otherSlots) } })
+      if (!emptyOther) await draft.writeOther([other.id], { photo_ids: otherSlots, hero_photo_id: heroIdFor(otherSlots) })
       if (!emptyMine) await draft.commit((f) => ({ ...f, photo_ids: mine, hero_photo_id: heroIdFor(mine) }))
-      if (emptyOther) await deleteCustom.mutateAsync(other.id)
+      if (emptyOther) await draft.deleteItem(other.id)
       if (emptyMine) {
-        await deleteCustom.mutateAsync(itemId)
+        await draft.deleteItem(itemId)
+        draft.carryTo(other.id)
         onOpenItem(other.id)
       }
     } catch (e) {
