@@ -22,7 +22,9 @@ import { PageTools } from './PageTools'
 import { PageLayoutPicker, PausedLayoutsBanner } from './PageLayouts'
 import { isPhotoOnlyPage, pageLayoutAt, setPageLayout } from '../pageLayouts'
 import { paginate } from '../paginate'
-import { isPlacedByHand, pageOf } from '../photoPages'
+import { isPlacedByHand, onSlots, pageOf } from '../photoPages'
+import { putBack } from '../removePhoto'
+import { RemovePhoto, type PanelUndo } from './RemovePhoto'
 import { addBreak, reanchorBreaks, removeBreak, segCaption, segOf, setSegCaption, sortBySeg } from '../breaks'
 import { sectionRich } from '../text'
 import { PageBreaks } from './PageBreaks'
@@ -40,7 +42,9 @@ import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
  * preview's edit panel (/book/:bookId/preview?edit=<item id>). In order:
  * flags, the photo selector, the selected photo's crop directly below it,
  * its Edge safety mark ("Bleed on purpose", only where it applies), its
- * caption and time, layout, caption, include and done, the position in the book (Move
+ * caption and time, This page (split, merge, moves), Remove from this page
+ * (keep off the page, next page, out of the book), layout, photo sizes,
+ * caption, include and done, the position in the book (Move
  * earlier, Move later, Move to...), the text (hide passages and Edit text
  * for a book-only copy (042), or a custom page's own fields), photos to add, and Delete for a custom page. The draft
  * (useItemDraft) belongs to the caller, which also shows the live pages.
@@ -68,6 +72,7 @@ export function ItemEditorPanel({
   onMoved,
   sizeHandles,
   onSizeHandles,
+  onUndoable,
 }: {
   bookId: string
   book: Book
@@ -97,6 +102,8 @@ export function ItemEditorPanel({
   /** Photo sizes (049): the preview's handles on the page, on or off. */
   sizeHandles: boolean
   onSizeHandles: (on: boolean) => void
+  /** An Undo the preview shows outside the panel (Remove from this page). */
+  onUndoable: (undo: PanelUndo) => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -120,7 +127,9 @@ export function ItemEditorPanel({
   const dayStr = isCustom ? current.custom_date : entry?.entry_date ?? null
   const slots = current.photo_ids
   const used = new Set(slots.map((s) => s.photo_id))
-  const selected = selectedId && used.has(selectedId) ? selectedId : slots[0]?.photo_id ?? null
+  // Only a photo on a page can be selected; photos kept off the page are listed apart with Put back.
+  const printed = onSlots(slots)
+  const selected = selectedId && printed.some((s) => s.photo_id === selectedId) ? selectedId : printed[0]?.photo_id ?? null
 
   // With photos placed by hand, a new photo joins the selected photo's page.
   const selectedSlot = slots.find((s) => s.photo_id === selected)
@@ -264,6 +273,10 @@ export function ItemEditorPanel({
           onSelect={onSelect}
           onMove={move}
           onRemove={(i) => setSlots(slots.filter((_, k) => k !== i))}
+          onPutBack={(id) => {
+            setSlots(putBack(slots, id))
+            onSelect(id)
+          }}
         />
       )}
 
@@ -275,7 +288,7 @@ export function ItemEditorPanel({
           crop={cropOf(slots.find((s) => s.photo_id === selected))}
           onChange={(c) => draft.setCrop(selected, c)}
           book={book}
-          isHero={slots[0]?.photo_id === selected}
+          isHero={printed[0]?.photo_id === selected}
         />
       )}
 
@@ -302,6 +315,20 @@ export function ItemEditorPanel({
 
       {!isChapter && (
         <PageTools itemId={itemId} draft={draft} pages={pages} pagination={pagination} selectedId={selected} onOpenItem={onOpenItem} seg={selSeg} />
+      )}
+
+      {!isChapter && (
+        <RemovePhoto
+          itemId={itemId}
+          draft={draft}
+          pages={pages}
+          selectedId={selected}
+          seg={selSeg}
+          partWords={view?.segments.find((s) => s.seg === selSeg)?.words ?? view?.words ?? 0}
+          onSelect={onSelect}
+          onDeleted={onDeleted}
+          onUndoable={onUndoable}
+        />
       )}
 
       {view && !isChapter && (

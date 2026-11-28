@@ -199,7 +199,11 @@ export function AddGrid({ photos, onAdd, empty }: { photos: BookPhoto[]; onAdd: 
   )
 }
 
-/** The photos on this page, in order: select one to crop it, reorder, make hero, remove. */
+/**
+ * The item's photos, in order: select one to crop it, reorder, make hero,
+ * remove from the book. Photos kept off the page (Remove from this page)
+ * are listed apart under "Not on a page", with Put back.
+ */
 export function PhotoSelector({
   slots,
   photoById,
@@ -207,23 +211,29 @@ export function PhotoSelector({
   onSelect,
   onMove,
   onRemove,
+  onPutBack,
 }: {
   slots: BookPhotoSlot[]
   photoById: Map<string, BookPhoto>
   selectedId: string | null
   onSelect: (id: string) => void
+  /** Indexes in `slots` (photos off the page included). */
   onMove: (from: number, to: number) => void
   onRemove: (index: number) => void
+  onPutBack: (photoId: string) => void
 }) {
   const dragFrom = useRef<number | null>(null)
+  // Positions in `slots`, so moves and removes keep the photos off the page where they are.
+  const shown = slots.map((s, i) => ({ s, i })).filter((x) => !x.s.off)
+  const off = slots.map((s, i) => ({ s, i })).filter((x) => x.s.off)
   return (
     <Section title="Photos" name="photos">
       <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-        In the book {slots.length > 0 && <span style={{ color: 'var(--text-muted)' }}>(first is the hero; tap one to crop it, drag or use the arrows to reorder)</span>}
+        In the book {shown.length > 0 && <span style={{ color: 'var(--text-muted)' }}>(first is the hero; tap one to crop it, drag or use the arrows to reorder)</span>}
       </h3>
-      {slots.length === 0 && <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>No photos on this page. Add some below.</p>}
+      {shown.length === 0 && <p className="text-xs mb-2" style={{ color: 'var(--text-muted)' }}>No photos on this page. Add some below.</p>}
       <div className="flex flex-wrap gap-2 mb-2">
-        {slots.map((s, i) => {
+        {shown.map(({ s, i }, k) => {
           const photo = photoById.get(s.photo_id)
           const isSel = s.photo_id === selectedId
           return (
@@ -246,7 +256,7 @@ export function PhotoSelector({
                 aria-pressed={isSel}
               >
                 <Thumb photo={photo}>
-                  {i === 0 && (
+                  {k === 0 && (
                     <span className="absolute top-1 left-1 text-[10px] px-1.5 rounded-full text-white" style={{ backgroundColor: 'var(--accent)' }}>
                       Hero
                     </span>
@@ -254,15 +264,42 @@ export function PhotoSelector({
                 </Thumb>
               </button>
               <div className="flex gap-1">
-                <IconButton label="Move earlier" disabled={i === 0} onClick={() => onMove(i, i - 1)}>‹</IconButton>
-                <IconButton label="Make hero" disabled={i === 0} onClick={() => onMove(i, 0)}>★</IconButton>
+                <IconButton label="Move earlier" disabled={k === 0} onClick={() => onMove(i, shown[k - 1].i)}>‹</IconButton>
+                <IconButton label="Make hero" disabled={k === 0} onClick={() => onMove(i, shown[0].i)}>★</IconButton>
                 <IconButton label="Remove from the book" onClick={() => onRemove(i)}>×</IconButton>
-                <IconButton label="Move later" disabled={i === slots.length - 1} onClick={() => onMove(i, i + 1)}>›</IconButton>
+                <IconButton label="Move later" disabled={k === shown.length - 1} onClick={() => onMove(i, shown[k + 1].i)}>›</IconButton>
               </div>
             </div>
           )
         })}
       </div>
+      {off.length > 0 && (
+        <div data-off-page className="mb-2">
+          <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+            Not on a page <span style={{ color: 'var(--text-muted)' }}>(kept with this entry, not printed)</span>
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {off.map(({ s, i }) => (
+              <div key={s.photo_id} className="flex flex-col items-center gap-1" data-off-photo={s.photo_id}>
+                <div style={{ opacity: 0.55 }}>
+                  <Thumb photo={photoById.get(s.photo_id)} />
+                </div>
+                <div className="flex gap-1">
+                  <button
+                    onClick={() => onPutBack(s.photo_id)}
+                    className="px-2 h-7 rounded-md border text-[11px] cursor-pointer"
+                    style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)', backgroundColor: 'var(--input-bg)' }}
+                    data-put-back={s.photo_id}
+                  >
+                    Put back
+                  </button>
+                  <IconButton label="Remove from the book" onClick={() => onRemove(i)}>×</IconButton>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
         Removing a photo only takes it out of the book; it stays in the journal.
       </p>

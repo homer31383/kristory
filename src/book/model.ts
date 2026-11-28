@@ -75,9 +75,9 @@ export function bookPhotoAsPhoto(row: BookPhotoRow): BookPhoto {
   }
 }
 
-/** hero_photo_id references entry_photos, so a book photo hero is stored as null. */
+/** hero_photo_id references entry_photos, so a book photo hero is stored as null. A photo kept off the page is never the hero. */
 export function heroIdFor(slots: BookPhotoSlot[]): string | null {
-  const first = slots[0]?.photo_id ?? null
+  const first = slots.find((s) => !s.off)?.photo_id ?? null
   return first && !isBookPhotoId(first) ? first : null
 }
 
@@ -167,6 +167,7 @@ export interface ItemView {
   sections: ItemSectionView[]
   authors: AuthorKey[]
   words: number
+  /** The photos that print, in order; a photo kept off the page (slot `off`) is not here. */
   photos: { slot: BookPhotoSlot; photo: BookPhoto }[]
   portraitCount: number
   trip: BookTrip | null
@@ -314,7 +315,9 @@ export function buildItemView(
     return { seg: sg.seg, sections: segSections, words: segSections.reduce((n, x) => n + x.words, 0) }
   })
 
+  // Photos kept off the page (Remove from this page) stay on the item but never print.
   const photos = item.photo_ids
+    .filter((slot) => !slot.off)
     .map((slot) => ({ slot, photo: photoById.get(slot.photo_id) }))
     .filter((x): x is { slot: BookPhotoSlot; photo: BookPhoto } => !!x.photo)
 

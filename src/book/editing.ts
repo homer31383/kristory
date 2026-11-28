@@ -34,6 +34,8 @@ export function placementOf(slot: BookPhotoSlot): BookPhotoSlot {
   if (slot.time) out.time = slot.time
   // "Bleed on purpose" (Edge safety) is where the photo prints, not its crop.
   if (slot.bleed) out.bleed = true
+  // Kept with the item, off the page (Remove from this page): where it is, not its crop.
+  if (slot.off) out.off = true
   return out
 }
 

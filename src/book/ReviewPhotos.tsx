@@ -235,7 +235,8 @@ export function PhotoSheet({
     onClose()
   }
 
-  const isHero = at === 0
+  // The hero is the first photo that prints (one kept off the page never is).
+  const isHero = at >= 0 && slots.findIndex((s) => !s.off) === at
   // Already alone on a full page made for it.
   const alone = !!slots[at]?.full && (page?.photos.length ?? 0) === 1
   const slotIn = page ? pageSlotInches(book, page, index) : null

@@ -342,7 +342,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const cropOfSlot = (s: BookPhotoSlot) => canonJson([s.focal_x ?? 0.5, s.focal_y ?? 0.5, s.zoom ?? 1])
 const placeOfSlot = (s: BookPhotoSlot) => canonJson([s.page ?? null, s.full ?? null, s.seg ?? null])
 
-/** How the photos differ from `from` to `to`, in words: added, removed, moved, crops, captions, times, bleed marks. */
+/** How the photos differ from `from` to `to`, in words: added, removed, moved, taken off the page or put back, crops, captions, times, bleed marks. */
 export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string | null {
   const a = new Map(from.map((s, k) => [s.photo_id, { s, k }]))
   const b = new Map(to.map((s, k) => [s.photo_id, { s, k }]))
@@ -353,12 +353,18 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
   let captions = 0
   let times = 0
   let bleeds = 0
+  let takenOff = 0
+  let putBack = 0
   const keptA = from.filter((s) => b.has(s.photo_id)).map((s) => s.photo_id)
   const keptB = to.filter((s) => a.has(s.photo_id)).map((s) => s.photo_id)
   for (const [id, { s }] of a) {
     const t = b.get(id)?.s
     if (!t) continue
-    if (placeOfSlot(s) !== placeOfSlot(t) || keptA.indexOf(id) !== keptB.indexOf(id)) moved++
+    // Taken off the page or put back (Remove from this page) is told apart from a move.
+    if (!!s.off !== !!t.off) {
+      if (t.off) takenOff++
+      else putBack++
+    } else if (placeOfSlot(s) !== placeOfSlot(t) || keptA.indexOf(id) !== keptB.indexOf(id)) moved++
     if (cropOfSlot(s) !== cropOfSlot(t)) crops++
     if ((s.caption ?? '') !== (t.caption ?? '') || (s.show_time ?? null) !== (t.show_time ?? null)) captions++
     if ((s.time ?? null) !== (t.time ?? null)) times++
@@ -368,6 +374,8 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     added && `${plural(added, 'photo')} added`,
     removed && `${plural(removed, 'photo')} removed`,
     moved && `${plural(moved, 'photo')} moved`,
+    takenOff && `${plural(takenOff, 'photo')} taken off the page`,
+    putBack && `${plural(putBack, 'photo')} put back on the page`,
     crops && plural(crops, 'crop'),
     captions && plural(captions, 'caption'),
     times && `${plural(times, 'time')} set`,

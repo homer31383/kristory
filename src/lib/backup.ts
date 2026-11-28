@@ -414,6 +414,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             time: slot.time,
             // "Bleed on purpose" under Edge safety's Safe margins.
             bleed: slot.bleed,
+            // Kept with the item but not printed (Remove from this page: Keep with this entry).
+            off: slot.off,
           })),
           hidden_text: (i.hidden_text ?? []).map((r: any) => ({
             author: sectionAuthorById.get(r.section_id) ?? null,

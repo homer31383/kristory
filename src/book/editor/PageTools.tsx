@@ -10,6 +10,7 @@ import {
   mergeWithNext,
   movePhoto,
   normalize,
+  onSlots,
   pageOf,
   splitAt,
 } from '../photoPages'
@@ -98,7 +99,8 @@ export function PageTools({
     const byHand = theirs.some((s) => s.page != null) || sel.page != null
     const theirPages = pages.filter((p) => (p.seg ?? 0) === target)
     const theirPlaced = byHand ? materialize(theirs, theirPages) : theirs
-    const top = theirPlaced.length ? Math.max(...theirPlaced.map((s) => s.page ?? 0)) : 0
+    const theirOn = onSlots(theirPlaced)
+    const top = theirOn.length ? Math.max(...theirOn.map((s) => s.page ?? 0)) : 0
     const { full: _f, page: _p, ...bare } = sel
     const moved: BookPhotoSlot = byHand ? { ...bare, page: where === 'end' ? top : 0 } : bare
     const nextTheirs = where === 'end' ? [...theirPlaced, moved] : [moved, ...theirPlaced]
@@ -143,8 +145,9 @@ export function PageTools({
     setBusy(true)
     setError(null)
     try {
-      const emptyMine = mine.length === 0 && isPhotoPage(saved)
-      const emptyOther = otherSlots.length === 0 && isPhotoPage(other)
+      // Empty: no photo left on a page (photos kept off it go back to the photo tray with the page).
+      const emptyMine = onSlots(mine).length === 0 && isPhotoPage(saved)
+      const emptyOther = onSlots(otherSlots).length === 0 && isPhotoPage(other)
       if (!emptyOther) await draft.writeOther([other.id], { photo_ids: otherSlots, hero_photo_id: heroIdFor(otherSlots) })
       if (!emptyMine) await draft.commit((f) => ({ ...f, photo_ids: mine, hero_photo_id: heroIdFor(mine) }))
       if (emptyOther) await draft.deleteItem(other.id)

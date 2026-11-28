@@ -16,6 +16,7 @@ import type { BookPage } from '../book/paginate'
 import { useItemDraft } from '../book/editor/useItemDraft'
 import { usePageEdits } from '../book/editor/usePageEdits'
 import { UndoToast } from '../book/UndoToast'
+import type { PanelUndo } from '../book/editor/RemovePhoto'
 import { regionOf, selectorsFor, targetFor, type Attrs, type PanelTarget } from '../book/editor/regions'
 import { lazyRetry } from '../lib/lazyRetry'
 import { SafeLine } from '../book/SafeLine'
@@ -166,6 +167,13 @@ export default function BookPreview() {
   }
   const draft = useItemDraft(bookId, editingId)
   const edits = usePageEdits(bookId, draft)
+  // Undo for a change made in the panel (Remove from this page), shown outside it so closing the panel keeps it.
+  // `seq` gives each one its own toast, so a second change starts its own 8 seconds.
+  const [panelUndo, setPanelUndo] = useState<(PanelUndo & { seq: number }) | null>(null)
+  const clearPanelUndo = useCallback(() => setPanelUndo(null), [])
+  const showPanelUndo = useCallback((u: PanelUndo) => setPanelUndo((prev) => ({ ...u, seq: (prev?.seq ?? 0) + 1 })), [])
+  // Reverting the page's edits replaces an older Undo.
+  if (edits.undo && panelUndo) setPanelUndo(null)
   const { book, isLoading, error, items, views, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured } = useBookPagination(
     bookId,
     draft.structural,
@@ -699,6 +707,7 @@ export default function BookPreview() {
                 }}
                 sizeHandles={sizeHandles}
                 onSizeHandles={setSizeHandles}
+                onUndoable={showPanelUndo}
               />
             ) : null}
           </Suspense>
@@ -718,6 +727,24 @@ export default function BookPreview() {
           message="Page edits reverted."
           onUndo={() => edits.undo && edits.undoRevert(edits.undo)}
           onDone={edits.clearUndo}
+          raised={editing && (docked || expanded)}
+        />
+      )}
+      {panelUndo && (
+        <UndoToast
+          key={panelUndo.seq}
+          message={panelUndo.message}
+          onUndo={() =>
+            void panelUndo.run({
+              draft,
+              editingId,
+              open: (id) => {
+                jumpTo.current = id
+                open(id)
+              },
+            })
+          }
+          onDone={clearPanelUndo}
           raised={editing && (docked || expanded)}
         />
       )}

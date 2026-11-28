@@ -17,12 +17,24 @@ import type { BookPage } from './paginate'
  * The first edit (split, merge, move, make full page, split from the layout
  * picker) turns an automatic item into one placed by hand, from where its
  * photos print now (materialize()), so nothing jumps.
+ *
+ * A photo kept off the page (`off`, Remove from this page) is on no page:
+ * every function here leaves it out of the pages and their numbers, and
+ * keeps its `page` as where it was: renumbered with its page, or, when that
+ * page went, a place between pages (count of pages before it + 0.5), so Put
+ * back makes that page again (src/book/removePhoto.ts).
  */
 
 export const pageOf = (s: BookPhotoSlot): number => s.page ?? 0
 
+/** Kept with the item but not on a page (Remove from this page). */
+export const isOff = (s: BookPhotoSlot): boolean => !!s.off
+
+/** The slots that print (not kept off the page). */
+export const onSlots = (slots: BookPhotoSlot[]): BookPhotoSlot[] => slots.filter((s) => !s.off)
+
 export function isPlacedByHand(slots: BookPhotoSlot[]): boolean {
-  return slots.some((s) => s.page != null)
+  return slots.some((s) => !s.off && s.page != null)
 }
 
 export interface PhotoGroup {
@@ -33,19 +45,24 @@ export interface PhotoGroup {
 /** Slots by photo page, in page order (slot order inside a page). Page 0 is always listed. */
 export function slotGroups(slots: BookPhotoSlot[]): PhotoGroup[] {
   const by = new Map<number, BookPhotoSlot[]>([[0, []]])
-  for (const s of slots) {
+  for (const s of onSlots(slots)) {
     const k = pageOf(s)
     by.set(k, [...(by.get(k) ?? []), s])
   }
   return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([index, list]) => ({ index, slots: list }))
 }
 
-/** Page numbers renumbered 0, 1, 2 ... (page 0 stays 0 even when empty). */
+/**
+ * Page numbers renumbered 0, 1, 2 ... (page 0 stays 0 even when empty).
+ * A photo kept off the page follows its page, or, when no photo is left on
+ * that page, keeps its place between the pages around it.
+ */
 export function normalize(slots: BookPhotoSlot[]): BookPhotoSlot[] {
-  const later = [...new Set(slots.map(pageOf).filter((k) => k !== 0))].sort((a, b) => a - b)
+  const later = [...new Set(onSlots(slots).map(pageOf).filter((k) => k !== 0))].sort((a, b) => a - b)
   const to = new Map(later.map((k, i) => [k, i + 1]))
+  const offPage = (k: number) => (k === 0 ? 0 : to.get(k) ?? later.filter((x) => x < k).length + 0.5)
   return slots.map((s) => {
-    const page = pageOf(s) === 0 ? 0 : to.get(pageOf(s))!
+    const page = s.off ? offPage(pageOf(s)) : pageOf(s) === 0 ? 0 : to.get(pageOf(s))!
     const out: BookPhotoSlot = { ...s, page }
     if (!out.full) delete out.full
     return out
@@ -68,17 +85,21 @@ export function materialize(slots: BookPhotoSlot[], pages: BookPage[]): BookPhot
     k++
     for (const id of p.photoIds) if (!at.has(id)) at.set(id, k)
   }
-  return slots.map((s) => ({ ...s, page: at.get(s.photo_id) ?? 0 }))
+  // A photo kept off the page keeps its place (none: the first page).
+  return slots.map((s) => (s.off ? { ...s, page: s.page ?? 0 } : { ...s, page: at.get(s.photo_id) ?? 0 }))
 }
 
 const indexOf = (slots: BookPhotoSlot[], photoId: string) => slots.findIndex((s) => s.photo_id === photoId)
+
+/** A new page just after page g, before normalize(): .25, never the .5 of a place kept for a photo off the page. */
+const NEW_PAGE = 0.25
 
 /** The photo on a page of its own just after its current page, printed full. */
 export function makeFullPage(slots: BookPhotoSlot[], photoId: string): BookPhotoSlot[] | null {
   const i = indexOf(slots, photoId)
   if (i < 0) return null
   const g = pageOf(slots[i])
-  return normalize(slots.map((s, k) => (k === i ? { ...s, page: g + 0.5, full: true } : s)))
+  return normalize(slots.map((s, k) => (k === i ? { ...s, page: g + NEW_PAGE, full: true } : s)))
 }
 
 /** This photo and the ones after it on its page move to a new page just after it. */
@@ -86,11 +107,11 @@ export function splitAt(slots: BookPhotoSlot[], photoId: string): BookPhotoSlot[
   const i = indexOf(slots, photoId)
   if (i < 0) return null
   const g = pageOf(slots[i])
-  const onPage = slots.map((s, k) => ({ s, k })).filter((x) => pageOf(x.s) === g)
+  const onPage = slots.map((s, k) => ({ s, k })).filter((x) => !x.s.off && pageOf(x.s) === g)
   const from = onPage.findIndex((x) => x.k === i)
   if (from <= 0) return null
   const moving = new Set(onPage.slice(from).map((x) => x.k))
-  return normalize(slots.map((s, k) => (moving.has(k) ? { ...s, page: g + 0.5, full: undefined } : k === onPage[0].k ? { ...s, full: undefined } : s)))
+  return normalize(slots.map((s, k) => (moving.has(k) ? { ...s, page: g + NEW_PAGE, full: undefined } : k === onPage[0].k ? { ...s, full: undefined } : s)))
 }
 
 /** The next photo page of the same item joins page `g`. Null when there is none. */
@@ -117,15 +138,15 @@ export function movePhoto(slots: BookPhotoSlot[], photoId: string, dir: -1 | 1, 
   const rest = slots.filter((_, k) => k !== i)
   if (!target) {
     if (dir < 0 || !newPageAfter) return null
-    return normalize([...rest, { ...moved, page: Math.max(...slots.map(pageOf)) + 1 }])
+    return normalize([...rest, { ...moved, page: Math.max(...onSlots(slots).map(pageOf)) + 1 }])
   }
   moved.page = target.index
-  const positions = rest.map((s, k) => ({ s, k })).filter((x) => pageOf(x.s) === target.index).map((x) => x.k)
+  const positions = rest.map((s, k) => ({ s, k })).filter((x) => !x.s.off && pageOf(x.s) === target.index).map((x) => x.k)
   // The end of the previous page, or the start of the next one (never in front of the hero on page 0).
   const at = positions.length === 0 ? rest.length : dir < 0 ? positions[positions.length - 1] + 1 : Math.max(positions[0], target.index === 0 ? 1 : 0)
   const out = [...rest]
   out.splice(at, 0, moved)
-  return normalize(out.map((s) => (pageOf(s) === target.index ? { ...s, full: undefined } : s)))
+  return normalize(out.map((s) => (!s.off && pageOf(s) === target.index ? { ...s, full: undefined } : s)))
 }
 
 /** Adds a photo to another item: at the end of its last page, or the start of its first. */
@@ -133,7 +154,7 @@ export function addToItem(slots: BookPhotoSlot[], pages: BookPage[], slot: BookP
   const placed = materialize(slots, pages)
   const moved: BookPhotoSlot = { ...slot, full: undefined }
   if (where === 'start') {
-    const first = placed.findIndex((s) => pageOf(s) === 0)
+    const first = placed.findIndex((s) => !s.off && pageOf(s) === 0)
     const out = [...placed]
     out.splice(first < 0 ? 0 : first, 0, { ...moved, page: 0 })
     return normalize(out)
@@ -141,14 +162,14 @@ export function addToItem(slots: BookPhotoSlot[], pages: BookPage[], slot: BookP
   // The last page holds photos: join it. Otherwise (it is text) start a new photo page after it.
   const last = pages[pages.length - 1]
   const lastIds = new Set(last?.photoIds ?? [])
-  const lastPage = placed.find((s) => lastIds.has(s.photo_id))
-  const page = lastPage ? pageOf(lastPage) : Math.max(0, ...placed.map(pageOf)) + 1
-  return normalize([...placed, { ...moved, page }].map((s) => (pageOf(s) === page ? { ...s, full: undefined } : s)))
+  const lastPage = placed.find((s) => !s.off && lastIds.has(s.photo_id))
+  const page = lastPage ? pageOf(lastPage) : Math.max(0, ...onSlots(placed).map(pageOf)) + 1
+  return normalize([...placed, { ...moved, page }].map((s) => (!s.off && pageOf(s) === page ? { ...s, full: undefined } : s)))
 }
 
 /** Splits the first page after `keep` photos (from the layout picker): the rest go on a new page after it. */
 export function splitFirstPage(slots: BookPhotoSlot[], keep: number): BookPhotoSlot[] | null {
-  const onFirst = slots.map((s, k) => ({ s, k })).filter((x) => pageOf(x.s) === 0)
+  const onFirst = slots.map((s, k) => ({ s, k })).filter((x) => !x.s.off && pageOf(x.s) === 0)
   if (onFirst.length <= keep) return null
   return splitAt(slots, onFirst[keep].s.photo_id)
 }

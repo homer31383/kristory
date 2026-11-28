@@ -440,6 +440,14 @@ export interface BookPhotoSlot {
    * Navy photo top, Banded text) take it; Strict ignores it.
    */
   bleed?: boolean
+  /**
+   * Kept with this item but not printed ("Remove from this page", Keep with
+   * this entry; no migration). The panel lists it under "Not on a page" with
+   * Put back. `page` and `seg` keep where it was, so Put back returns it
+   * there (src/book/removePhoto.ts); a page that went when it was taken off
+   * is kept as a place between pages (a .5 number).
+   */
+  off?: boolean
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */

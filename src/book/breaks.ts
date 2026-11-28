@@ -198,8 +198,10 @@ export function removeBreak(f: BreakFields, index: number): BreakFields {
   const into = s - 1
   const prev = f.photo_ids.filter((x) => segOf(x) === into)
   const moving = f.photo_ids.filter((x) => segOf(x) === s)
-  const byHand = [...prev, ...moving].some((x) => x.page != null)
-  const top = prev.length ? Math.max(...prev.map((x) => x.page ?? 0)) : -1
+  const byHand = [...prev, ...moving].some((x) => !x.off && x.page != null)
+  // Photos kept off the page (Remove from this page) do not count as pages.
+  const printed = prev.filter((x) => !x.off)
+  const top = printed.length ? Math.max(...printed.map((x) => x.page ?? 0)) : -1
   const photo_ids = f.photo_ids.map((x) => {
     if (segOf(x) !== s) return x
     const out: BookPhotoSlot = { ...x, seg: into }
