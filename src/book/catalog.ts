@@ -1,3 +1,4 @@
+import { cleanText } from './str'
 /**
  * The book's page layouts, one per design in docs/book-layouts/ (plus a
  * blank page and the derived two-quiet page). Slot rectangles are measured
@@ -140,8 +141,8 @@ export function isEntryLayout(v: string | null | undefined): v is LayoutId {
 }
 
 /** Trim size in inches from a book's trim_size ("7x7"). */
-export function trimInches(trimSize: string): { w: number; h: number } {
-  const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(trimSize.trim())
+export function trimInches(trimSize: string | null | undefined): { w: number; h: number } {
+  const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(cleanText(trimSize))
   return m ? { w: Number(m[1]), h: Number(m[2]) } : { w: 7, h: 7 }
 }
 

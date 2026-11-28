@@ -1,3 +1,4 @@
+import { cleanText } from '../str'
 import type { CSSProperties } from 'react'
 import { format, parse } from 'date-fns'
 import { getStorageUrl } from '../../lib/helpers'
@@ -43,8 +44,8 @@ export function photoUrl(p: PagePhoto['photo'], source: PhotoSource = 'print'): 
  * a leading "The" small above, the first letter as the big initial, the
  * rest beside it. "Our First Year" has no lead word.
  */
-export function splitWordmark(title: string): { lead: string; initial: string; rest: string } {
-  const t = title.trim().replace(/\s+/g, ' ')
+export function splitWordmark(title: string | null | undefined): { lead: string; initial: string; rest: string } {
+  const t = cleanText(title).replace(/\s+/g, ' ')
   const m = t.match(/^(the)\s+(.+)$/i)
   const lead = m ? m[1] : ''
   const body = m ? m[2] : t
@@ -56,7 +57,7 @@ export function splitWordmark(title: string): { lead: string; initial: string; r
  * Type scale for text longer than the design's: 1 up to `designed`
  * characters, then down in proportion, never under `min`.
  */
-export function lengthScale(text: string, designed: number, min: number): number {
-  const n = Array.from(text.trim()).length
+export function lengthScale(text: string | null | undefined, designed: number, min: number): number {
+  const n = Array.from(cleanText(text)).length
   return n <= designed ? 1 : Math.max(min, designed / n)
 }

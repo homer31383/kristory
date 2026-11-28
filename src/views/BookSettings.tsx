@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useDeleteBook, useUpdateBook, type BookWording } from '../hooks/useBooks'
 import { useBookPagination } from '../hooks/useBookPagination'
-import { bookWording } from '../book/cover'
-import { authorMarks } from '../book/tokens'
+import { bookWording, wordingOf } from '../book/cover'
 import { bookDateLine } from '../book/layouts/cover'
 import { WordingFields, WordingPreview } from '../book/WordingForm'
 import type { Book, BookAuthors } from '../types'
@@ -16,16 +15,6 @@ const inputStyle = {
 
 const cardStyle = { backgroundColor: 'var(--bg-card)', borderColor: 'var(--border-card)' }
 
-function wordingOf(book: Book): BookWording {
-  return {
-    cover_title: book.cover_title,
-    subtitle: book.subtitle,
-    byline: book.byline,
-    dedication: book.dedication,
-    cover_date_line: book.cover_date_line,
-    author_marks: authorMarks(book.author_marks),
-  }
-}
 
 /** /book/:bookId/settings: the book's name, range, authors, page limit and printed wording. */
 export default function BookSettings() {

@@ -1,3 +1,4 @@
+import { cleanText } from '../str'
 import { useContext } from 'react'
 import { PhotoSourceContext } from './measure'
 import type { CoverData } from './cover'
@@ -10,7 +11,7 @@ export default function BackScript({ cover }: { cover: CoverData }) {
   const { color: COLOR, bg: BG } = useBookTheme()
   const source = useContext(PhotoSourceContext)
   const photo = cover.backPhoto
-  const words = cover.backQuote.trim().split(/\s+/)
+  const words = cleanText(cover.backQuote).split(/\s+/)
   const tail = words.length > 2 ? words.slice(-2).join(' ') : ''
   const head = tail ? words.slice(0, -2).join(' ') + ' ' : cover.backQuote
   return (

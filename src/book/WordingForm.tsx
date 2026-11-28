@@ -4,7 +4,8 @@ import { BookDefs, type CoverData, type CoverStyle } from './layouts'
 import { ScaledCover, ScaledPage } from './ScaledPage'
 import { paginate, type BookPage } from './paginate'
 import { buildItemView, type BookEntry } from './model'
-import { AUTHOR_MARKS_OPTIONS, type AuthorMarks } from './tokens'
+import { AUTHOR_MARKS_OPTIONS, DEFAULT_THEME, type AuthorMarks } from './tokens'
+import { PreviewBoundary } from '../components/ErrorBoundary'
 import type { BookWording } from '../hooks/useBooks'
 import type { Book, BookItem } from '../types'
 import './fonts.css'
@@ -211,14 +212,23 @@ const SAMPLE_ENTRY: BookEntry = {
   trip_entries: [],
 }
 
-function samplePage(marks: AuthorMarks): BookPage | null {
-  const book = { include_authors: 'both', author_marks: marks, dedication: null, trip_id: null } as unknown as Book
-  const item = {
+// A whole book row, typed without a cast, so a new column the pages read
+// cannot be missing here (an earlier stand-in lacked trim_size and crashed).
+const SAMPLE_BOOK: Book = {
+  id: 'sample-book', title: 'Sample', date_from: null, date_to: null, trip_id: null, include_authors: 'both',
+  trim_size: '7x7', bleed_in: 0.125, page_limit: 140, cover_choice: null, created_by: null, created_at: '', updated_at: '',
+  cover_title: null, subtitle: '', byline: '', dedication: null, cover_date_line: '', theme: DEFAULT_THEME,
+  entry_source: 'journal', author_marks: 'colors',
+}
+
+export function samplePage(marks: AuthorMarks): BookPage | null {
+  const book: Book = { ...SAMPLE_BOOK, author_marks: marks }
+  const item: BookItem = {
     id: 'sample-item', book_id: '', entry_id: SAMPLE_ENTRY.id, kind: 'entry', sort_key: 0, included: true, done: false,
     split_authors: false, hero_photo_id: null, photo_ids: [], hidden_text: [], layout_override: null, caption_override: null,
     pin_side: null, updated_by: null, updated_at: '', custom_style: 'page', custom_date: null, custom_title: null,
     custom_author: 'none', custom_body: null,
-  } as BookItem
+  }
   const view = buildItemView(item, SAMPLE_ENTRY, book, new Map(), new Map())
   return paginate(book, [view], null, null).pages.find((p) => p.itemIds.includes(item.id)) ?? null
 }
@@ -244,7 +254,7 @@ export function WordingPreview({ cover, style }: { cover: CoverData; style: Cove
         {width > 0 &&
           items.map((it) => (
             <div key={it.key}>
-              {it.node}
+              <PreviewBoundary size={size}>{it.node}</PreviewBoundary>
               <div className="text-[11px] mt-1 text-center" style={{ color: 'var(--text-muted)' }}>{it.label}</div>
             </div>
           ))}

@@ -25,7 +25,8 @@ export interface CoverData {
 }
 
 /** "July 16 to 21, 2025", "July 28 to August 3, 2025", or across years. */
-export function dateRangeLabel(from: string, to: string): string {
+export function dateRangeLabel(from: string | null | undefined, to: string | null | undefined): string {
+  if (!from || !to) return ''
   const a = parse(from, 'yyyy-MM-dd', new Date())
   const b = parse(to, 'yyyy-MM-dd', new Date())
   if (from === to) return format(a, 'MMMM d, yyyy')

@@ -1,7 +1,9 @@
 import type { Book } from '../types'
 import type { CoverStyle, CoverData } from './layouts'
 import { bookDateLine } from './layouts/cover'
-import { authorMarks, bookTheme } from './tokens'
+import { DEFAULT_THEME, authorMarks, bookTheme } from './tokens'
+import { cleanText } from './str'
+import type { BookWording } from '../hooks/useBooks'
 import type { BookPhoto, ItemView } from './model'
 import type { PagePhoto } from './paginate'
 
@@ -24,21 +26,23 @@ function lastSentence(text: string): string {
 export const DEFAULT_COVER_TITLE = 'The Kristory'
 export const DEFAULT_BYLINE = 'Chris & Krista'
 
-export type BookWordingFields = Pick<
-  Book,
-  'title' | 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'theme' | 'date_from' | 'date_to'
-> &
-  Partial<Pick<Book, 'author_marks'>>
+/** What bookWording() reads. Every field may be missing or null (an old row reads as empty). */
+export type BookWordingFields = {
+  [K in 'title' | 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'theme' | 'date_from' | 'date_to' | 'author_marks']?:
+    | Book[K]
+    | null
+}
 
 /** The words a book prints on its covers, title page and dedication. */
 export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 'subtitle' | 'byline' | 'dateLine' | 'dedication' | 'theme' | 'marks'> {
   return {
-    title: (book.cover_title ?? '').trim() || book.title.trim(),
-    subtitle: (book.subtitle ?? '').trim(),
-    byline: (book.byline ?? '').trim(),
-    dateLine: book.cover_date_line == null ? bookDateLine(book.date_from, book.date_to) : book.cover_date_line.trim(),
-    dedication: (book.dedication ?? '').trim(),
-    theme: book.theme,
+    title: cleanText(book.cover_title) || cleanText(book.title),
+    subtitle: cleanText(book.subtitle),
+    byline: cleanText(book.byline),
+    // Null or missing: derived from the dates. '' or anything else: as written.
+    dateLine: book.cover_date_line == null ? bookDateLine(book.date_from, book.date_to) : cleanText(book.cover_date_line),
+    dedication: cleanText(book.dedication),
+    theme: cleanText(book.theme) || DEFAULT_THEME,
     marks: authorMarks(book.author_marks),
   }
 }
@@ -66,5 +70,17 @@ export function buildCoverData(book: Book, views: ItemView[], photoById: Map<str
       backPhoto: asSlot(back),
       backQuote: choice.back_quote || (lastText ? lastSentence(lastText.sections.map((s) => s.visible).join(' ')) : ''),
     },
+  }
+}
+
+/** The form's starting values; a missing column (an old row) reads as null, never undefined. */
+export function wordingOf(book: Partial<Book>): BookWording {
+  return {
+    cover_title: book.cover_title ?? null,
+    subtitle: book.subtitle ?? '',
+    byline: book.byline ?? '',
+    dedication: book.dedication ?? null,
+    cover_date_line: book.cover_date_line ?? null,
+    author_marks: authorMarks(book.author_marks),
   }
 }
