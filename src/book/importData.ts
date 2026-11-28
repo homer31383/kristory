@@ -2,7 +2,9 @@ import { supabase } from '../lib/supabase'
 import { getStorageUrl } from '../lib/helpers'
 import type { BookItem, BookPhotoRow } from '../types'
 import { keyForDate } from './custom'
-import { bookPhotoKey } from './model'
+import { bookPhotoKey, heroIdFor } from './model'
+import { appendPhotoSlots } from './addEntries'
+import { writeItemPatch } from './itemWrites'
 import { dHashFromGray, FILL_FIELDS, type BookPhotoFacts, type FillField, type FillPatch, type JournalPhotoLite } from './importPlan'
 
 /** Batch photo import, the network and canvas part. The rules are in importPlan.ts. */
@@ -214,11 +216,69 @@ export async function createImportedItems(
   return ids
 }
 
+/** Photos a new book's import added to a journal entry's row, so "Remove these" can take them out again. */
+export interface AttachRecord {
+  itemId: string
+  /** The "b:<id>" slots added. */
+  added: string[]
+  /** Whether the entry was included before (a draft with nothing for the chosen authors starts skipped). */
+  wasIncluded: boolean
+}
+
 /**
- * "Remove these": deletes the pages and photos an import made, then their
- * files. The files are new to this import, so nothing else uses them.
+ * A new book's import: adds each day's uploaded photos to that day's
+ * drafted journal entry row, after its own photos (appendPhotoSlots, as Add
+ * journal entries does), and includes the entry, since it now has photos.
+ * book_items only; the journal is never written. An entry with no row (it
+ * was deleted from the journal meanwhile) is returned in `missing`, so its
+ * photos can become pages instead. Each record is pushed to `records` as
+ * soon as its write succeeds.
  */
-export async function removeImport(itemIds: string[], rows: BookPhotoRow[]): Promise<void> {
+export async function attachImported(
+  items: BookItem[],
+  attach: { entryId: string; day: string; rows: BookPhotoRow[] }[],
+  userId: string | null,
+  records: AttachRecord[] = [],
+): Promise<{ records: AttachRecord[]; missing: { day: string; rows: BookPhotoRow[] }[] }> {
+  const missing: { day: string; rows: BookPhotoRow[] }[] = []
+  const now = new Date().toISOString()
+  for (const a of attach) {
+    if (a.rows.length === 0) continue
+    const item = items.find((i) => i.kind === 'entry' && i.entry_id === a.entryId)
+    if (!item) {
+      missing.push({ day: a.day, rows: a.rows })
+      continue
+    }
+    const added = a.rows.map((r) => bookPhotoKey(r.id))
+    const photo_ids = appendPhotoSlots(item.photo_ids, added.map((photo_id) => ({ photo_id })))
+    await writeItemPatch(supabase, [item.id], { photo_ids, hero_photo_id: heroIdFor(photo_ids), included: true }, userId, now)
+    item.photo_ids = photo_ids
+    item.hero_photo_id = heroIdFor(photo_ids)
+    records.push({ itemId: item.id, added, wasIncluded: item.included })
+    item.included = true
+  }
+  return { records, missing }
+}
+
+/**
+ * "Remove these": takes the imported photos out of any journal entry rows
+ * they were added to (reading each row fresh, so other changes stay; an
+ * entry that was skipped before is skipped again), deletes the pages and
+ * photos the import made, then their files. The files are new to this
+ * import, so nothing else uses them.
+ */
+export async function removeImport(itemIds: string[], rows: BookPhotoRow[], attached: AttachRecord[] = []): Promise<void> {
+  for (const r of attached) {
+    const { data, error } = await supabase.from('book_items').select('id, photo_ids').eq('id', r.itemId).maybeSingle()
+    if (error) throw error
+    if (!data) continue
+    const gone = new Set(r.added)
+    const photo_ids = ((data as Pick<BookItem, 'photo_ids'>).photo_ids ?? []).filter((s) => !gone.has(s.photo_id))
+    const patch: Partial<BookItem> = { photo_ids, hero_photo_id: heroIdFor(photo_ids), updated_at: new Date().toISOString() }
+    if (!r.wasIncluded) patch.included = false
+    const { error: e } = await supabase.from('book_items').update(patch).eq('id', r.itemId)
+    if (e) throw e
+  }
   for (let i = 0; i < itemIds.length; i += 100) {
     const { error } = await supabase.from('book_items').delete().in('id', itemIds.slice(i, i + 100)).eq('kind', 'custom')
     if (error) throw error

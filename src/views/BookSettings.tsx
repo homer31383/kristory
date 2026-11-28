@@ -12,6 +12,7 @@ import { WordingFields, WordingPreview } from '../book/WordingForm'
 import { ThumbBackfill } from '../book/ThumbBackfill'
 import { EdgeSafetyCard } from '../book/EdgeSafetyCard'
 import { edgeSafety, type EdgeSafety } from '../book/edge'
+import { switchesToInclude } from '../book/newBookPlan'
 import type { Book, BookAuthors } from '../types'
 
 const inputStyle = {
@@ -60,6 +61,8 @@ function SettingsForm({
   const [title, setTitle] = useState(book.title)
   const [dateFrom, setDateFrom] = useState(book.date_from ?? '')
   const [dateTo, setDateTo] = useState(book.date_to ?? '')
+  // Journal entries, Include or None (entry_source): null until picked here.
+  const [entryPick, setEntryPick] = useState<Book['entry_source'] | null>(null)
   const [authors, setAuthors] = useState<BookAuthors>(book.include_authors)
   const [pageLimit, setPageLimit] = useState(book.page_limit)
   const [wording, setWording] = useState<BookWording>(() => wordingOf(book))
@@ -99,6 +102,12 @@ function SettingsForm({
   const rangeOk = !!book.trip_id || (!!dateFrom && !!dateTo && dateFrom <= dateTo)
   const draftFrom = book.trip_id ? book.date_from : rangeOk ? dateFrom : book.date_from
   const draftTo = book.trip_id ? book.date_to : rangeOk ? dateTo : book.date_to
+  // entry_source changes only by the choice below, or when a book with no
+  // entries and no dates first gets a range (it then includes them, unless
+  // None is picked). Saving anything else never switches it.
+  const rangeTyped = !book.trip_id && !!dateFrom && !!dateTo && dateFrom <= dateTo
+  const entrySource = entryPick ?? (switchesToInclude(book, false, rangeTyped) ? 'journal' : book.entry_source)
+  const showEntries = rangeOk || !!(book.date_from && book.date_to)
 
   const preview = useMemo(() => {
     if (!coverData) return null
@@ -117,8 +126,7 @@ function SettingsForm({
           include_authors: authors,
           page_limit: pageLimit > 0 ? pageLimit : book.page_limit,
           ...(book.trip_id || !rangeOk ? {} : { date_from: dateFrom, date_to: dateTo }),
-          // A blank book starts drawing journal entries once it has a range.
-          ...(book.entry_source === 'none' && rangeOk && dateFrom && dateTo ? { entry_source: 'journal' as const } : {}),
+          ...(entrySource !== book.entry_source ? { entry_source: entrySource } : {}),
           cover_title: wording.cover_title?.trim() || null,
           subtitle: wording.subtitle?.trim() ?? '',
           byline: wording.byline?.trim() ?? '',
@@ -161,7 +169,7 @@ function SettingsForm({
           <input spellCheck lang="en-US" type="text" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full rounded-lg border p-2.5 text-sm" style={inputStyle} />
           <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>What the books list calls it.</p>
         </div>
-        {blank && (
+        {blank && !showEntries && (
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             This book started blank. Add a date range to bring in journal entries from it; your own pages stay where they are.
           </p>
@@ -170,6 +178,38 @@ function SettingsForm({
           <div className="flex gap-3">
             <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="flex-1 min-w-0 rounded-lg border p-2.5 text-sm" style={inputStyle} aria-label="From" />
             <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="flex-1 min-w-0 rounded-lg border p-2.5 text-sm" style={inputStyle} aria-label="To" />
+          </div>
+        )}
+        {showEntries && (
+          <div>
+            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Journal entries</label>
+            <div className="flex gap-2">
+              {(['journal', 'none'] as const).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => setEntryPick(v)}
+                  className="flex-1 py-2 rounded-lg text-xs font-medium border cursor-pointer"
+                  style={{
+                    borderColor: entrySource === v ? 'var(--accent)' : 'var(--border-card)',
+                    backgroundColor: entrySource === v ? 'var(--accent)' : 'transparent',
+                    color: entrySource === v ? 'white' : 'var(--text-primary)',
+                  }}
+                  aria-pressed={entrySource === v}
+                  data-entry-source={v}
+                >
+                  {v === 'journal' ? 'Include' : 'None'}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+              {entrySource === 'journal'
+                ? book.trip_id
+                  ? "The trip's journal entries are drafted into the book."
+                  : "The journal's entries in these dates are drafted into the book."
+                : 'No journal entries are drafted. Entries picked with Add journal entries stay, and so do your own pages.'}
+              {entrySource === 'none' && book.entry_source === 'journal' ? ' Saving hides the drafted entries; their choices are kept and come back with Include.' : ''}
+              {entryPick === null && entrySource !== book.entry_source ? ' This book had no dates, so it includes the entries once it gets them; pick None to keep it without.' : ''}
+            </p>
           </div>
         )}
         <div className="flex gap-2">

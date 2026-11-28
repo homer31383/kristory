@@ -75,9 +75,38 @@ export async function fetchBookEntries(book: Book): Promise<BookEntry[]> {
   return [...drawn, ...extra].sort((a, b) => a.entry_date.localeCompare(b.entry_date))
 }
 
+/** What decides which journal entries a book draws (auto-drafting). */
+export type DrawSource = Pick<Book, 'entry_source' | 'trip_id' | 'date_from' | 'date_to'>
+
+/**
+ * The days a book would draw journal entries for, before it exists (the
+ * new-book plan offers to add photos to them): id and date only, read only.
+ */
+export async function fetchDrawnEntryDays(src: DrawSource): Promise<{ id: string; entry_date: string }[]> {
+  if (src.entry_source === 'none') return []
+  if (src.trip_id) {
+    const { data: links, error } = await supabase.from('trip_entries').select('entry_id').eq('trip_id', src.trip_id)
+    if (error) throw error
+    const ids = (links ?? []).map((l: { entry_id: string }) => l.entry_id)
+    const out: { id: string; entry_date: string }[] = []
+    for (const part of chunk(ids, 150)) {
+      const { data, error: e } = await supabase.from('journal_entries').select('id, entry_date').in('id', part)
+      if (e) throw e
+      out.push(...((data ?? []) as { id: string; entry_date: string }[]))
+    }
+    return out.sort((a, b) => a.entry_date.localeCompare(b.entry_date))
+  }
+  return fetchPaged<{ id: string; entry_date: string }>((from, to) => {
+    let q = supabase.from('journal_entries').select('id, entry_date')
+    if (src.date_from) q = q.gte('entry_date', src.date_from)
+    if (src.date_to) q = q.lte('entry_date', src.date_to)
+    return q.order('entry_date').range(from, to)
+  })
+}
+
 /** The entries auto-drafting reads: the trip's, or the date range's; none for entry_source 'none'. */
-async function fetchDrawnEntries(book: Book): Promise<BookEntry[]> {
-  // A book that started blank draws nothing from the journal.
+async function fetchDrawnEntries(book: DrawSource): Promise<BookEntry[]> {
+  // A book with entry_source 'none' (started blank, or started with none in its dates) draws nothing from the journal.
   if (book.entry_source === 'none') return []
   if (book.trip_id) {
     const { data: links, error } = await supabase.from('trip_entries').select('entry_id').eq('trip_id', book.trip_id)
@@ -135,24 +164,37 @@ export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' |
  */
 export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'author_marks'>
 
-/** Creates the book (with Safe margins unless told otherwise), then drafts one item per entry. */
+/**
+ * Creates the book (with Safe margins unless told otherwise), then drafts
+ * one item per journal entry it draws. When drafting fails, the book is
+ * deleted again (its items cascade), so nothing half made is left.
+ */
+export async function createBookWithDrafts(input: NewBook, userId: string | null): Promise<Book> {
+  const { data, error } = await supabase
+    .from('book_books')
+    // New books start with Safe margins (Edge safety, 048); books from before keep Off.
+    .insert({ edge_safety: NEW_BOOK_EDGE, ...input, created_by: userId })
+    .select()
+    .single()
+  if (error) throw error
+  const book = data as Book
+  try {
+    const entries = await fetchDrawnEntries(book)
+    await insertDrafts(entries.map((e) => draftItem(e, book, userId)))
+  } catch (err) {
+    const { error: e } = await supabase.from('book_books').delete().eq('id', book.id)
+    if (e) console.error('[book] Could not remove the half-made book:', e.message)
+    throw err
+  }
+  return book
+}
+
+/** Creates the book and drafts its entries (createBookWithDrafts). */
 export function useCreateBook() {
   const queryClient = useQueryClient()
   const { user } = useUser()
   return useMutation({
-    mutationFn: async (input: NewBook) => {
-      const { data, error } = await supabase
-        .from('book_books')
-        // New books start with Safe margins (Edge safety, 048); books from before keep Off.
-        .insert({ edge_safety: NEW_BOOK_EDGE, ...input, created_by: user?.id ?? null })
-        .select()
-        .single()
-      if (error) throw error
-      const book = data as Book
-      const entries = await fetchDrawnEntries(book)
-      await insertDrafts(entries.map((e) => draftItem(e, book, user?.id ?? null)))
-      return book
-    },
+    mutationFn: (input: NewBook) => createBookWithDrafts(input, user?.id ?? null),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['books'] })
     },
@@ -277,19 +319,22 @@ export function useUpdateBook() {
   })
 }
 
+/** Deletes a book: its items and photo rows cascade, then the photo files no other book uses. */
+export async function deleteBookFully(id: string): Promise<void> {
+  // The book's photo files, before the rows cascade away.
+  const photos = await fetchPaged<Pick<BookPhotoRow, 'path' | 'print_path'>>(
+    (from, to) => supabase.from('book_photos').select('*').eq('book_id', id).range(from, to),
+    1000,
+  )
+  const { error } = await supabase.from('book_books').delete().eq('id', id)
+  if (error) throw error
+  await removeUnreferencedFiles(photos)
+}
+
 export function useDeleteBook() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (id: string) => {
-      // The book's photo files, before the rows cascade away.
-      const photos = await fetchPaged<Pick<BookPhotoRow, 'path' | 'print_path'>>(
-        (from, to) => supabase.from('book_photos').select('*').eq('book_id', id).range(from, to),
-        1000,
-      )
-      const { error } = await supabase.from('book_books').delete().eq('id', id)
-      if (error) throw error
-      await removeUnreferencedFiles(photos)
-    },
+    mutationFn: deleteBookFully,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['books'] })
     },
@@ -554,6 +599,14 @@ export function useBookEntries(book: Book | null | undefined) {
   })
 }
 
+/** Every item of a book, in book order. */
+export function fetchBookItems(bookId: string): Promise<BookItem[]> {
+  return fetchPaged<BookItem>(
+    (from, to) => supabase.from('book_items').select('*').eq('book_id', bookId).order('sort_key').range(from, to),
+    1000,
+  )
+}
+
 export function useBookItems(bookId: string | undefined) {
   return useQuery({
     queryKey: ['book-items', bookId],
@@ -561,12 +614,7 @@ export function useBookItems(bookId: string | undefined) {
     // Always refetch when the app regains focus: that is how changes other
     // than include/done (which arrive by realtime) reach the other person.
     staleTime: 0,
-    queryFn: () =>
-      fetchPaged<BookItem>(
-        (from, to) =>
-          supabase.from('book_items').select('*').eq('book_id', bookId!).order('sort_key').range(from, to),
-        1000,
-      ),
+    queryFn: () => fetchBookItems(bookId!),
   })
 }
 

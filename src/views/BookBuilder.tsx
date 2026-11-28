@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { format, parse } from 'date-fns'
 import { useBooks, useCreateBook, useDuplicateBook, type BookWording, type NewBook } from '../hooks/useBooks'
@@ -7,7 +7,11 @@ import { bookDateLine } from '../book/layouts/cover'
 import { DEFAULT_AUTHOR_MARKS, DEFAULT_THEME, bookTheme } from '../book/tokens'
 import { WordingFields, WordingPreview } from '../book/WordingForm'
 import { useTrips } from '../hooks/useTrips'
+import { lazyRetry } from '../lib/lazyRetry'
 import type { Book, BookAuthors } from '../types'
+
+// The plan and import for a new book made with photos: loaded only when photos are chosen.
+const ImportFlow = lazyRetry(() => import('../book/ImportFlow'))
 
 const inputStyle = {
   backgroundColor: 'var(--input-bg)',
@@ -29,10 +33,12 @@ function shortDate(d: string) {
 }
 
 function bookSubtitle(book: Book, tripTitle?: string) {
-  if (book.entry_source === 'none') return 'Started blank'
-  if (book.trip_id) return tripTitle ? `Trip: ${tripTitle}` : 'Trip'
-  if (book.date_from && book.date_to) return `${shortDate(book.date_from)} to ${shortDate(book.date_to)}`
-  return 'All entries'
+  const none = book.entry_source === 'none'
+  if (none && !book.trip_id && !(book.date_from && book.date_to)) return 'Started blank'
+  const base = book.trip_id
+    ? tripTitle ? `Trip: ${tripTitle}` : 'Trip'
+    : book.date_from && book.date_to ? `${shortDate(book.date_from)} to ${shortDate(book.date_to)}` : 'All entries'
+  return none ? `${base}, no journal entries` : base
 }
 
 export default function BookBuilder() {
@@ -46,6 +52,13 @@ export default function BookBuilder() {
 
   const [title, setTitle] = useState('')
   const [source, setSource] = useState<'range' | 'trip' | 'blank'>('range')
+  // Draft the journal's entries in the dates (as always), or start with none; No dates always starts with none.
+  const [includeEntries, setIncludeEntries] = useState(true)
+  // Photos to import with the new book (optional), and the plan screen for them.
+  const [photos, setPhotos] = useState<File[]>([])
+  const [photosKey, setPhotosKey] = useState(0)
+  const [planOpen, setPlanOpen] = useState(false)
+  const [step, setStep] = useState<'form' | 'plan'>('form')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [tripId, setTripId] = useState('')
@@ -91,16 +104,15 @@ export default function BookBuilder() {
     pageLimit > 0 &&
     (source === 'blank' || (source === 'trip' ? !!tripId : !!dateFrom && !!dateTo && dateFrom <= dateTo))
 
-  const handleCreate = async () => {
-    if (!canCreate) return
-    setError(null)
+  /** The book as the form has it. The dates are stored whether or not the journal's entries are included. */
+  const buildInput = (): NewBook => {
     const trip = trips.find((t) => t.id === tripId)
-    const input: NewBook = {
+    return {
       title: title.trim(),
       date_from: source === 'blank' ? null : source === 'trip' ? trip?.start_date ?? null : dateFrom,
       date_to: source === 'blank' ? null : source === 'trip' ? trip?.end_date ?? null : dateTo,
       trip_id: source === 'trip' ? tripId : null,
-      entry_source: source === 'blank' ? 'none' : 'journal',
+      entry_source: source === 'blank' || !includeEntries ? 'none' : 'journal',
       include_authors: authors,
       trim_size: trimSize,
       page_limit: pageLimit,
@@ -112,17 +124,76 @@ export default function BookBuilder() {
       cover_date_line: wording.cover_date_line == null ? null : wording.cover_date_line.trim(),
       author_marks: wording.author_marks,
     }
+  }
+
+  /** The quick path, no photos: make the book and draft it (a failed draft deletes the book again). */
+  const handleCreate = async () => {
+    if (!canCreate) return
+    setError(null)
     try {
-      const book = await createBook.mutateAsync(input)
+      const book = await createBook.mutateAsync(buildInput())
       navigate(`/book/${book.id}`)
     } catch (err) {
       console.error('[book] Create failed:', err)
-      setError(err instanceof Error ? err.message : 'Could not create the book.')
+      // supabase-js returns its errors as plain objects with a message, not as Error.
+      const text = err && typeof err === 'object' && 'message' in err ? String((err as { message: unknown }).message) : 'Could not create the book.'
+      setError(`${text} Nothing was saved.`)
     }
   }
 
+  const pickPhotos = (files: File[]) => {
+    if (files.length === 0) return
+    setPhotos(files)
+    setPhotosKey((k) => k + 1)
+    setPlanOpen(false)
+  }
+  const clearPhotos = () => {
+    setPhotos([])
+    setPlanOpen(false)
+  }
+  const reviewPlan = () => {
+    if (!canCreate) return
+    setError(null)
+    setPlanOpen(true)
+    setStep('plan')
+    window.scrollTo(0, 0)
+  }
+
+  // The plan's top card: the book's dates or trip in words.
+  const sourceSummary =
+    source === 'blank'
+      ? 'No dates: each dated photo goes on the day it was taken.'
+      : source === 'trip'
+      ? `Trip: ${chosenTrip?.title ?? ''}${rangeFrom && rangeTo ? `, ${shortDate(rangeFrom)} to ${shortDate(rangeTo)}` : ''}`
+      : rangeFrom && rangeTo
+      ? `${shortDate(rangeFrom)} to ${shortDate(rangeTo)}`
+      : ''
+
   return (
-    <div className="pb-24">
+    <>
+    {planOpen && photos.length > 0 && (
+      <div hidden={step !== 'plan'} data-new-book-plan>
+        <Suspense fallback={<div className="h-40 rounded-xl animate-pulse" style={{ backgroundColor: 'var(--bg-card)' }} />}>
+          <ImportFlow
+            key={photosKey}
+            target={{
+              kind: 'new',
+              input: buildInput(),
+              summary: sourceSummary,
+              files: photos,
+              onBack: () => setStep('form'),
+              // Deleted after a cancel: back to the form as it was, ready to plan again.
+              onDeleted: () => {
+                setStep('form')
+                setPlanOpen(false)
+                setPhotosKey((k) => k + 1)
+              },
+            }}
+          />
+        </Suspense>
+      </div>
+    )}
+    <div className="pb-24" hidden={step === 'plan'}>
       <div className="flex items-center gap-3 mb-1">
         <button
           onClick={() => navigate(-1)}
@@ -170,7 +241,7 @@ export default function BookBuilder() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Entries from</label>
+            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Dates</label>
             <div className="flex gap-2 mb-2">
               {(['range', 'trip', 'blank'] as const).map((s) => (
                 <button
@@ -183,13 +254,13 @@ export default function BookBuilder() {
                     color: source === s ? 'white' : 'var(--text-primary)',
                   }}
                 >
-                  {s === 'range' ? 'Date range' : s === 'trip' ? 'A trip' : 'Start blank'}
+                  {s === 'range' ? 'Date range' : s === 'trip' ? 'A trip' : 'No dates'}
                 </button>
               ))}
             </div>
             {source === 'blank' ? (
               <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                No journal entries. Add your own pages and photos; you can add a date range later in the book's settings.
+                No dates and no journal entries. Add your own pages and photos; you can add a date range later in the book's settings.
               </p>
             ) : source === 'range' ? (
               <div className="flex gap-3">
@@ -225,6 +296,73 @@ export default function BookBuilder() {
                 ))}
               </select>
             )}
+          </div>
+
+          {source !== 'blank' && (
+            <div>
+              <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Journal entries</label>
+              <div className="flex gap-2 mb-1">
+                {([true, false] as const).map((v) => (
+                  <button
+                    key={String(v)}
+                    onClick={() => setIncludeEntries(v)}
+                    className="flex-1 py-2 rounded-lg text-xs font-medium border cursor-pointer"
+                    style={{
+                      borderColor: includeEntries === v ? 'var(--accent)' : 'var(--border-card)',
+                      backgroundColor: includeEntries === v ? 'var(--accent)' : 'transparent',
+                      color: includeEntries === v ? 'white' : 'var(--text-primary)',
+                    }}
+                    data-entries-choice={v ? 'include' : 'none'}
+                    aria-pressed={includeEntries === v}
+                  >
+                    {v ? "Include the journal's entries" : 'Start with none'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                {includeEntries
+                  ? source === 'trip'
+                    ? 'Every entry of the trip is drafted into the book.'
+                    : 'Every entry in these dates is drafted into the book.'
+                  : 'No journal entries are drafted. The dates still set the cover date line and where imported photos go; you can pick entries later with Add journal entries.'}
+              </p>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Photos (optional)</label>
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>
+                {photos.length ? 'Choose other photos' : 'Choose photos'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = [...(e.target.files ?? [])]
+                    e.target.value = ''
+                    pickPhotos(files)
+                  }}
+                  data-new-book-file
+                />
+              </label>
+              {photos.length > 0 && (
+                <>
+                  <span className="text-xs" style={{ color: 'var(--text-secondary)' }} data-photos-chosen>
+                    {photos.length} photo{photos.length === 1 ? '' : 's'} chosen
+                  </span>
+                  <button onClick={clearPhotos} className="text-xs cursor-pointer" style={{ color: 'var(--accent)' }}>
+                    Clear
+                  </button>
+                </>
+              )}
+            </div>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              {photos.length
+                ? 'Next comes the plan: where each photo goes. Nothing is saved until you tap Create there.'
+                : 'Import photos from this device with the book, each on the day it was taken. You can also import later.'}
+            </p>
           </div>
 
           <div>
@@ -292,12 +430,13 @@ export default function BookBuilder() {
               Cancel
             </button>
             <button
-              onClick={handleCreate}
+              onClick={photos.length ? reviewPlan : handleCreate}
               disabled={!canCreate || createBook.isPending}
               className="flex-1 py-2.5 rounded-lg text-sm font-medium text-white cursor-pointer disabled:opacity-50"
               style={{ backgroundColor: 'var(--accent)' }}
+              data-new-book-go
             >
-              {createBook.isPending ? 'Drafting…' : 'Create and draft'}
+              {photos.length ? 'Review the plan' : createBook.isPending ? 'Drafting…' : 'Create and draft'}
             </button>
           </div>
         </div>
@@ -356,5 +495,6 @@ export default function BookBuilder() {
         </div>
       )}
     </div>
+    </>
   )
 }

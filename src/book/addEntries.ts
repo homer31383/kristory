@@ -48,9 +48,9 @@ export interface AddPlan {
  * The entry's photos plus the moved ones (crops kept). The moved photos'
  * page placement (Import's photos per page) is dropped: an automatic entry
  * stays automatic, and an entry placed by hand gets them on a new photo page
- * after its own.
+ * after its own. A new book's import adds its photos to entries the same way.
  */
-function addSlots(base: BookPhotoSlot[], extra: BookPhotoSlot[]): BookPhotoSlot[] {
+export function appendPhotoSlots(base: BookPhotoSlot[], extra: BookPhotoSlot[]): BookPhotoSlot[] {
   const have = new Set(base.map((s) => s.photo_id))
   const next = isPlacedByHand(base) ? Math.max(...base.map(pageOf)) + 1 : null
   const moved = extra
@@ -80,14 +80,14 @@ export function planAddEntries(book: Book, items: BookItem[], entries: BookEntry
     if (existing) {
       const patch: Partial<BookItem> = { included: true, added_by_hand: true, updated_by: userId }
       if (extra.length) {
-        patch.photo_ids = addSlots(existing.photo_ids, extra)
+        patch.photo_ids = appendPhotoSlots(existing.photo_ids, extra)
         patch.hero_photo_id = heroIdFor(patch.photo_ids)
       }
       plan.updates.push({ id: existing.id, patch })
       continue
     }
     const d = draftItem(e, book, userId)
-    const photo_ids = addSlots(d.photo_ids, extra)
+    const photo_ids = appendPhotoSlots(d.photo_ids, extra)
     plan.inserts.push({ ...d, included: true, added_by_hand: true, photo_ids, hero_photo_id: heroIdFor(photo_ids) })
     keys.add(d.sort_key)
   }

@@ -357,7 +357,7 @@ export interface Book {
   cover_date_line: string | null
   /** A key of THEMES in src/book/tokens.ts. */
   theme: string
-  /** 'journal': entries from the range or trip. 'none': the book starts blank (037). */
+  /** 'journal': entries from the range or trip. 'none': no entries are drafted (037: a book that starts blank, or a new book started with none in its dates). */
   entry_source: 'journal' | 'none'
   /** How pages mark who wrote what (038): see AuthorMarks in src/book/tokens.ts. */
   author_marks: 'badge_colors' | 'colors' | 'none'
