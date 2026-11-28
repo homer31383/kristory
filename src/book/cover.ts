@@ -6,6 +6,7 @@ import { cleanText } from './str'
 import type { BookWording } from '../hooks/useBooks'
 import type { BookPhoto, ItemView } from './model'
 import type { PagePhoto } from './paginate'
+import { edgeSafety } from './edge'
 
 /** One cover's photo look with every default filled in. */
 export interface CoverLook {
@@ -121,6 +122,7 @@ export function buildCoverData(book: Book, views: ItemView[], photoById: Map<str
       frontStrength: frontLook.strength,
       backStrength: backLook.strength,
       backQuote: choice.back_quote || (lastText ? lastSentence(lastText.sections.map((s) => s.visible).join(' ')) : ''),
+      edge: edgeSafety(book.edge_safety),
     },
   }
 }

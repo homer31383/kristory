@@ -1,5 +1,6 @@
 import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, TextBlocks, type LayoutProps } from './parts'
 import { useBookTheme } from '../tokens'
+import { fitFrame, pagePhotoPx } from '../edge'
 
 /**
  * Five and six photo grids. No design file of their own: they keep the
@@ -11,19 +12,22 @@ import { useBookTheme } from '../tokens'
 function WhiteGrid({ page, five }: LayoutProps & { five: boolean }) {
   const { color: COLOR } = useBookTheme()
   const count = five ? 5 : 6
+  // Edge safety: the text box ends 0.25 in above the trim; the rows give up as much height (edge.ts).
+  const f = fitFrame(page.edge, 40)
+  const row = pagePhotoPx(page, 0).h
   return (
     <PageFrame background={COLOR.white} color={COLOR.ink}>
       <Decor>
         <Leaf x={636} y={640} r={28} s={0.8} color={COLOR.teal} />
       </Decor>
-      <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '40px 48px 40px 48px', display: 'flex', flexDirection: 'column' }}>
+      <div data-fit-box="" style={{ position: 'relative', height: f.height, boxSizing: 'border-box', padding: `40px 48px ${f.bottom}px 48px`, display: 'flex', flexDirection: 'column' }}>
         <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="light" />
-        <div style={{ display: 'grid', gridTemplateColumns: '283px 283px', gridAutoRows: 140, gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '283px 283px', gridAutoRows: row, gap: 10 }}>
           {Array.from({ length: count }, (_, i) => {
             const wide = five && i === 0
             return (
               <div key={i} style={wide ? { gridColumn: '1 / span 2' } : undefined}>
-                <Photo photo={page.photos[i]} width={wide ? 576 : 283} height={140} style={{ borderRadius: 2 }} />
+                <Photo photo={page.photos[i]} width={wide ? 576 : 283} height={row} style={{ borderRadius: 2 }} />
               </div>
             )
           })}

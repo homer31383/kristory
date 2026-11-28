@@ -363,6 +363,8 @@ export interface Book {
   author_marks: 'badge_colors' | 'colors' | 'none'
   /** "Show time on all photos" (046); a photo's own show_time overrides it. */
   show_photo_times: boolean
+  /** Edge safety (048): 'off', 'safe' (Safe margins) or 'strict'; see src/book/edge.ts. */
+  edge_safety: 'off' | 'safe' | 'strict'
   created_by: string | null
   created_at: string
   updated_at: string
@@ -431,6 +433,13 @@ export interface BookPhotoSlot {
    * of the camera's capture time; missing: the camera's time, if any.
    */
   time?: string
+  /**
+   * "Bleed on purpose" (Edge safety, no migration): under Safe margins this
+   * photo runs off the edge as its layout was designed instead of keeping
+   * inside the safe line. Only photos whose layout bleeds them (Split photo,
+   * Navy photo top, Banded text) take it; Strict ignores it.
+   */
+  bleed?: boolean
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */

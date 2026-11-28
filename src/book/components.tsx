@@ -4,6 +4,7 @@ import { LAYOUTS, type PageTone } from './catalog'
 import type { AuthorKey } from './model'
 import type { BookPage, ItemFlag } from './paginate'
 import { alpha, useBookTheme, type BookTheme } from './tokens'
+import { pageSlot } from './edge'
 
 /** The tag on a section (and its item) that prints a book-only text copy (042). */
 export function EditedTag() {
@@ -97,7 +98,8 @@ export function PageThumb({
       title={`Page ${page.number}: ${layout.label}`}
     >
       {page.photos.map(({ photo, focalX, focalY }, j) => {
-        const slot = layout.slots[j]
+        // Where the photo prints under the book's Edge safety (edge.ts).
+        const slot = pageSlot(page, j)
         if (!slot) return null
         return (
           <img

@@ -27,6 +27,7 @@ import { pageOf } from './photoPages'
 import { printedSeg, segCaption, segOf } from './breaks'
 import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
+import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -53,6 +54,10 @@ export interface PagePhoto {
   caption?: string | null
   /** Where the caption goes, set by BookPageView from the slot (captionPlace()); missing: by the page's tone. */
   captionAt?: CaptionPlace
+  /** A corner caption's corner and distances, set by BookPageView (labelSpot() in edge.ts); missing: bottom right, LABEL_INSET_PX. */
+  label?: LabelSpot
+  /** "Bleed on purpose" (BookPhotoSlot.bleed): under Safe margins the photo runs off the edge as designed. */
+  bleed?: boolean
 }
 
 /** One day on a two-quiet page. */
@@ -104,6 +109,8 @@ export interface BookPage {
   seg?: number
   /** The page's position within its segment, 0 based (per-page layouts key on it, 043). */
   segPage?: number
+  /** The book's Edge safety (048, src/book/edge.ts); missing: 'off'. */
+  edge?: EdgeSafety
 }
 
 /**
@@ -217,6 +224,7 @@ function slotFor(v: ItemView, photo: BookPhoto, bookTimes: boolean): PagePhoto {
     focalY: slot?.focal_y ?? DEFAULT_FOCAL,
     zoom: clampZoom(slot?.zoom),
     ...(caption ? { caption } : {}),
+    ...(slot?.bleed ? { bleed: true } : {}),
   }
 }
 
@@ -262,6 +270,8 @@ function badgesOf(blocks: PageBlock[], fallback: AuthorKey[]): AuthorKey[] {
 
 export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | null, fit?: FitFn | null): Pagination {
   const fitWords: FitFn = fit ?? estimateFit
+  // Edge safety (048) changes where things print, so the fitter measures every page with it.
+  const edge = edgeSafety(book.edge_safety)
   // "Show time on all photos" (046); a photo's own show_time overrides it.
   const bookTimes = !!book.show_photo_times
   // Initial badges only for 'badge_colors'; the other settings print none.
@@ -272,7 +282,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
   const push = (p: Omit<BookPage, 'number' | 'side'>) => {
     const number = pages.length + 1
-    const page: BookPage = { ...p, number, side: number % 2 === 1 ? 'right' : 'left' }
+    const page: BookPage = { ...p, number, side: number % 2 === 1 ? 'right' : 'left', edge }
     pages.push(page)
     for (const id of p.itemIds) {
       const list = pagesByItem.get(id) ?? []
@@ -293,6 +303,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     ...p,
     number: pages.length + 1,
     side: nextSide(),
+    edge,
   })
 
   const lastLayout = () => pages[pages.length - 1]?.layout ?? null
@@ -637,23 +648,27 @@ export interface PhotoReading {
 /** DPI and crop loss for every photo on a page, as placed. */
 /**
  * The printed size in inches (with bleed) of the photo in slot `index`: the
- * slot, less the caption line under it on light pages.
+ * slot where it prints under the page's Edge safety (pageSlot() in edge.ts;
+ * bleed is added only on edges it still touches), less the caption line
+ * under it on light pages.
  */
 export function printedSlotInches(book: Book, page: BookPage, index: number): { w: number; h: number } | null {
-  const slot = LAYOUTS[page.layout].slots[index]
+  const slot = pageSlot(page, index)
   if (!slot) return null
   const inches = slotInches(slot, trimInches(book.trim_size), Number(book.bleed_in) || 0)
-  if (!page.photos[index]?.caption || captionPlace(page.layout, index) !== 'under') return inches
+  if (!page.photos[index]?.caption || captionPlace(page.layout, index, slot) !== 'under') return inches
   return { w: inches.w, h: Math.max(0.1, inches.h - CAPTION_BAND_PX / 96) }
 }
 
 /** The photos on a page whose caption is shortened (ellipsis), by index. */
 export function cutCaptions(page: BookPage, measured: boolean): number[] {
-  const slots = LAYOUTS[page.layout].slots
   const out: number[] = []
   page.photos.forEach((p, i) => {
-    const slot = slots[i]
-    if (p.caption && slot && captionCut(p.caption, captionPlace(page.layout, i), slot.w * PAGE_WIDTH_PX, measured)) out.push(i)
+    const slot = pageSlot(page, i)
+    if (!p.caption || !slot) return
+    const place = captionPlace(page.layout, i, slot)
+    const labelX = place === 'corner' ? labelSpot(page.layout, pagePhotoPx(page, i), page.side, page.edge).x : undefined
+    if (captionCut(p.caption, place, slot.w * PAGE_WIDTH_PX, measured, labelX)) out.push(i)
   })
   return out
 }

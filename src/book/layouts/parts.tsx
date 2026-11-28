@@ -2,11 +2,12 @@ import { useContext, type CSSProperties, type ReactNode } from 'react'
 import { MARK_BOLD, MARK_ITALIC, tokenRuns } from '../text'
 import { photoPixels, type AuthorKey } from '../model'
 import type { BookPage, PageBlock, PagePhoto } from '../paginate'
-import { MeasureContext, PageContext, PhotoSourceContext } from './measure'
+import { EdgeContext, MeasureContext, PageContext, PhotoSourceContext } from './measure'
 import { lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
 import { FONT, TYPE, alpha, useAuthorMarks, useBookTheme, type BookPalette } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
 import { CAPTION_BAND_PX, CAPTION_FONT_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
+import { decorAt } from '../edge'
 
 /**
  * Pieces shared by the page layouts. Every value here is copied from the
@@ -57,17 +58,22 @@ function transform(x: number, y: number, r: number, s?: number) {
   return `translate(${x} ${y}) rotate(${r})${s !== undefined ? ` scale(${s})` : ''}`
 }
 
+// Under Edge safety 'strict' a decoration that crosses the 0.25 in line moves just inside it (decorAt() in edge.ts).
+
 /** A sprig. fill mirrors the designs, where some sprigs also set fill. */
 export function Sprig({ x, y, r, s, color, fill = false }: { x: number; y: number; r: number; s?: number; color: string; fill?: boolean }) {
-  return <use href="#bk-sprig" transform={transform(x, y, r, s)} style={fill ? { color, fill: color } : { color }} />
+  const at = decorAt(useContext(EdgeContext), 'sprig', x, y, r, s)
+  return <use href="#bk-sprig" transform={transform(at.x, at.y, r, s)} style={fill ? { color, fill: color } : { color }} />
 }
 
 export function Leaf({ x, y, r, s, color }: { x: number; y: number; r: number; s?: number; color: string }) {
-  return <use href="#bk-leaf" transform={transform(x, y, r, s)} style={{ color }} />
+  const at = decorAt(useContext(EdgeContext), 'leaf', x, y, r, s)
+  return <use href="#bk-leaf" transform={transform(at.x, at.y, r, s)} style={{ color }} />
 }
 
 export function Dot({ x, y, color }: { x: number; y: number; color: string }) {
-  return <circle cx={x} cy={y} r="2.5" fill={color} />
+  const at = decorAt(useContext(EdgeContext), 'dot', x, y)
+  return <circle cx={at.x} cy={at.y} r="2.5" fill={color} />
 }
 
 // ── Header ───────────────────────────────────────────────────────────────────
@@ -367,6 +373,8 @@ export function Photo({
       </div>
     )
   }
+  // Bottom right, LABEL_INSET_PX in, unless BookPageView moved it (Edge safety; the navy panel's top corner).
+  const spot = photo.label ?? { h: 'right', x: LABEL_INSET_PX, v: 'bottom', y: LABEL_INSET_PX }
   return (
     <div style={{ position: 'relative', width, height, flexShrink: 0, overflow: 'hidden', ...style }}>
       <PhotoImage photo={photo} width={width} height={height} />
@@ -376,9 +384,9 @@ export function Photo({
         style={{
           ...line,
           position: 'absolute',
-          right: LABEL_INSET_PX,
-          bottom: LABEL_INSET_PX,
-          maxWidth: Math.max(0, width - 2 * LABEL_INSET_PX),
+          [spot.h]: spot.x,
+          [spot.v]: spot.y,
+          maxWidth: Math.max(0, width - spot.x - LABEL_INSET_PX),
           boxSizing: 'border-box',
           padding: `3px ${LABEL_PAD_X}px`,
           borderRadius: 2,

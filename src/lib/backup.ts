@@ -362,6 +362,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       entry_source: b.entry_source ?? 'journal',
       author_marks: b.author_marks ?? 'colors',
       show_photo_times: b.show_photo_times ?? false,
+      // Edge safety (048): 'off', 'safe' (Safe margins) or 'strict'.
+      edge_safety: b.edge_safety ?? 'off',
       // Photos that belong to the book, not the journal (037). Files are in
       // photos/ at their path, like journal photos.
       book_photos: raw.bookPhotos
@@ -409,6 +411,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             show_time: slot.show_time,
             // A time of day set by hand in the book ("14:35"), in place of the camera's.
             time: slot.time,
+            // "Bleed on purpose" under Edge safety's Safe margins.
+            bleed: slot.bleed,
           })),
           hidden_text: (i.hidden_text ?? []).map((r: any) => ({
             author: sectionAuthorById.get(r.section_id) ?? null,
@@ -1088,7 +1092,7 @@ CREATE INDEX IF NOT EXISTS journal_media_entry_id_idx ON journal_media(entry_id)
 ALTER TABLE journal_media DISABLE ROW LEVEL SECURITY;
 
 -- ============================================
--- BOOK BUILDER (migrations 034, 036 to 041, household only)
+-- BOOK BUILDER (migrations 034, 036 to 048, household only)
 -- ============================================
 
 CREATE TABLE IF NOT EXISTS book_books (
@@ -1111,6 +1115,7 @@ CREATE TABLE IF NOT EXISTS book_books (
   entry_source text NOT NULL DEFAULT 'journal' CHECK (entry_source IN ('journal', 'none')),
   author_marks text NOT NULL DEFAULT 'colors' CHECK (author_marks IN ('badge_colors', 'colors', 'none')),
   show_photo_times boolean NOT NULL DEFAULT false,
+  edge_safety text NOT NULL DEFAULT 'off' CHECK (edge_safety IN ('off', 'safe', 'strict')),
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()

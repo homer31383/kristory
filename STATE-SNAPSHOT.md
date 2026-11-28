@@ -62,14 +62,14 @@ Every other hostname gets the full route table below. `vercel.json` has no domai
 | `/settings` | `Settings` | ✅ | ✅ |
 | `/book` | `BookBuilder` (books list, new-book setup) | ✅ | ✅ |
 | `/book/:bookId` | `BookReview` (contact sheet) | ✅ | ✅ |
-| `/book/:bookId/preview` | `BookPreview` (spread viewer and the book's only editor: panel or bottom sheet with Expand; a tap on any part of a page opens its section, covers, title page and dedication open Book wording (`book_books`); `?page=N`, `?edit=<item id>`, `&photo=<id>`; no Layout) | ✅ | ✅ |
+| `/book/:bookId/preview` | `BookPreview` (spread viewer and the book's only editor: panel or bottom sheet with Expand; a tap on any part of a page opens its section, covers, title page and dedication open Book wording (`book_books`); Safe line toggle (screen only, `sessionStorage`); `?page=N`, `?edit=<item id>`, `&photo=<id>`; no Layout) | ✅ | ✅ |
 | `/book/:bookId/print` | `BookPrint` (7 x 7 in sheets for Save as PDF, no Layout) | ✅ | ✅ |
 | `/book/:bookId/entry/:itemId` | `EntryRedirect` (old links: redirects to `/book/:bookId/preview?edit=<item id>`; the standalone editor was removed) | ✅ | ✅ |
 | `/book/:bookId/add-entries` | `BookAddEntries` (pick journal days into the book, any book including blank ones; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/proofread` | `BookProofread` (spelling in everything the book prints, suggestions saved to the book only, Ignore and Add to dictionary; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/import` | `BookImport` (batch photo import from the device: EXIF dates, pages per day, Photos per page (Auto, 1, 2, 3, 4, 6), Undated pile, duplicate flags, exact copies already in this book never imported again (missing camera time and details filled in on `book_photos`, only where empty), storage estimate, per-photo summary; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/crops` | `BookCrops` (every placed photo, flagged first; tap opens the preview panel with that photo; no Layout) | ✅ | ✅ |
-| `/book/:bookId/settings` | `BookSettings` (name, range, authors, page limit, printed wording with live preview, delete) | ✅ | ✅ |
+| `/book/:bookId/settings` | `BookSettings` (name, range, authors, page limit, printed wording with live preview, Edge safety with sample pages, delete) | ✅ | ✅ |
 
 `RequireAuth` shows the sign-in screen until a household member is signed in and matched to a `users` row (it also calls `rpc('is_household')`). The session persists in localStorage (`kristory-auth`). Sign out is in Settings > Account; it calls `supabase.removeAllChannels()` and the React Query cache is cleared.
 
@@ -263,6 +263,7 @@ All app tables run with **RLS disabled** (no Supabase Auth; the client is truste
 - `book_books.entry_source text NOT NULL DEFAULT 'journal' CHECK IN ('journal','none')` (037).
 - **`book_dictionary`** (047, 2026-11-28): `id uuid PK`, `word text NOT NULL CHECK (word = lower(word) AND length 1 to 64)`, `book_id → book_books CASCADE` (null: the household dictionary; set: ignored in that book), `added_by → users SET NULL`, `created_at`, `UNIQUE NULLS NOT DISTINCT (word, book_id)`. Household RLS (`household_only`); authenticated select, insert, delete; service_role select; truncate, references, trigger revoked from authenticated, anon, public. Seeded with the household's names. Backup: `spelling_dictionary` and each book's `ignored_words`.
 - `book_books.author_marks text NOT NULL DEFAULT 'colors' CHECK IN ('badge_colors','colors','none')` (038, constraint `book_books_author_marks_check`).
+- `book_books.edge_safety text NOT NULL DEFAULT 'off' CHECK IN ('off','safe','strict')` (048, 2026-11-28, constraint `book_books_edge_safety_check`; applied by hand on the live database). Existing books stay 'off'; the app creates new books with 'safe'. A photo's "Bleed on purpose" is `bleed: true` on its slot in `book_items.photo_ids` (jsonb, no migration).
 - All three tables: RLS on, `household_only` policy, anon revoked, `select, insert, update, delete` to `authenticated, service_role`; truncate, references, trigger revoked.
 - **`035_book_revoke_extra.sql`** (2026-10-30): revokes truncate, references, trigger on both tables from authenticated, anon, public. Applied by hand on the live database first; idempotent.
 - Pages are not stored; `src/book/paginate.ts` computes them. Layout components: `src/book/layouts/` (from `docs/book-layouts/*.dc.html`); catalog and `chooseLayout()`: `src/book/catalog.ts`.

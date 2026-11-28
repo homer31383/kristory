@@ -1,17 +1,20 @@
 import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
 import { pad } from './style'
 import { useBookTheme } from '../tokens'
+import { fitFrame } from '../edge'
 
 /** NavyFrame.dc.html: navy, one framed portrait with a caption. */
 export default function NavyFrame({ page }: LayoutProps) {
   const { color: COLOR, bg: BG, shade: SHADE } = useBookTheme()
+  // Edge safety: the text box ends 0.25 in above the trim (edge.ts).
+  const f = fitFrame(page.edge, 40)
   return (
     <PageFrame background={BG.navy()} color={COLOR.cream}>
       <Decor>
         <Sprig x={566} y={616} r={-12} s={0.9} color={COLOR.teal} />
         <Leaf x={618} y={620} r={24} color={COLOR.gold} />
       </Decor>
-      <div data-fit-box="" style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: pad(page.side, 40, 40), display: 'flex', flexDirection: 'column' }}>
+      <div data-fit-box="" style={{ position: 'relative', height: f.height, boxSizing: 'border-box', padding: pad(page.side, 40, f.bottom), display: 'flex', flexDirection: 'column' }}>
         <EntryHeader entryDate={page.entryDate} heading={page.heading} dateLine={page.dateLine} badges={page.badges} tone="dark" />
         <div style={{ display: 'flex', gap: 30, marginTop: 8 }}>
           <div style={{ background: COLOR.ivory, padding: 8, boxShadow: `0 12px 30px ${SHADE.shadowDeep}`, alignSelf: 'flex-start' }}>

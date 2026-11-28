@@ -17,6 +17,7 @@ import { usePageEdits } from '../book/editor/usePageEdits'
 import { UndoToast } from '../book/UndoToast'
 import { regionOf, selectorsFor, targetFor, type Attrs, type PanelTarget } from '../book/editor/regions'
 import { lazyRetry } from '../lib/lazyRetry'
+import { SafeLine } from '../book/SafeLine'
 
 // The edit panel (photo selector, crop, layout, caption, text) loads only when a page is edited.
 const ItemEditorPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.ItemEditorPanel })))
@@ -69,6 +70,7 @@ const isTyping = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest
 /** Height of the Edit button row under the pages. */
 const EDIT_ROW = 34
 /** The panel's size choice (normal or expanded), kept for the session. */
+const SAFE_LINE_KEY = 'kristory-book-safe-line'
 const EXPANDED_KEY = 'kristory-book-panel-expanded'
 const GOLD = '#D4A24C'
 /** A pointer that moves further than this (screen px) between down and click is a drag or a swipe, not a tap. */
@@ -143,6 +145,12 @@ export default function BookPreview() {
   const tapAt = useRef<{ x: number; y: number; target: Element } | null>(null)
   const dragMoved = useRef(false)
   const [expanded, setExpandedState] = useState(() => sessionStorage.getItem(EXPANDED_KEY) === '1')
+  // Edge safety: the 0.25 in safe line over every page and cover (screen only), remembered for the session.
+  const [safeLine, setSafeLineState] = useState(() => sessionStorage.getItem(SAFE_LINE_KEY) === '1')
+  const setSafeLine = (v: boolean) => {
+    setSafeLineState(v)
+    sessionStorage.setItem(SAFE_LINE_KEY, v ? '1' : '0')
+  }
   const setExpanded = (v: boolean) => {
     setExpandedState(v)
     sessionStorage.setItem(EXPANDED_KEY, v ? '1' : '0')
@@ -436,11 +444,28 @@ export default function BookPreview() {
     <div style={{ flex: mini ? '0 0 auto' : 1, height: mini ? 170 : undefined, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', paddingTop: mini ? 8 : 0 }}>
       <div style={{ display: mini ? 'none' : 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '10px 16px' }}>
         <button onClick={() => navigate(`/book/${book.id}`)} style={chip(false)}>Back</button>
-        <strong style={{ fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{book.title}</strong>
-        <span style={{ fontSize: 12, opacity: 0.7 }}>
-          {pagination?.pages.length ?? 0} pages{measured ? '' : ', estimating'}
-        </span>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' }}>
+        {/* The title gives way (ellipsis) before the row wraps, so a phone keeps one toolbar row. */}
+        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 10 }}>
+          <strong style={{ fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{book.title}</strong>
+          <span style={{ fontSize: 12, opacity: 0.7, whiteSpace: 'nowrap', flexShrink: 0 }}>
+            {pagination?.pages.length ?? 0} pages{measured ? '' : ', estimating'}
+          </span>
+        </div>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+          <button
+            onClick={() => setSafeLine(!safeLine)}
+            style={chip(safeLine)}
+            aria-pressed={safeLine}
+            aria-label="Safe line"
+            title="Show the 0.25 in safe line (and 0.5 in from the binding for photos) on every page"
+            data-safe-toggle
+          >
+            <span className="hidden md:inline">Safe line</span>
+            {/* A phone shows a dashed square: the words do not fit beside Cover A B. */}
+            <svg className="block md:hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <rect x="1.5" y="1.5" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2" />
+            </svg>
+          </button>
           <span style={{ fontSize: 12, opacity: 0.7 }}>Cover</span>
           <button onClick={() => setStyle('a')} style={chip(style === 'a')}>A</button>
           <button onClick={() => setStyle('b')} style={chip(style === 'b')}>B</button>
@@ -492,7 +517,12 @@ export default function BookPreview() {
                         boxShadow: s ? (isEditing ? `0 0 0 2px ${GOLD}, 0 2px 12px rgba(0,0,0,0.45)` : '0 2px 12px rgba(0,0,0,0.45)') : 'none',
                       }}
                     >
-                      {s && <div style={{ width: PAGE_PX, height: PAGE_PX, transform: `scale(${scale})`, transformOrigin: '0 0' }}>{s.node}</div>}
+                      {s && (
+                        <div style={{ position: 'relative', width: PAGE_PX, height: PAGE_PX, transform: `scale(${scale})`, transformOrigin: '0 0' }}>
+                          {s.node}
+                          {safeLine && <SafeLine side={s.page?.side ?? null} />}
+                        </div>
+                      )}
                     </div>
                     <div style={{ height: EDIT_ROW - 6, display: mini ? 'none' : 'flex', alignItems: 'center' }}>
                       {target && (

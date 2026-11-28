@@ -20,6 +20,7 @@ import { remapCoverChoice } from '../book/cover'
 import { readTakenAt, withTakenAt } from '../lib/exifTime'
 import type { AddPlan } from '../book/addEntries'
 import type { KeyMove } from '../book/reorder'
+import { NEW_BOOK_EDGE } from '../book/edge'
 
 export const BOOK_ENTRY_SELECT =
   'id, entry_date, ' +
@@ -126,7 +127,7 @@ export function useBook(bookId: string | undefined) {
 
 export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' | 'include_authors' | 'trim_size' | 'page_limit'> &
   Partial<BookWording> &
-  Partial<Pick<Book, 'entry_source'>>
+  Partial<Pick<Book, 'entry_source' | 'edge_safety'>>
 
 /**
  * The words a book prints on its covers, title page and dedication (036),
@@ -134,7 +135,7 @@ export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' |
  */
 export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'author_marks'>
 
-/** Creates the book, then drafts one item per entry. */
+/** Creates the book (with Safe margins unless told otherwise), then drafts one item per entry. */
 export function useCreateBook() {
   const queryClient = useQueryClient()
   const { user } = useUser()
@@ -142,7 +143,8 @@ export function useCreateBook() {
     mutationFn: async (input: NewBook) => {
       const { data, error } = await supabase
         .from('book_books')
-        .insert({ ...input, created_by: user?.id ?? null })
+        // New books start with Safe margins (Edge safety, 048); books from before keep Off.
+        .insert({ edge_safety: NEW_BOOK_EDGE, ...input, created_by: user?.id ?? null })
         .select()
         .single()
       if (error) throw error

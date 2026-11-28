@@ -10,6 +10,8 @@ import type { BookPhoto } from '../book/model'
 import { bookDateLine } from '../book/layouts/cover'
 import { WordingFields, WordingPreview } from '../book/WordingForm'
 import { ThumbBackfill } from '../book/ThumbBackfill'
+import { EdgeSafetyCard } from '../book/EdgeSafetyCard'
+import { edgeSafety, type EdgeSafety } from '../book/edge'
 import type { Book, BookAuthors } from '../types'
 
 const inputStyle = {
@@ -62,6 +64,9 @@ function SettingsForm({
   const [pageLimit, setPageLimit] = useState(book.page_limit)
   const [wording, setWording] = useState<BookWording>(() => wordingOf(book))
   const [photoTimes, setPhotoTimes] = useState(!!book.show_photo_times)
+  // Edge safety (048): saved with the form; the previews show it as chosen.
+  const [edge, setEdge] = useState<EdgeSafety>(() => edgeSafety(book.edge_safety))
+  const samplePhoto = useMemo(() => views.find((v) => v.item.included && v.photos.length > 0)?.photos[0]?.photo ?? null, [views])
   // How many of the included photos have a time: a capture time (046 journal uploads, imports, the photo tray) or one set by hand.
   const timed = useMemo(() => {
     const photos = new Map(views.filter((v) => v.item.included).flatMap((v) => v.photos.map((p) => [p.photo.id, p] as const)))
@@ -99,8 +104,8 @@ function SettingsForm({
     if (!coverData) return null
     const drawn = buildCoverData({ ...book, cover_choice: withCoverPhotos(book.cover_choice, coverPick) }, views, allPhotos)
     const words = bookWording({ ...book, ...wording, title: title.trim() || book.title, date_from: draftFrom, date_to: draftTo })
-    return { cover: { ...drawn.cover, ...words }, style: drawn.style }
-  }, [coverData, book, coverPick, views, allPhotos, wording, title, draftFrom, draftTo])
+    return { cover: { ...drawn.cover, ...words, edge }, style: drawn.style }
+  }, [coverData, book, coverPick, views, allPhotos, wording, title, draftFrom, draftTo, edge])
 
   const save = () => {
     setError(null)
@@ -122,6 +127,7 @@ function SettingsForm({
           author_marks: wording.author_marks,
           cover_choice: withCoverPhotos(book.cover_choice, coverPick),
           show_photo_times: photoTimes,
+          edge_safety: edge,
         },
       },
       {
@@ -233,6 +239,13 @@ function SettingsForm({
           {timed.all > 0 && ` ${timed.withTime} of the ${timed.all} photos in this book have a time; the others print none.`}
         </p>
       </div>
+
+      {preview && (
+        <div className="rounded-xl border p-4 mb-4 space-y-2" style={cardStyle}>
+          <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Edge safety</h2>
+          <EdgeSafetyCard value={edge} onChange={setEdge} cover={preview.cover} photo={samplePhoto} />
+        </div>
+      )}
 
       {error && <p className="text-xs mb-2" style={{ color: '#E0504A' }}>{error}</p>}
       <div className="flex gap-2">

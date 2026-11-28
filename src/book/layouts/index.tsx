@@ -3,9 +3,10 @@ import type { LayoutId } from '../catalog'
 import type { BookPage } from '../paginate'
 import type { LayoutProps } from './parts'
 import type { CoverData } from './cover'
-import { PageContext } from './measure'
+import { EdgeContext, PageContext } from './measure'
 import { matTone } from '../catalog'
 import { captionPlace } from '../captions'
+import { edgeSafety, labelSpot, pagePhotoPx, pageSlot } from '../edge'
 import { AuthorMarksContext, BookThemeContext, bookTheme, type CoverStyle } from '../tokens'
 import BandText from './BandText'
 import BackCover from './BackCover'
@@ -58,10 +59,21 @@ const PAGE_COMPONENTS: Partial<Record<LayoutId, ComponentType<LayoutProps>>> = {
   'navy-panel': NavyPanel,
 }
 
-/** The page with each captioned photo told where its caption goes (captionPlace()). */
+/**
+ * The page with each captioned photo told where its caption goes
+ * (captionPlace()), and a corner label which corner and how far in
+ * (labelSpot()), both from where the photo prints under Edge safety.
+ */
 function withCaptionPlaces(page: BookPage): BookPage {
   if (!page.photos.some((p) => p.caption)) return page
-  return { ...page, photos: page.photos.map((p, i) => (p.caption ? { ...p, captionAt: captionPlace(page.layout, i) } : p)) }
+  return {
+    ...page,
+    photos: page.photos.map((p, i) => {
+      if (!p.caption) return p
+      const captionAt = captionPlace(page.layout, i, pageSlot(page, i))
+      return captionAt === 'corner' ? { ...p, captionAt, label: labelSpot(page.layout, pagePhotoPx(page, i), page.side, page.edge) } : { ...p, captionAt }
+    }),
+  }
 }
 
 /** One interior page at 672 x 672 px. */
@@ -69,6 +81,7 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
   const Component = PAGE_COMPONENTS[page.layout] ?? Blank
   return (
     <BookThemeContext.Provider value={bookTheme(cover.theme)}>
+      <EdgeContext.Provider value={edgeSafety(page.edge ?? cover.edge)}>
       <AuthorMarksContext.Provider value={cover.marks}>
       {page.layout === 'title' ? (
         <Title cover={cover} />
@@ -80,6 +93,7 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
         </PageContext.Provider>
       )}
       </AuthorMarksContext.Provider>
+      </EdgeContext.Provider>
     </BookThemeContext.Provider>
   )
 }
@@ -94,7 +108,9 @@ export function BookCoverView({ which, style, cover }: { which: 'front' | 'back'
       : which === 'front' ? <CoverScript cover={cover} /> : <BackScript cover={cover} />
   return (
     <BookThemeContext.Provider value={bookTheme(cover.theme)}>
-      <AuthorMarksContext.Provider value={cover.marks}>{view}</AuthorMarksContext.Provider>
+      <EdgeContext.Provider value={edgeSafety(cover.edge)}>
+        <AuthorMarksContext.Provider value={cover.marks}>{view}</AuthorMarksContext.Provider>
+      </EdgeContext.Provider>
     </BookThemeContext.Provider>
   )
 }

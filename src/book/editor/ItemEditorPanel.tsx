@@ -11,6 +11,8 @@ import type { Pagination } from '../paginate'
 import { heroIdFor, isBookPhotoId, type BookEntry, type BookPhoto, type ItemView } from '../model'
 import { applyCrops, itemFlags, itemPages, rewriteHidden } from '../editing'
 import { PhotoCaption } from './PhotoCaption'
+import { EdgeBleed } from './EdgeBleed'
+import { edgeSafety } from '../edge'
 import { AddPhotos, Banner, CropPanel, CustomFields, LayoutPicker, PhotoSelector, Section, TextEditor, smallButton, type CopyActions } from './parts'
 import { CopyEditor } from './TextCopy'
 import { keepCopy, revertCopy, saveCopy, takeJournal } from '../textCopy'
@@ -34,7 +36,8 @@ import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
  * The book's only editor: every control for one book item, shown in the
  * preview's edit panel (/book/:bookId/preview?edit=<item id>). In order:
  * flags, the photo selector, the selected photo's crop directly below it,
- * layout, caption, include and done, the position in the book (Move
+ * its Edge safety mark ("Bleed on purpose", only where it applies), its
+ * caption and time, layout, caption, include and done, the position in the book (Move
  * earlier, Move later, Move to...), the text (hide passages and Edit text
  * for a book-only copy (042), or a custom page's own fields), photos to add, and Delete for a custom page. The draft
  * (useItemDraft) belongs to the caller, which also shows the live pages.
@@ -261,6 +264,16 @@ export function ItemEditorPanel({
           onChange={(c) => draft.setCrop(selected, c)}
           book={book}
           isHero={slots[0]?.photo_id === selected}
+        />
+      )}
+
+      {selected && selectedSlot && (
+        <EdgeBleed
+          edge={edgeSafety(book.edge_safety)}
+          page={selPage}
+          photoId={selected}
+          slot={selectedSlot}
+          onChange={(next) => edit((f) => ({ ...f, photo_ids: f.photo_ids.map((s) => (s.photo_id === selected ? next(s) : s)) }))}
         />
       )}
 

@@ -1,5 +1,5 @@
 import type { BookPhotoSlot } from '../types'
-import { LAYOUTS, matTone, type LayoutId } from './catalog'
+import { LAYOUTS, matTone, type LayoutId, type SlotRect } from './catalog'
 import type { BookPhoto } from './model'
 import { cleanText } from './str'
 
@@ -132,17 +132,23 @@ export type CaptionPlace = 'under' | 'corner'
 /**
  * The caption's place for the photo in slot `index` of a layout: under it on
  * light pages, unless the photo runs to the bottom trim (the line would sit
- * at the page edge); in the corner everywhere else.
+ * at the page edge); in the corner everywhere else. `slot` is where the
+ * photo prints when Edge safety moved it (pageSlot() in edge.ts); missing,
+ * the layout's own slot.
  */
-export function captionPlace(layout: LayoutId, index: number): CaptionPlace {
+export function captionPlace(layout: LayoutId, index: number, slot?: SlotRect | null): CaptionPlace {
   if (matTone(layout) !== 'light') return 'corner'
-  const slot = LAYOUTS[layout].slots[index]
-  return slot && slot.y + slot.h > 0.97 ? 'corner' : 'under'
+  const s = slot ?? LAYOUTS[layout].slots[index]
+  return s && s.y + s.h > 0.97 ? 'corner' : 'under'
 }
 
-/** How wide a caption may be on a photo of this width (page px). */
-export function captionRoom(place: CaptionPlace, photoWidth: number): number {
-  return place === 'under' ? photoWidth : Math.max(0, photoWidth - 2 * LABEL_INSET_PX - 2 * LABEL_PAD_X)
+/**
+ * How wide a caption may be on a photo of this width (page px). A corner
+ * label keeps LABEL_INSET_PX on the far side; `labelX` is its distance from
+ * its own side (larger when Edge safety moves it in from the trim).
+ */
+export function captionRoom(place: CaptionPlace, photoWidth: number, labelX = LABEL_INSET_PX): number {
+  return place === 'under' ? photoWidth : Math.max(0, photoWidth - labelX - LABEL_INSET_PX - 2 * LABEL_PAD_X)
 }
 
 export const CAPTION_CSS_FONT = `italic 400 ${CAPTION_FONT_PX}px Lora`
@@ -171,6 +177,6 @@ export function captionWidth(text: string, measured: boolean): number {
 }
 
 /** Whether a caption is shortened (ellipsis) on a photo of this width. */
-export function captionCut(text: string, place: CaptionPlace, photoWidth: number, measured: boolean): boolean {
-  return captionWidth(text, measured) > captionRoom(place, photoWidth) + 0.5
+export function captionCut(text: string, place: CaptionPlace, photoWidth: number, measured: boolean, labelX = LABEL_INSET_PX): boolean {
+  return captionWidth(text, measured) > captionRoom(place, photoWidth, labelX) + 0.5
 }

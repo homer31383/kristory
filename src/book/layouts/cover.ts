@@ -1,6 +1,7 @@
 import { differenceInCalendarDays, format, parse } from 'date-fns'
 import type { PagePhoto } from '../paginate'
 import type { AuthorMarks } from '../tokens'
+import type { EdgeSafety } from '../edge'
 
 /** What the title page, dedication and covers show. Built in src/book/cover.ts. */
 export interface CoverData {
@@ -25,6 +26,8 @@ export interface CoverData {
   backStrength?: number
   /** The back cover line. */
   backQuote: string
+  /** The book's Edge safety (048); missing: 'off'. Strict brings the faint cover photo and the decorations inside the 0.25 in line. */
+  edge?: EdgeSafety
 }
 
 /** The faint cover photo's strength (percent opacity) before anyone sets one, and the most it may be. */

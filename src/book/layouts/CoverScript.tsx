@@ -1,9 +1,10 @@
 import { useContext } from 'react'
-import { PhotoSourceContext } from './measure'
+import { EdgeContext, PhotoSourceContext } from './measure'
 import { COVER_STRENGTH_DEFAULT, type CoverData } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Sprig } from './parts'
 import { balance, lengthScale, photoUrl, splitWordmark } from './style'
 import { FONT, alpha, useBookTheme } from '../tokens'
+import { photoRectPx } from '../edge'
 
 /**
  * CoverScript.dc.html: cover option B, front. Navy, flowing script, a faint
@@ -12,6 +13,8 @@ import { FONT, alpha, useBookTheme } from '../tokens'
 export default function CoverScript({ cover }: { cover: CoverData }) {
   const { color: COLOR, bg: BG } = useBookTheme()
   const source = useContext(PhotoSourceContext)
+  // Edge safety Strict (edge.ts): the faint photo keeps 0.25 in from the trim, navy around it; otherwise the whole cover.
+  const box = photoRectPx('cover-b', 0, 'right', useContext(EdgeContext))!
   const photo = cover.frontPhoto
   // Book settings: how strongly the faint photo shows (0 prints none).
   const strength = cover.frontStrength ?? COVER_STRENGTH_DEFAULT
@@ -28,10 +31,10 @@ export default function CoverScript({ cover }: { cover: CoverData }) {
           aria-hidden="true"
           style={{
             position: 'absolute',
-            left: 0,
-            top: 0,
-            width: 672,
-            height: 672,
+            left: box.x,
+            top: box.y,
+            width: box.w,
+            height: box.h,
             objectFit: 'cover',
             objectPosition: `${Math.round(photo.focalX * 100)}% ${Math.round(photo.focalY * 100)}%`,
             filter: 'grayscale(1) brightness(0.62) contrast(1.15)',

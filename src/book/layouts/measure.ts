@@ -1,5 +1,6 @@
 import { createContext } from 'react'
 import type { MatTone } from '../tokens'
+import type { EdgeSafety } from '../edge'
 
 /**
  * True while src/book/fit.tsx renders a page offscreen to measure its text.
@@ -22,3 +23,10 @@ export const PageContext = createContext<{ textScale: number; mat: MatTone }>({ 
  */
 export type PhotoSource = 'print' | 'screen'
 export const PhotoSourceContext = createContext<PhotoSource>('print')
+
+/**
+ * The book's Edge safety (048, src/book/edge.ts), set by BookPageView (from
+ * the page) and BookCoverView (from the cover data), for parts that do not
+ * get the page: decorations move inside the 0.25 in line under 'strict'.
+ */
+export const EdgeContext = createContext<EdgeSafety>('off')

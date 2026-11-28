@@ -339,7 +339,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const cropOfSlot = (s: BookPhotoSlot) => canonJson([s.focal_x ?? 0.5, s.focal_y ?? 0.5, s.zoom ?? 1])
 const placeOfSlot = (s: BookPhotoSlot) => canonJson([s.page ?? null, s.full ?? null, s.seg ?? null])
 
-/** How the photos differ from `from` to `to`, in words: added, removed, moved, crops, captions. */
+/** How the photos differ from `from` to `to`, in words: added, removed, moved, crops, captions, times, bleed marks. */
 export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string | null {
   const a = new Map(from.map((s, k) => [s.photo_id, { s, k }]))
   const b = new Map(to.map((s, k) => [s.photo_id, { s, k }]))
@@ -349,6 +349,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
   let crops = 0
   let captions = 0
   let times = 0
+  let bleeds = 0
   const keptA = from.filter((s) => b.has(s.photo_id)).map((s) => s.photo_id)
   const keptB = to.filter((s) => a.has(s.photo_id)).map((s) => s.photo_id)
   for (const [id, { s }] of a) {
@@ -358,6 +359,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     if (cropOfSlot(s) !== cropOfSlot(t)) crops++
     if ((s.caption ?? '') !== (t.caption ?? '') || (s.show_time ?? null) !== (t.show_time ?? null)) captions++
     if ((s.time ?? null) !== (t.time ?? null)) times++
+    if (!!s.bleed !== !!t.bleed) bleeds++
   }
   const parts = [
     added && `${plural(added, 'photo')} added`,
@@ -366,6 +368,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     crops && plural(crops, 'crop'),
     captions && plural(captions, 'caption'),
     times && `${plural(times, 'time')} set`,
+    bleeds && `${plural(bleeds, 'bleed mark')} changed`,
   ].filter(Boolean) as string[]
   return parts.length ? parts.join(', ') : null
 }

@@ -43,6 +43,8 @@ function signature(page: BookPage): string {
       // Not the page number, side or chapter: they only change the one-line
       // folio, so a renumbered book still hits the cache.
       l: page.layout,
+      // Edge safety (048) moves the text box's bottom and photo sizes; the page side does not change the text's room.
+      e: page.edge ?? 'off',
       p: page.photos.length,
       // Captions sit inside their photo slots, so they never take the text's room; measured anyway.
       pc: page.photos.map((x) => x.caption ?? null),
