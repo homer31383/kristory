@@ -1,6 +1,7 @@
 import type { Book, BookAuthors, BookItem, BookPhotoRow, BookPhotoSlot, BookTextCopy, EntryPhoto } from '../types'
 import { hiddenTextChanged, sectionRich, tokensText, visibleTokens, wordCount, type RichText, type Token } from './text'
 import { journalChangedSince } from './textCopy'
+import { resolveBreaks, splitSegments, type BreakState } from './breaks'
 
 // ── What the book reads from the journal ────────────────────────────────────
 
@@ -176,6 +177,20 @@ export interface ItemView {
   edited: boolean
   /** Some copy was made from journal text that has since changed. */
   copyChanged: boolean
+  /** Page breaks (044) against the sections' active texts: in force, and lost. */
+  breaks: BreakState
+  /**
+   * The text of each segment in force, in reading order (segment 0 first,
+   * always present). Without breaks, one segment with every section.
+   */
+  segments: ItemSegment[]
+}
+
+/** One segment's share of the item's text: its sections with only their tokens in the segment. */
+export interface ItemSegment {
+  seg: number
+  sections: ItemSectionView[]
+  words: number
 }
 
 const FOOD_CATEGORIES = new Set(['restaurants', 'home cooking'])
@@ -288,6 +303,13 @@ export function buildItemView(
     }
   })
 
+  // Page breaks (044) cut the sections into segments.
+  const breaks = resolveBreaks(item.page_breaks, sections.map((x) => ({ id: x.section.id, text: x.text })))
+  const segments: ItemSegment[] = splitSegments(sections, breaks.applied).map((sg) => {
+    const segSections = sg.parts.map(({ view: x, tokens }) => ({ ...x, tokens, visible: tokensText(tokens), words: tokens.length }))
+    return { seg: sg.seg, sections: segSections, words: segSections.reduce((n, x) => n + x.words, 0) }
+  })
+
   const photos = item.photo_ids
     .map((slot) => ({ slot, photo: photoById.get(slot.photo_id) }))
     .filter((x): x is { slot: BookPhotoSlot; photo: BookPhoto } => !!x.photo)
@@ -310,6 +332,8 @@ export function buildItemView(
     textChanged: sections.some((s) => s.changed),
     edited: sections.some((s) => !!s.copy),
     copyChanged: sections.some((s) => s.journalChanged),
+    breaks,
+    segments,
   }
 }
 

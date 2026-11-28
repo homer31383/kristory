@@ -15,6 +15,8 @@ export type Fields = Pick<
   | 'hidden_text'
   | 'text_copy'
   | 'page_layouts'
+  | 'page_breaks'
+  | 'seg_captions'
   | 'layout_override'
   | 'caption_override'
   | 'custom_date'
@@ -30,6 +32,8 @@ export const fieldsOf = (i: BookItem): Fields => ({
   hidden_text: i.hidden_text,
   text_copy: i.text_copy ?? [],
   page_layouts: i.page_layouts ?? [],
+  page_breaks: i.page_breaks ?? [],
+  seg_captions: i.seg_captions ?? [],
   layout_override: i.layout_override,
   caption_override: i.caption_override,
   custom_date: i.custom_date,

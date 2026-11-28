@@ -376,6 +376,11 @@ export interface BookPhotoSlot {
   page?: number
   /** Made with "Make full page": alone on its page, printed as a full photo. */
   full?: boolean
+  /**
+   * Which segment of the item the photo belongs to (044, page breaks): 0 is
+   * the text before the first break; `page` then counts within the segment.
+   */
+  seg?: number
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */
@@ -416,6 +421,26 @@ export interface BookPageLayout {
   of: number
 }
 
+/**
+ * A page break in the book's text (044, book_items.page_breaks), in reading
+ * order: break i starts segment i + 1. `offset` points into the section's
+ * active text (the book-only copy when there is one, else the journal text)
+ * at the start of a word; when the text changes it is found again by
+ * `snippet`, and is lost (not used, flagged) when it cannot be.
+ */
+export interface BookPageBreak {
+  section_id: string
+  offset: number
+  snippet: string
+  source_hash: string
+}
+
+/** An optional caption for segment `seg` (1 and up; segment 0 uses caption_override). */
+export interface BookSegCaption {
+  seg: number
+  caption: string
+}
+
 export type BookItemKind = 'entry' | 'custom'
 /** A custom item is a page (text and/or photos) or a chapter divider. */
 export type BookCustomStyle = 'page' | 'chapter'
@@ -449,6 +474,10 @@ export interface BookItem {
   text_copy: BookTextCopy[]
   /** 043: layouts picked by hand for pages after the first. */
   page_layouts: BookPageLayout[]
+  /** 044: page breaks in the book's text, in reading order. */
+  page_breaks: BookPageBreak[]
+  /** 044: captions for segments after the first. */
+  seg_captions: BookSegCaption[]
   layout_override: string | null
   caption_override: string | null
   pin_side: 'left' | 'right' | null

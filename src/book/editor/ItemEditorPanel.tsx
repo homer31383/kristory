@@ -20,6 +20,9 @@ import { PageLayoutPicker, PausedLayoutsBanner } from './PageLayouts'
 import { isPhotoOnlyPage, pageLayoutAt, setPageLayout } from '../pageLayouts'
 import { paginate } from '../paginate'
 import { isPlacedByHand, pageOf } from '../photoPages'
+import { addBreak, reanchorBreaks, removeBreak, segCaption, segOf, setSegCaption, sortBySeg } from '../breaks'
+import { sectionRich } from '../text'
+import { PageBreaks } from './PageBreaks'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 /**
@@ -94,8 +97,12 @@ export function ItemEditorPanel({
 
   // With photos placed by hand, a new photo joins the selected photo's page.
   const selectedSlot = slots.find((s) => s.photo_id === selected)
+  // Page breaks (044): the selected photo's segment; a new photo joins it.
+  const selPage = selected ? pages.find((p) => p.photoIds.includes(selected)) : undefined
+  const selSeg = selPage?.seg ?? (selectedSlot ? segOf(selectedSlot) : 0)
+  const segged = (s: BookPhotoSlot): BookPhotoSlot => (selSeg ? { ...s, seg: selSeg } : s)
   const placedNear = (photoId: string): BookPhotoSlot =>
-    isPlacedByHand(slots) ? { photo_id: photoId, page: selectedSlot ? pageOf(selectedSlot) : 0 } : { photo_id: photoId }
+    segged(isPlacedByHand(slots) ? { photo_id: photoId, page: selectedSlot ? pageOf(selectedSlot) : 0 } : { photo_id: photoId })
   const setSlots = (next: BookPhotoSlot[]) => edit((f) => ({ ...f, photo_ids: next, hero_photo_id: heroIdFor(next) }))
   const move = (from: number, to: number) => {
     if (to < 0 || to >= slots.length || from === to) return
@@ -106,22 +113,27 @@ export function ItemEditorPanel({
   }
   const addPhoto = (photo: BookPhoto) => {
     if (used.has(photo.id)) return
-    setSlots([...slots, placedNear(photo.id)])
+    setSlots(sortBySeg([...slots, placedNear(photo.id)]))
     onSelect(photo.id)
     if (!isBookPhotoId(photo.id) && (!photo.width || !photo.height)) ensurePhotoSize(photo).then(() => invalidateBookPhotos(queryClient))
   }
   // Per-page layouts (043): the picker works on the page of the selected photo; the first page uses layout_override.
+  // Pages are counted within the selected photo's segment (044).
   const layoutState = pagination?.layoutsByItem.get(itemId)
-  const pageIndex = selected ? Math.max(0, pages.findIndex((p) => p.photoIds.includes(selected))) : 0
-  const laterPage = pageIndex >= 1 && pages[pageIndex] && isPhotoOnlyPage(pages[pageIndex]) ? pages[pageIndex] : null
-  const laterPick = laterPage ? pageLayoutAt(layoutState, 0, pageIndex)?.layout ?? null : null
+  const segPages = pages.filter((p) => (p.seg ?? 0) === selSeg)
+  const segmented = (view?.segments.length ?? 1) > 1
+  const pageIndex = selPage?.segPage ?? 0
+  const laterPage = pageIndex >= 1 && segPages[pageIndex] && isPhotoOnlyPage(segPages[pageIndex]) ? segPages[pageIndex] : null
+  const laterPick = laterPage ? pageLayoutAt(layoutState, selSeg, pageIndex)?.layout ?? null : null
   const autoPage = (() => {
     if (!laterPage || !view) return null
     if (!laterPick) return laterPage
-    const v = { ...view, item: { ...view.item, included: true, page_layouts: setPageLayout(view.item.page_layouts ?? [], 0, pageIndex, null, pages.length) } }
-    const own = paginate(book, [v], null, fit).pages.filter((p) => p.itemIds.includes(itemId))
+    const v = { ...view, item: { ...view.item, included: true, page_layouts: setPageLayout(view.item.page_layouts ?? [], selSeg, pageIndex, null, segPages.length) } }
+    const own = paginate(book, [v], null, fit).pages.filter((p) => p.itemIds.includes(itemId) && (p.seg ?? 0) === selSeg)
     return own[pageIndex] ? applyCrops(own[pageIndex], crops) : null
   })()
+  const firstPick = selSeg === 0 ? (isEntryLayout(current.layout_override) ? current.layout_override : null) : pageLayoutAt(layoutState, selSeg, 0)?.layout ?? null
+  const sectionTexts = (view?.sections ?? []).map((s) => ({ id: s.section.id, text: s.text }))
 
   // A custom page's date also moves it to that day (saved at once).
   const setCustomDate = (value: string | null) => {
@@ -146,8 +158,10 @@ export function ItemEditorPanel({
   }
   const copyActions: CopyActions = {
     onEditText: openTextEdit,
-    onRevert: (sid) => void draft.commit((f) => ({ ...f, ...revertCopy(f, sid) })).catch(() => {}),
-    onTakeJournal: (sid) => void draft.commit((f) => ({ ...f, ...takeJournal(f, sid) })).catch(() => {}),
+    onRevert: (sid) =>
+      void draft.commit((f) => ({ ...f, ...revertCopy(f, sid), page_breaks: reanchorBreaks(f.page_breaks, sid, sectionView(sid)?.journalText ?? '') })).catch(() => {}),
+    onTakeJournal: (sid) =>
+      void draft.commit((f) => ({ ...f, ...takeJournal(f, sid), page_breaks: reanchorBreaks(f.page_breaks, sid, sectionView(sid)?.journalText ?? '') })).catch(() => {}),
     onKeep: (sid) => {
       const v = sectionView(sid)
       if (v) void draft.commit((f) => ({ ...f, ...keepCopy(f, sid, v.journalText, user?.id ?? null, stamp()) })).catch(() => {})
@@ -157,7 +171,11 @@ export function ItemEditorPanel({
   const saveText = async (html: string) => {
     if (!editing) return
     const sid = editing.section.id
-    await draft.commit((f) => ({ ...f, ...saveCopy(f, sid, html, editing.journalText, user?.id ?? null, stamp()) }))
+    await draft.commit((f) => ({
+      ...f,
+      ...saveCopy(f, sid, html, editing.journalText, user?.id ?? null, stamp()),
+      page_breaks: reanchorBreaks(f.page_breaks, sid, sectionRich(html).text),
+    }))
     closeTextEdit()
   }
 
@@ -235,7 +253,7 @@ export function ItemEditorPanel({
       )}
 
       {!isChapter && (
-        <PageTools itemId={itemId} draft={draft} pages={pages} pagination={pagination} selectedId={selected} onOpenItem={onOpenItem} />
+        <PageTools itemId={itemId} draft={draft} pages={pages} pagination={pagination} selectedId={selected} onOpenItem={onOpenItem} seg={selSeg} />
       )}
 
       {view && !isChapter && (
@@ -244,31 +262,49 @@ export function ItemEditorPanel({
             page={laterPage}
             auto={autoPage}
             index={pageIndex}
-            count={pages.length}
+            count={segPages.length}
+            part={segmented ? selSeg : undefined}
             cover={cover}
             value={laterPick}
-            onChange={(id) => edit((f) => ({ ...f, page_layouts: setPageLayout(f.page_layouts, 0, pageIndex, id, pages.length) }))}
+            onChange={(id) => edit((f) => ({ ...f, page_layouts: setPageLayout(f.page_layouts, selSeg, pageIndex, id, segPages.length) }))}
           />
         ) : (
           <LayoutPicker
-            title={pages.length > 1 ? `Layout: page 1 of ${pages.length} in this entry` : 'Layout'}
+            title={
+              segmented
+                ? `Layout: page 1 of ${segPages.length} in part ${selSeg + 1} of this entry`
+                : pages.length > 1
+                  ? `Layout: page 1 of ${pages.length} in this entry`
+                  : 'Layout'
+            }
+            seg={selSeg}
             view={view}
             book={book}
             fit={fit}
             crops={crops}
             cover={cover}
-            value={isEntryLayout(current.layout_override) ? current.layout_override : null}
-            onChange={(id) => edit((f) => ({ ...f, layout_override: id }))}
+            value={firstPick as never}
+            onChange={(id) =>
+              edit((f) =>
+                selSeg === 0 ? { ...f, layout_override: id } : { ...f, page_layouts: setPageLayout(f.page_layouts, selSeg, 0, id, segPages.length) },
+              )
+            }
             onSplit={(id, next) => edit((f) => ({ ...f, layout_override: id, photo_ids: next, hero_photo_id: heroIdFor(next) }))}
           />
         )
       )}
 
       {!isChapter && (
-        <Section title="Caption">
+        <Section title={segmented ? `Caption: part ${selSeg + 1} of this entry` : 'Caption'}>
           <textarea
-            value={current.caption_override ?? ''}
-            onChange={(e) => edit((f) => ({ ...f, caption_override: e.target.value || null }))}
+            value={segCaption(current, selSeg) ?? ''}
+            onChange={(e) =>
+              edit((f) =>
+                selSeg === 0
+                  ? { ...f, caption_override: e.target.value || null }
+                  : { ...f, seg_captions: setSegCaption(f.seg_captions, selSeg, e.target.value || null) },
+              )
+            }
             rows={2}
             placeholder="A line for the photo"
             className="w-full px-3 py-2 rounded-lg border text-sm"
@@ -299,6 +335,26 @@ export function ItemEditorPanel({
           hiddenText={current.hidden_text}
           onChange={(sectionId, text, change) => edit((f) => ({ ...f, hidden_text: rewriteHidden(f.hidden_text, sectionId, text, change) }))}
           copy={copyActions}
+        />
+      )}
+
+      {view && !isChapter && (
+        <PageBreaks
+          view={view}
+          breaks={current.page_breaks}
+          hiddenText={current.hidden_text}
+          onAdd={(sid, offset) =>
+            edit((f) => {
+              const next = addBreak(f, sectionTexts, sid, offset)
+              return next ? { ...f, ...next, hero_photo_id: heroIdFor(next.photo_ids) } : f
+            })
+          }
+          onRemove={(index) =>
+            edit((f) => {
+              const next = removeBreak(f, index)
+              return { ...f, ...next, hero_photo_id: heroIdFor(next.photo_ids) }
+            })
+          }
         />
       )}
 

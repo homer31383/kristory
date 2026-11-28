@@ -15,6 +15,7 @@ import {
   splitAt,
 } from '../photoPages'
 import { UndoToast } from '../UndoToast'
+import { segOf, sortBySeg } from '../breaks'
 import { Section, smallButton } from './parts'
 import type { ItemDraft } from './useItemDraft'
 import type { BookItem, BookPhotoSlot } from '../../types'
@@ -40,6 +41,7 @@ export function PageTools({
   pagination,
   selectedId,
   onOpenItem,
+  seg = 0,
 }: {
   itemId: string
   draft: ItemDraft
@@ -49,6 +51,8 @@ export function PageTools({
   selectedId: string | null
   /** Opens another item in the panel (after this one was emptied and deleted). */
   onOpenItem: (itemId: string) => void
+  /** The selected photo's segment (044): every change stays inside it, except moves past its edges. */
+  seg?: number
 }) {
   const bookId = draft.saved?.book_id ?? ''
   const deleteCustom = useDeleteCustomItem(bookId)
@@ -62,29 +66,72 @@ export function PageTools({
   const items = draft.itemsQ.data ?? []
   if (!saved || !current || !selectedId || pages.length === 0) return null
   const slots = current.photo_ids
-  const placed = materialize(slots, pages)
+  // Page breaks (044): work on this segment's photos and pages only.
+  const segs = [...new Set(pages.map((p) => p.seg ?? 0))].sort((a, b) => a - b)
+  const segPages = pages.filter((p) => (p.seg ?? 0) === seg)
+  if (segPages.length === 0) return null
+  const mine = slots.filter((s) => segOf(s) === seg)
+  const others = slots.filter((s) => segOf(s) !== seg)
+  const tag = (list: BookPhotoSlot[], s: number) => list.map((x) => (s ? { ...x, seg: s } : (({ seg: _s, ...rest }) => rest)(x)))
+  /** Puts this segment's new slots back among the others. */
+  const put = (next: BookPhotoSlot[]) => sortBySeg([...others, ...tag(next, seg)])
+  const placed = materialize(mine, segPages)
   const sel = placed.find((s) => s.photo_id === selectedId)
   if (!sel) return null
   const g = pageOf(sel)
-  const onPage = pages.find((p) => p.photoIds.includes(selectedId)) ?? null
+  const onPage = segPages.find((p) => p.photoIds.includes(selectedId)) ?? null
+  const first = pages[0]
   const last = pages[pages.length - 1]
-  const onLastPage = !!onPage && onPage.number === last.number
-  const prevItem = itemOnPage(pagination?.pages[pages[0].number - 2], items)
-  const nextItem = itemOnPage(pagination?.pages[last.number], items)
+  const segLast = segPages[segPages.length - 1]
+  const onLastPage = !!onPage && onPage.number === segLast.number
+  const firstSeg = seg === segs[0]
+  const lastSeg = seg === segs[segs.length - 1]
+  const prevSeg = firstSeg ? null : segs[segs.indexOf(seg) - 1]
+  const nextSeg = lastSeg ? null : segs[segs.indexOf(seg) + 1]
+  const prevItem = firstSeg ? itemOnPage(pagination?.pages[first.number - 2], items) : null
+  const nextItem = lastSeg ? itemOnPage(pagination?.pages[last.number], items) : null
 
   const setSlots = (next: BookPhotoSlot[]) => draft.edit((f) => ({ ...f, photo_ids: next, hero_photo_id: heroIdFor(next) }))
 
-  const within = {
+  /** Into the neighbouring segment of this item: the end of the one before, or the start of the one after. */
+  const toSeg = (target: number, where: 'end' | 'start'): BookPhotoSlot[] => {
+    const theirs = slots.filter((s) => segOf(s) === target)
+    const byHand = theirs.some((s) => s.page != null) || sel.page != null
+    const theirPages = pages.filter((p) => (p.seg ?? 0) === target)
+    const theirPlaced = byHand ? materialize(theirs, theirPages) : theirs
+    const top = theirPlaced.length ? Math.max(...theirPlaced.map((s) => s.page ?? 0)) : 0
+    const { full: _f, page: _p, ...bare } = sel
+    const moved: BookPhotoSlot = byHand ? { ...bare, page: where === 'end' ? top : 0 } : bare
+    const nextTheirs = where === 'end' ? [...theirPlaced, moved] : [moved, ...theirPlaced]
+    const rest = normalize(placed.filter((s) => s.photo_id !== selectedId))
+    return sortBySeg([
+      ...slots.filter((s) => segOf(s) !== seg && segOf(s) !== target),
+      ...tag(rest, seg),
+      ...tag(byHand ? normalize(nextTheirs) : nextTheirs, target),
+    ])
+  }
+
+  const within0 = {
     split: splitAt(placed, selectedId),
     merge: mergeWithNext(placed, g),
     prev: movePhoto(placed, selectedId, -1, false),
     next: movePhoto(placed, selectedId, 1, !onLastPage),
     full: sel.full && onPage?.photos.length === 1 ? null : makeFullPage(placed, selectedId),
   }
+  const within = {
+    split: within0.split && put(within0.split),
+    merge: within0.merge && put(within0.merge),
+    prev: within0.prev ? put(within0.prev) : prevSeg !== null && onPage?.number === segPages[0].number ? toSeg(prevSeg, 'end') : null,
+    next: within0.next ? put(within0.next) : nextSeg !== null && onLastPage ? toSeg(nextSeg, 'start') : null,
+    full: within0.full && put(within0.full),
+  }
   // Onto the neighbouring item: only when the photo is not there already.
-  const has = (item: BookItem | null) => !!item?.photo_ids.some((s) => s.photo_id === selectedId)
+  // Not onto an item with page breaks (044): its parts decide where photos go.
+  const has = (item: BookItem | null) => !!item?.photo_ids.some((s) => s.photo_id === selectedId) || (item?.page_breaks?.length ?? 0) > 0
   const crossPrev = !within.prev && prevItem && !has(prevItem) ? prevItem : null
   const crossNext = !within.next && onLastPage && nextItem && !has(nextItem) ? nextItem : null
+  // The photo leaves this item's segments behind.
+  const { seg: _seg, ...selBare } = sel
   const crossMerge = !within.merge && onLastPage && nextItem && isPhotoPage(nextItem) ? nextItem : null
 
   /**
@@ -112,7 +159,7 @@ export function PageTools({
     }
   }
 
-  const without = (id: string) => normalize(placed.filter((s) => s.photo_id !== id))
+  const without = (id: string) => put(normalize(placed.filter((s) => s.photo_id !== id)))
 
   const actions: { label: string; hint: string; run: (() => void) | null }[] = [
     {
@@ -128,7 +175,7 @@ export function PageTools({
         : crossMerge
           ? () => {
               const take = crossMerge.photo_ids.filter((s) => !placed.some((p) => p.photo_id === s.photo_id))
-              void crossSave(crossMerge, [], normalize([...placed, ...take.map((s) => ({ ...s, page: g, full: undefined }))]))
+              void crossSave(crossMerge, [], put(normalize([...placed, ...take.map((s) => ({ ...s, page: g, full: undefined, seg: undefined }))])))
             }
           : null,
     },
@@ -138,7 +185,7 @@ export function PageTools({
       run: within.prev
         ? () => setSlots(within.prev!)
         : crossPrev
-          ? () => void crossSave(crossPrev, addToItem(crossPrev.photo_ids, itemPages(pagination, crossPrev.id), sel, 'end'), without(selectedId))
+          ? () => void crossSave(crossPrev, addToItem(crossPrev.photo_ids, itemPages(pagination, crossPrev.id), selBare, 'end'), without(selectedId))
           : null,
     },
     {
@@ -147,7 +194,7 @@ export function PageTools({
       run: within.next
         ? () => setSlots(within.next!)
         : crossNext
-          ? () => void crossSave(crossNext, addToItem(crossNext.photo_ids, itemPages(pagination, crossNext.id), sel, 'start'), without(selectedId))
+          ? () => void crossSave(crossNext, addToItem(crossNext.photo_ids, itemPages(pagination, crossNext.id), selBare, 'start'), without(selectedId))
           : null,
     },
     {
@@ -165,7 +212,9 @@ export function PageTools({
   return (
     <Section title="This page">
       <p className="text-[11px] mb-2" style={{ color: 'var(--text-secondary)' }}>
-        {onPage ? `The selected photo is on page ${onPage.number} (${onPage.photos.length} photo${onPage.photos.length === 1 ? '' : 's'}).` : 'The selected photo is not placed (this entry is skipped).'}
+        {onPage
+          ? `The selected photo is on page ${onPage.number} (${onPage.photos.length} photo${onPage.photos.length === 1 ? '' : 's'})${segs.length > 1 ? `, in part ${seg + 1} of this entry` : ''}.`
+          : 'The selected photo is not placed (this entry is skipped).'}
       </p>
       <div className="grid grid-cols-2 gap-2">
         {actions.map((a) => (

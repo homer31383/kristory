@@ -396,6 +396,10 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             zoom: slot.zoom,
             focal_x: slot.focal_x,
             focal_y: slot.focal_y,
+            // Photo pages placed by hand (page, full) and the segment after a page break (seg, 044).
+            page: slot.page,
+            full: slot.full,
+            seg: slot.seg,
           })),
           hidden_text: (i.hidden_text ?? []).map((r: any) => ({
             author: sectionAuthorById.get(r.section_id) ?? null,
@@ -415,6 +419,15 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
           layout_override: i.layout_override,
           // 043: layouts picked by hand for pages after the first, by position within the segment.
           page_layouts: (i.page_layouts ?? []).map((pl: any) => ({ seg: pl.seg, page: pl.page, layout: pl.layout, of: pl.of })),
+          // 044: page breaks in the book's text and captions for the segments after the first.
+          page_breaks: (i.page_breaks ?? []).map((b: any) => ({
+            section_id: b.section_id,
+            author: sectionAuthorById.get(b.section_id) ?? null,
+            offset: b.offset,
+            snippet: b.snippet,
+            source_hash: b.source_hash,
+          })),
+          seg_captions: (i.seg_captions ?? []).map((c: any) => ({ seg: c.seg, caption: c.caption })),
           caption_override: i.caption_override,
           pin_side: i.pin_side,
         })),
@@ -1104,6 +1117,8 @@ CREATE TABLE IF NOT EXISTS book_items (
   hidden_text jsonb NOT NULL DEFAULT '[]'::jsonb,
   text_copy jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_text_copy_array CHECK (jsonb_typeof(text_copy) = 'array'),
   page_layouts jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_layouts_array CHECK (jsonb_typeof(page_layouts) = 'array'),
+  page_breaks jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_breaks_array CHECK (jsonb_typeof(page_breaks) = 'array'),
+  seg_captions jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_seg_captions_array CHECK (jsonb_typeof(seg_captions) = 'array'),
   layout_override text,
   caption_override text,
   pin_side text CHECK (pin_side IN ('left', 'right')),

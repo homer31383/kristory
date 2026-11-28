@@ -28,6 +28,7 @@ export function placementOf(slot: BookPhotoSlot): BookPhotoSlot {
   const out: BookPhotoSlot = { photo_id: slot.photo_id }
   if (slot.page != null) out.page = slot.page
   if (slot.full) out.full = true
+  if (slot.seg) out.seg = slot.seg
   return out
 }
 

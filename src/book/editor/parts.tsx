@@ -4,7 +4,7 @@ import { addDays, endOfMonth, format, parse, startOfMonth } from 'date-fns'
 import { useJournalPhotos, useReplaceWithOriginal, useUploadBookPhotos } from '../../hooks/useBooks'
 import RichTextEditor from '../../components/RichTextEditor'
 import { CopySection } from './TextCopy'
-import { firstPageOptions } from '../pageLayouts'
+import { firstPageOptions, setPageLayout } from '../pageLayouts'
 import { photoThumbUrl, sanitizeHtml } from '../../lib/helpers'
 import { sectionRich } from '../text'
 import { ENTRY_LAYOUTS, LAYOUTS, matTone, type LayoutId } from '../catalog'
@@ -469,8 +469,11 @@ export function LayoutPicker({
   onChange,
   onSplit,
   title = 'Layout',
+  seg = 0,
 }: {
   title?: string
+  /** The segment (044) whose first page this picks for; 0 uses layout_override, later ones page_layouts. */
+  seg?: number
   view: ItemView
   book: Book
   fit: ReturnType<typeof useTextFitter>
@@ -485,17 +488,23 @@ export function LayoutPicker({
     // The photos meant for the first page: page 0 when placed by hand, else all of them.
     const byHand = isPlacedByHand(view.item.photo_ids)
     const first = byHand ? view.photos.filter((p) => pageOf(p.slot) === 0) : view.photos
-    const ids = firstPageOptions(view)
+    const ids = firstPageOptions(view, seg)
     if (value && !ids.includes(value)) ids.push(value)
     const pageWith = (id: LayoutId | null, photo_ids: BookPhotoSlot[]) => {
-      const v = { ...view, item: { ...view.item, included: true, layout_override: id, photo_ids } }
-      const page = paginate(book, [v], null, fit).pages.find((p) => p.kind === 'entry' && p.itemIds.includes(view.item.id))
+      const item =
+        seg === 0
+          ? { ...view.item, included: true, layout_override: id, photo_ids }
+          : { ...view.item, included: true, photo_ids, page_layouts: setPageLayout(view.item.page_layouts ?? [], seg, 0, id, 0) }
+      const page = paginate(book, [{ ...view, item }], null, fit).pages.find(
+        (p) => p.kind === 'entry' && p.itemIds.includes(view.item.id) && (p.seg ?? 0) === seg && (p.segPage ?? 0) === 0,
+      )
       return page ? applyCrops(page, crops) : null
     }
     const options = [null, ...ids].map((id) => ({ id, page: pageWith(id, view.item.photo_ids) }))
     // Layouts that hold fewer photos than the first page has: offered as "Split into 2 pages".
     const all = byHand ? view.item.photo_ids : view.item.photo_ids.map((s) => ({ ...s, page: 0 }))
-    const splits = ENTRY_LAYOUTS.filter((id) => {
+    // Split into 2 pages works on the entry's first page only (segment 0, without page breaks).
+    const splits = (seg > 0 || (view.item.page_breaks?.length ?? 0) > 0 ? [] : ENTRY_LAYOUTS).filter((id) => {
       const n = LAYOUTS[id].slots.length
       return n > 0 && n < first.length && !ids.includes(id) && id !== 'milestone' && (byHand || (id !== 'white-five' && id !== 'white-six'))
     }).flatMap((id) => {
@@ -503,7 +512,7 @@ export function LayoutPicker({
       return slots ? [{ id, slots, page: pageWith(id, slots) }] : []
     })
     return { options, splits }
-  }, [view, book, fit, crops, value])
+  }, [view, book, fit, crops, value, seg])
 
   return (
     <Section title={title}>

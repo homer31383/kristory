@@ -122,6 +122,8 @@ export interface Seg {
 export interface Token {
   segs: Seg[]
   ws: string
+  /** Where the word starts in the section's plain text (page breaks cut tokens here). */
+  at?: number
 }
 
 /** The visible words of a section, with hidden ranges removed. */
@@ -140,7 +142,7 @@ export function visibleTokens(rich: RichText, ranges: BookHiddenRange[]): Token[
       continue
     }
     if (!cur || cur.ws) {
-      cur = { segs: [], ws: '' }
+      cur = { segs: [], ws: '', at: i }
       tokens.push(cur)
     }
     const last = cur.segs[cur.segs.length - 1]

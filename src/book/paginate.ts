@@ -1,5 +1,5 @@
 import { format, parse } from 'date-fns'
-import type { Book } from '../types'
+import type { Book, BookPhotoSlot } from '../types'
 import {
   DPI_HARD,
   DPI_SOFT,
@@ -19,9 +19,11 @@ import {
   type AuthorKey,
   type BookPhoto,
   type BookTrip,
+  type ItemSegment,
   type ItemView,
 } from './model'
-import { isPlacedByHand, pageOf } from './photoPages'
+import { pageOf } from './photoPages'
+import { printedSeg, segCaption, segOf } from './breaks'
 import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 
 /**
@@ -87,6 +89,10 @@ export interface BookPage {
   textScale?: number
   /** True for blanks the paginator added for side rules or an even count. */
   auto?: boolean
+  /** The item's segment this page belongs to (044, page breaks; 0 without breaks). */
+  seg?: number
+  /** The page's position within its segment, 0 based (per-page layouts key on it, 043). */
+  segPage?: number
 }
 
 /**
@@ -95,7 +101,7 @@ export interface BookPage {
  */
 export type FitFn = (page: BookPage) => number
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -167,16 +173,22 @@ type PageBase = Pick<BookPage, 'itemIds' | 'entryDate' | 'chapter' | 'heading'>
  * may be empty), then each later page in order. `full` marks a page made
  * with "Make full page" (one photo, printed full).
  */
-function photoGroupsOf(v: ItemView): { photos: BookPhoto[]; full: boolean }[] {
-  const by = new Map<number, { photos: BookPhoto[]; full: boolean }>([[0, { photos: [], full: false }]])
-  for (const { slot, photo } of v.photos) {
+/**
+ * Photos placed by hand, by page, for one segment: its own pages first (page
+ * 0 always listed), then those of lost segments after it, in order.
+ */
+function photoGroupsOf(list: { slot: BookPhotoSlot; photo: BookPhoto }[], seg: number): { photos: BookPhoto[]; full: boolean }[] {
+  const key = (s: number, k: number) => `${s}:${k}`
+  const by = new Map<string, { s: number; k: number; photos: BookPhoto[]; full: boolean }>([[key(seg, 0), { s: seg, k: 0, photos: [], full: false }]])
+  for (const { slot, photo } of list) {
+    const s = segOf(slot)
     const k = pageOf(slot)
-    const g = by.get(k) ?? { photos: [], full: false }
+    const g = by.get(key(s, k)) ?? { s, k, photos: [], full: false }
     g.photos.push(photo)
     g.full = g.photos.length === 1 && !!slot.full
-    by.set(k, g)
+    by.set(key(s, k), g)
   }
-  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([, g]) => g)
+  return [...by.values()].sort((a, b) => a.s - b.s || a.k - b.k).map(({ photos, full }) => ({ photos, full }))
 }
 
 function slotFor(v: ItemView, photo: BookPhoto): PagePhoto {
@@ -314,30 +326,30 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   }
 
   const layoutsByItem = new Map<string, PageLayoutState>()
-  const placeEntry = (v: ItemView) => {
-    const start = pages.length
-    const withText = v.sections.filter((s) => s.words > 0)
+
+  // One segment of an item (044): its text, its photos, its first-page layout and caption. Returns the badges of its last part.
+  const placeSegment = (v: ItemView, S: ItemSegment, base: PageBase, first: boolean): AuthorKey[] => {
+    const withText = S.sections.filter((s) => s.words > 0)
+    // This segment's photos, plus those of a lost segment after it (they follow its own).
+    const list = v.photos.filter((p) => printedSeg(segOf(p.slot), v.breaks) === S.seg)
+    // A later part with nothing in it (its text all hidden, no photos) prints no page.
+    if (!first && S.words === 0 && list.length === 0) return badgesFor([], v.authors)
     // Photos placed by hand (src/book/photoPages.ts): page 0 here, the rest on their own pages after the text.
-    const byHand = isPlacedByHand(v.item.photo_ids)
-    const groups = byHand ? photoGroupsOf(v) : []
-    if (byHand && groups[0].photos.length === 0 && v.words === 0 && groups.length > 1) groups.shift()
+    const byHand = list.some((p) => p.slot.page != null)
+    const groups = byHand ? photoGroupsOf(list, S.seg) : []
+    if (byHand && groups[0].photos.length === 0 && S.words === 0 && groups.length > 1) groups.shift()
     const firstGroup = byHand ? groups[0] : null
     const laterGroups = byHand ? groups.slice(1) : []
-    const allPhotos = firstGroup ? firstGroup.photos : v.photos.map((p) => p.photo)
+    const allPhotos = firstGroup ? firstGroup.photos : list.map((p) => p.photo)
     const parts =
       v.item.split_authors && withText.length > 1
         ? withText.map((s, k) => ({ sections: [s], photos: k === 0 ? allPhotos : [] }))
         : [{ sections: withText, photos: allPhotos }]
-    const chapter = chapterLabel(v, customChapter)
     const entryBadges = v.authors
-    const base: PageBase = {
-      itemIds: [v.item.id],
-      // A custom page can keep its date for ordering but not print it (039).
-      entryDate: printedDate(v),
-      chapter,
-      heading: v.custom ? v.item.custom_title?.trim() || null : null,
-    }
     let lastBadges: AuthorKey[] = badgesFor([], entryBadges)
+    // Segment 0's first page uses layout_override; a later segment's, its page_layouts entry for page 0 (043).
+    const firstPick = first ? v.item.layout_override : (v.item.page_layouts ?? []).find((pl) => pl.seg === S.seg && pl.page === 0)?.layout ?? null
+    const caption = segCaption(v.item, S.seg)
 
     parts.forEach((part, k) => {
       const cursor: Cursor = {
@@ -346,7 +358,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         wi: 0,
       }
       const words = remainingCount(cursor)
-      const override = k === 0 && isEntryLayout(v.item.layout_override) ? v.item.layout_override : null
+      const override = k === 0 && isEntryLayout(firstPick) ? (firstPick as LayoutId) : null
       const fullFirst = k === 0 && !!firstGroup?.full && part.photos.length === 1 && words === 0
       const layout: LayoutId =
         override ??
@@ -357,7 +369,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
                 photoCount: part.photos.length,
                 portraitCount: part.photos.filter(isPortrait).length,
                 words,
-                milestone: k === 0 && !!v.milestone,
+                milestone: first && k === 0 && !!v.milestone,
                 grids: byHand,
               },
               lastLayout(),
@@ -369,7 +381,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       lastBadges = partBadges
 
       // First page of this part.
-      const first = draft({
+      const firstPage = draft({
         ...base,
         kind: 'entry',
         layout,
@@ -377,14 +389,14 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         photos: placed.map((p) => slotFor(v, p)),
         blocks: def.text === 'body' ? remainingBlocks(cursor) : [],
         badges: partBadges,
-        facts: k === 0 && def.facts ? v.facts : [],
-        caption: def.text === 'caption' || layout === 'navy-frame' ? v.item.caption_override : null,
-        quote: def.text === 'quote' ? v.item.caption_override || firstSentence(tokensText(remainingBlocks(cursor)[0]?.tokens ?? [])) : null,
-        dropCap: layout === 'text-day' && k === 0,
-        milestone: k === 0 && v.milestone ? { title: v.milestone.title } : null,
+        facts: first && k === 0 && def.facts ? v.facts : [],
+        caption: def.text === 'caption' || layout === 'navy-frame' ? caption : null,
+        quote: def.text === 'quote' ? caption || firstSentence(tokensText(remainingBlocks(cursor)[0]?.tokens ?? [])) : null,
+        dropCap: layout === 'text-day' && k === 0 && first,
+        milestone: first && k === 0 && v.milestone ? { title: v.milestone.title } : null,
       })
-      if (def.text === 'body' && first.blocks.length) fillBody(first, cursor, false)
-      push(first)
+      if (def.text === 'body' && firstPage.blocks.length) fillBody(firstPage, cursor, false)
+      push(firstPage)
 
       // Text that does not fit continues on text pages.
       let guard = 0
@@ -410,9 +422,36 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
     // Photo pages placed by hand, after the text, in order.
     for (const g of laterGroups) photoPages(g.photos, v, base, lastBadges, true, g.full)
+    return lastBadges
+  }
 
-    // Layouts picked by hand for the pages after the first (043); paused when the page count changed.
-    layoutsByItem.set(v.item.id, applyPageLayouts(v.item.page_layouts, pages.slice(start)))
+  const placeEntry = (v: ItemView) => {
+    const base: PageBase = {
+      itemIds: [v.item.id],
+      // A custom page can keep its date for ordering but not print it (039).
+      entryDate: printedDate(v),
+      chapter: chapterLabel(v, customChapter),
+      heading: v.custom ? v.item.custom_title?.trim() || null : null,
+    }
+    // Each segment in force (044) gets its own pages; layouts picked by hand (043) apply per segment and pause when its page count changed.
+    const state: PageLayoutState = { count: 0, counts: {}, applied: [], paused: [] }
+    v.segments.forEach((S, si) => {
+      const segStart = pages.length
+      placeSegment(v, S, base, si === 0)
+      const segPages = pages.slice(segStart)
+      segPages.forEach((p, k) => {
+        p.seg = S.seg
+        p.segPage = k
+      })
+      state.counts[S.seg] = segPages.length
+      const r = applyPageLayouts(v.item.page_layouts, segPages, S.seg)
+      state.applied.push(...r.applied)
+      state.paused.push(...r.paused)
+    })
+    const inForce = new Set(v.segments.map((S) => S.seg))
+    for (const pl of v.item.page_layouts ?? []) if (!inForce.has(pl.seg)) state.paused.push(pl)
+    state.count = state.counts[0] ?? 0
+    layoutsByItem.set(v.item.id, state)
   }
 
   const included = views.filter((v) => v.item.included)
@@ -479,7 +518,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
   // A short, photo-free day that could share a page.
   const quietCandidate = (v: ItemView) =>
-    !v.custom && v.photos.length === 0 && !v.milestone && !v.item.layout_override && !v.item.split_authors && !v.item.pin_side && v.words > 0
+    !v.custom && v.photos.length === 0 && !v.milestone && !v.item.layout_override && !v.item.split_authors && !v.item.pin_side && v.words > 0 &&
+    !(v.item.page_breaks?.length)
 
   for (let i = 0; i < included.length; i++) {
     const v = included[i]
@@ -543,7 +583,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // An item that was not laid out on its own pages (a shared quiet page) uses none of its picks.
   for (const v of included) {
     if (!layoutsByItem.has(v.item.id) && (v.item.page_layouts?.length ?? 0) > 0) {
-      layoutsByItem.set(v.item.id, { count: pagesByItem.get(v.item.id)?.length ?? 0, applied: [], paused: [...v.item.page_layouts] })
+      const count = pagesByItem.get(v.item.id)?.length ?? 0
+      layoutsByItem.set(v.item.id, { count, counts: { 0: count }, applied: [], paused: [...v.item.page_layouts] })
     }
   }
 
@@ -637,6 +678,7 @@ function flagItems(book: Book, views: ItemView[], pages: BookPage[], layoutsByIt
     }
     if (v.textChanged) flags.push({ kind: 'text-changed', severity: 'hard', label: 'Text changed since hiding' })
     if (v.copyChanged) flags.push({ kind: 'journal-changed', severity: 'hard', label: 'Journal changed since you edited' })
+    if (v.breaks.lost.length > 0) flags.push({ kind: 'break-lost', severity: 'hard', label: 'Page break lost its place' })
     if (v.item.included && (layoutsByItem.get(v.item.id)?.paused.length ?? 0) > 0) {
       flags.push({ kind: 'layouts-paused', severity: 'hard', label: 'Page layouts paused' })
     }

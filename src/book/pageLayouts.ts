@@ -20,8 +20,10 @@ import type { BookPage } from './paginate'
  */
 
 export interface PageLayoutState {
-  /** Pages the item's segment has now. */
+  /** Pages segment 0 has now. */
   count: number
+  /** Pages each segment in force has now (044), by segment. */
+  counts: Record<number, number>
   applied: BookPageLayout[]
   paused: BookPageLayout[]
 }
@@ -58,9 +60,14 @@ export function pageTakes(page: BookPage | undefined, layout: string): boolean {
  * touched here (layout_override covers it).
  */
 export function applyPageLayouts(list: BookPageLayout[] | null | undefined, pages: BookPage[], seg = 0): PageLayoutState {
-  const state: PageLayoutState = { count: pages.length, applied: [], paused: [] }
+  const state: PageLayoutState = { count: pages.length, counts: { [seg]: pages.length }, applied: [], paused: [] }
   for (const pl of list ?? []) {
     if (pl.seg !== seg) continue
+    // A later segment's first page takes its pick as layout_override does (paginate placed it).
+    if (pl.page === 0 && seg > 0) {
+      state.applied.push(pl)
+      continue
+    }
     const page = pages[pl.page]
     if (pl.page >= 1 && pl.of === pages.length && pageTakes(page, pl.layout)) {
       page.layout = pl.layout as LayoutId
@@ -100,10 +107,18 @@ export function reusePaused(
 ): { list: BookPageLayout[]; kept: BookPageLayout[]; dropped: BookPageLayout[] } {
   const kept: BookPageLayout[] = []
   const dropped: BookPageLayout[] = []
-  for (const pl of state.paused) (pl.page >= 1 && pageTakes(pages[pl.page], pl.layout) ? kept : dropped).push(pl)
+  for (const pl of state.paused) {
+    const inForce = state.counts[pl.seg] !== undefined
+    ;(inForce && pl.page >= 1 && pageTakes(pageInSeg(pages, pl.seg, pl.page), pl.layout) ? kept : dropped).push(pl)
+  }
   const pausedSet = new Set(state.paused.map(plKey))
-  const next = [...list.filter((pl) => !pausedSet.has(plKey(pl))), ...kept.map((pl) => ({ ...pl, of: state.count }))]
+  const next = [...list.filter((pl) => !pausedSet.has(plKey(pl))), ...kept.map((pl) => ({ ...pl, of: state.counts[pl.seg] }))]
   return { list: next.sort((a, b) => a.seg - b.seg || a.page - b.page), kept, dropped }
+}
+
+/** Page `page` of segment `seg` among an item's pages (pages carry seg and segPage from paginate). */
+export function pageInSeg(pages: BookPage[], seg: number, page: number): BookPage | undefined {
+  return pages.filter((p) => (p.seg ?? 0) === seg)[page]
 }
 
 /** "Clear them": removes the paused picks, keeps the ones in force. */
@@ -118,15 +133,17 @@ export function clearPaused(list: BookPageLayout[], state: PageLayoutState): Boo
  * photos meant for the first page (page 0 when placed by hand) and the
  * item's words; one photo also gets mid-arch.
  */
-export function firstPageOptions(view: ItemView): LayoutId[] {
-  const byHand = isPlacedByHand(view.item.photo_ids)
-  const first = byHand ? view.photos.filter((p) => pageOf(p.slot) === 0) : view.photos
+export function firstPageOptions(view: ItemView, seg = 0): LayoutId[] {
+  const mine = view.photos.filter((p) => (p.slot.seg ?? 0) === seg)
+  const byHand = isPlacedByHand(mine.map((p) => p.slot))
+  const first = byHand ? mine.filter((p) => pageOf(p.slot) === 0) : mine
+  const words = seg === 0 && view.segments.length <= 1 ? view.words : view.segments.find((S) => S.seg === seg)?.words ?? 0
   const ids = [
     ...rankLayouts({
       photoCount: first.length,
       portraitCount: first.filter((p) => isPortrait(p.photo)).length,
-      words: view.words,
-      milestone: !!view.milestone,
+      words,
+      milestone: seg === 0 && !!view.milestone,
       grids: byHand,
     }),
   ]
@@ -137,6 +154,6 @@ export function firstPageOptions(view: ItemView): LayoutId[] {
 /** Layouts that fit the first page of every one of `views` (Review, several pages at once). */
 export function sharedFirstPageOptions(views: ItemView[]): LayoutId[] {
   if (views.length === 0) return []
-  const [head, ...rest] = views.map(firstPageOptions)
+  const [head, ...rest] = views.map((v) => firstPageOptions(v))
   return head.filter((id) => rest.every((list) => list.includes(id)))
 }

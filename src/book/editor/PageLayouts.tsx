@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { LAYOUTS, type LayoutId } from '../catalog'
 import type { CoverData } from '../layouts'
 import type { BookPage } from '../paginate'
-import { clearPaused, photoPageOptions, reusePaused, type PageLayoutState } from '../pageLayouts'
+import { clearPaused, pageInSeg, photoPageOptions, reusePaused, type PageLayoutState } from '../pageLayouts'
 import { ScaledPage } from '../ScaledPage'
 import type { BookPageLayout } from '../../types'
 import { Banner, Section, smallButton } from './parts'
@@ -31,6 +31,7 @@ export function PageLayoutPicker({
   auto,
   index,
   count,
+  part,
   cover,
   value,
   onChange,
@@ -39,6 +40,8 @@ export function PageLayoutPicker({
   auto: BookPage | null
   index: number
   count: number
+  /** The segment's number (044) when the entry has page breaks. */
+  part?: number
   cover: CoverData
   value: string | null
   onChange: (id: LayoutId | null) => void
@@ -49,7 +52,7 @@ export function PageLayoutPicker({
     ...options.map((id) => ({ id, page: { ...page, layout: id } })),
   ]
   return (
-    <Section title={`Layout: page ${index + 1} of ${count} in this entry`}>
+    <Section title={`Layout: page ${index + 1} of ${count} in ${part !== undefined ? `part ${part + 1} of this entry` : 'this entry'}`}>
       <div className="flex gap-3 overflow-x-auto pb-1" data-page-layouts>
         {tiles.map(({ id, page: p }) => {
           const active = id === value
@@ -93,15 +96,25 @@ export function PausedLayoutsBanner({
   onApply: (next: BookPageLayout[]) => void
 }) {
   const [preview, setPreview] = useState(false)
-  const counts = [...new Set(state.paused.map((pl) => pl.of))]
-  const nums = state.paused.map((pl) => pl.page + 1).sort((a, b) => a - b)
   const reuse = reusePaused(list, state, pages)
+  const segmented = Object.keys(state.counts).length > 1 || state.paused.some((pl) => pl.seg > 0)
+  // One sentence per segment (044): what it had, which pages, what it has now.
+  const bySeg = [...new Set(state.paused.map((pl) => pl.seg))].sort((a, b) => a - b).map((seg) => {
+    const mine = state.paused.filter((pl) => pl.seg === seg)
+    const had = [...new Set(mine.map((pl) => pl.of))]
+    const nums = mine.map((pl) => pl.page + 1).sort((a, b) => a - b)
+    const now = state.counts[seg]
+    const where = segmented ? `Part ${seg + 1} of this entry` : 'This entry'
+    return now === undefined
+      ? `${where} is no longer a separate part (its page break was lost or removed), so the layouts for its ${pageList(nums)} are paused.`
+      : `${where} had ${had.join(' or ')} page${had.length === 1 && had[0] === 1 ? '' : 's'} when you picked layouts for ${pageList(nums)}; it now has ${now}.`
+  })
+  const pageAt = (pl: BookPageLayout) => pageInSeg(pages, pl.seg, pl.page)
   return (
     <Banner>
       <div className="w-full space-y-2" data-paused-layouts>
         <p>
-          <strong>Page layouts paused.</strong> This entry had {counts.join(' or ')} page{counts.length === 1 && counts[0] === 1 ? '' : 's'} when you
-          picked layouts for {pageList(nums)}; it now has {state.count}. Those layouts are not printed, so they never land on the wrong page.
+          <strong>Page layouts paused.</strong> {bySeg.join(' ')} Those layouts are not printed, so they never land on the wrong page.
         </p>
         {!preview ? (
           <div className="flex flex-wrap gap-2">
@@ -124,8 +137,8 @@ export function PausedLayoutsBanner({
                 .map((pl) => {
                   const kept = reuse.kept.includes(pl)
                   return (
-                    <li key={`${pl.page}:${pl.layout}`}>
-                      Page {pl.page + 1} now holds {describe(pages[pl.page])}.{' '}
+                    <li key={`${pl.seg}:${pl.page}:${pl.layout}`}>
+                      {segmented ? `Part ${pl.seg + 1}, page` : 'Page'} {pl.page + 1} now holds {describe(pageAt(pl))}.{' '}
                       {kept ? `It will print as ${LAYOUTS[pl.layout as LayoutId]?.label ?? pl.layout}.` : `${LAYOUTS[pl.layout as LayoutId]?.label ?? pl.layout} does not fit it, so that layout is cleared.`}
                     </li>
                   )
@@ -134,9 +147,9 @@ export function PausedLayoutsBanner({
             {reuse.kept.length > 0 && (
               <div className="flex gap-3 overflow-x-auto pb-1" data-reuse-preview>
                 {reuse.kept.map((pl) => (
-                  <div key={pl.page} className="flex flex-col items-center gap-1 flex-shrink-0" style={{ width: 120 }}>
-                    <ScaledPage page={{ ...pages[pl.page], layout: pl.layout as LayoutId }} cover={cover} size={120} />
-                    <span className="text-[11px]">Page {pl.page + 1}, after</span>
+                  <div key={`${pl.seg}:${pl.page}`} className="flex flex-col items-center gap-1 flex-shrink-0" style={{ width: 120 }}>
+                    <ScaledPage page={{ ...pageAt(pl)!, layout: pl.layout as LayoutId }} cover={cover} size={120} />
+                    <span className="text-[11px]">{segmented ? `Part ${pl.seg + 1}, page` : 'Page'} {pl.page + 1}, after</span>
                   </div>
                 ))}
               </div>

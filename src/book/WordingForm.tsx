@@ -225,7 +225,7 @@ export function samplePage(marks: AuthorMarks): BookPage | null {
   const book: Book = { ...SAMPLE_BOOK, author_marks: marks }
   const item: BookItem = {
     id: 'sample-item', book_id: '', entry_id: SAMPLE_ENTRY.id, kind: 'entry', sort_key: 0, included: true, done: false,
-    split_authors: false, hero_photo_id: null, photo_ids: [], hidden_text: [], text_copy: [], page_layouts: [], layout_override: null, caption_override: null,
+    split_authors: false, hero_photo_id: null, photo_ids: [], hidden_text: [], text_copy: [], page_layouts: [], page_breaks: [], seg_captions: [], layout_override: null, caption_override: null,
     pin_side: null, updated_by: null, updated_at: '', custom_style: 'page', custom_date: null, custom_title: null, custom_show_date: true, added_by_hand: false,
     custom_author: 'none', custom_body: null,
   }
