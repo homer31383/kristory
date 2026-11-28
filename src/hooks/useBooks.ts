@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { getStorageUrl, preparePhotoUpload, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY, resizeImageSized } from '../lib/helpers'
+import { getStorageUrl, preparePhotoUpload, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY, resizeImageSized, thumbPathFor } from '../lib/helpers'
 import { useUser } from './useUser'
 import type { Book, BookCoverChoice, BookItem, BookPhotoRow, BookPhotoSlot, EntryPhoto, User } from '../types'
 import {
@@ -250,7 +250,7 @@ export function useDeleteBook() {
     mutationFn: async (id: string) => {
       // The book's photo files, before the rows cascade away.
       const photos = await fetchPaged<Pick<BookPhotoRow, 'path' | 'print_path'>>(
-        (from, to) => supabase.from('book_photos').select('path, print_path').eq('book_id', id).range(from, to),
+        (from, to) => supabase.from('book_photos').select('*').eq('book_id', id).range(from, to),
         1000,
       )
       const { error } = await supabase.from('book_books').delete().eq('id', id)
@@ -269,7 +269,7 @@ export function useDeleteBook() {
  * when its last row is gone. Failures are logged, never thrown: the rows are
  * already deleted and a stray file is harmless.
  */
-async function removeUnreferencedFiles(photos: Pick<BookPhotoRow, 'path' | 'print_path'>[]) {
+async function removeUnreferencedFiles(photos: Pick<BookPhotoRow, 'path' | 'print_path' | 'thumb_path'>[]) {
   const paths = [...new Set(photos.map((p) => p.path))]
   if (paths.length === 0) return
   try {
@@ -281,7 +281,7 @@ async function removeUnreferencedFiles(photos: Pick<BookPhotoRow, 'path' | 'prin
     }
     const files = photos
       .filter((p) => !still.has(p.path))
-      .flatMap((p) => [p.path, p.print_path].filter((x): x is string => !!x))
+      .flatMap((p) => [p.path, p.print_path, p.thumb_path].filter((x): x is string => !!x))
     for (const part of chunk([...new Set(files)], 100)) {
       const { error } = await supabase.storage.from('kristory-photos').remove(part)
       if (error) throw error
@@ -329,6 +329,7 @@ export async function uploadBookPhoto(bookId: string, file: File, meta: BookPhot
   const uuid = crypto.randomUUID()
   const path = `book/${bookId}/${uuid}.jpg`
   const printPath = prepared.print ? `print/book/${bookId}/${uuid}.jpg` : null
+  const thumbPath = thumbPathFor(path)
   const bucket = supabase.storage.from('kristory-photos')
   const uploaded: string[] = []
   try {
@@ -340,6 +341,9 @@ export async function uploadBookPhoto(bookId: string, file: File, meta: BookPhot
       if (e2) throw e2
       uploaded.push(printPath)
     }
+    const { error: e3 } = await bucket.upload(thumbPath, prepared.thumb, { contentType: 'image/jpeg' })
+    if (e3) throw e3
+    uploaded.push(thumbPath)
     const { data, error } = await supabase
       .from('book_photos')
       .insert({
@@ -355,6 +359,7 @@ export async function uploadBookPhoto(bookId: string, file: File, meta: BookPhot
         original_size: file.size,
         content_hash: hash,
         created_by: userId,
+        thumb_path: thumbPath,
       })
       .select()
       .single()
@@ -529,6 +534,7 @@ export type BookItemPatch = Partial<
     | 'sort_key'
     | 'custom_date'
     | 'custom_title'
+    | 'custom_show_date'
     | 'custom_author'
     | 'custom_body'
   >

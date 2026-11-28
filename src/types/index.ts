@@ -38,6 +38,8 @@ export interface EntryPhoto {
   print_path?: string | null
   print_width?: number | null
   print_height?: number | null
+  /** 400 px thumbnail (040); null until made, missing before the migration. */
+  thumb_path?: string | null
 }
 
 export type MediaFileType = 'video' | 'audio'
@@ -355,6 +357,8 @@ export interface BookPhotoRow {
   content_hash: string | null
   created_by: string | null
   created_at: string
+  /** 400 px thumbnail (040); null until made, missing before the migration. */
+  thumb_path?: string | null
 }
 
 /** One photo placed in a book item. Focal point is 0..1 on each axis. */
@@ -391,6 +395,8 @@ export interface BookItem {
   custom_style: BookCustomStyle
   custom_date: string | null
   custom_title: string | null
+  /** Custom pages only (039): false keeps custom_date for ordering but prints no date. */
+  custom_show_date: boolean
   custom_author: BookCustomAuthor
   /** Sanitized HTML, paragraphs with bold and italic only. */
   custom_body: string | null

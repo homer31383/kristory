@@ -106,10 +106,13 @@ export async function preparePhotoUpload(file: File): Promise<{
   width: number
   height: number
   print: { blob: Blob; width: number; height: number } | null
+  /** 400 px thumbnail for lists and trays (migration 040). */
+  thumb: Blob
 }> {
   const display = await resizeImageSized(file)
+  const thumb = (await resizeImageSized(file, THUMB_MAX_EDGE, THUMB_QUALITY)).blob
   if (display.sourceLongEdge <= 1600) {
-    return { blob: display.blob, width: display.width, height: display.height, print: null }
+    return { blob: display.blob, width: display.width, height: display.height, print: null, thumb }
   }
   const print = await resizeImageSized(file, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY)
   return {
@@ -117,7 +120,21 @@ export async function preparePhotoUpload(file: File): Promise<{
     width: display.width,
     height: display.height,
     print: { blob: print.blob, width: print.width, height: print.height },
+    thumb,
   }
+}
+
+export const THUMB_MAX_EDGE = 400
+export const THUMB_QUALITY = 0.8
+
+/** Where a photo's thumbnail lives: thumbs/ plus its display path, in the same bucket. */
+export function thumbPathFor(displayPath: string): string {
+  return `thumbs/${displayPath}`
+}
+
+/** A photo's small image: the thumbnail when it exists, else the display copy. Never a Supabase transformation. */
+export function photoThumbUrl(photo: { storage_path: string; thumb_path?: string | null }): string {
+  return getStorageUrl(photo.thumb_path || photo.storage_path)
 }
 
 export const PRINT_COPY_MAX_EDGE = 3000

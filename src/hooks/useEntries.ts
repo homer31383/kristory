@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { sanitizeHtml, getTodayString } from '../lib/helpers'
+import { sanitizeHtml, getTodayString, thumbPathFor } from '../lib/helpers'
 import type { JournalEntry, EntrySection, EntryPhoto, TaggedItem } from '../types'
 
 const ENTRY_SELECT = '*, sections:entry_sections!entry_id(*, user:users!user_id(id, name)), photos:entry_photos!entry_id(*), media:journal_media!entry_id(*), tagged_items:tagged_items!entry_id(*, category:categories!category_id(*)), trip_entries:trip_entries!entry_id(*, trip:trips!trip_id(*))'
@@ -170,6 +170,7 @@ export function useUploadPhoto() {
       width,
       height,
       print,
+      thumb,
     }: {
       entryId: string
       entryDate: string
@@ -179,6 +180,8 @@ export function useUploadPhoto() {
       height?: number
       /** 3000 px print copy for the book builder (preparePhotoUpload). */
       print?: { blob: Blob; width: number; height: number } | null
+      /** 400 px thumbnail (preparePhotoUpload, migration 040). */
+      thumb?: Blob | null
     }) => {
       const uuid = crypto.randomUUID()
       const fileName = `${entryDate}/${uuid}.jpg`
@@ -204,6 +207,21 @@ export function useUploadPhoto() {
         if (printError) console.error('[useUploadPhoto] Print copy upload failed:', printError.message)
         else printPath = path
       }
+      const uploaded = [fileName, ...(printPath ? [printPath] : [])]
+      // Removes this photo's files when a later step fails, so nothing is left half made.
+      const cleanUp = () => supabase.storage.from('kristory-photos').remove(uploaded)
+
+      let thumbPath: string | null = null
+      if (thumb) {
+        const path = thumbPathFor(fileName)
+        const { error: thumbError } = await supabase.storage.from('kristory-photos').upload(path, thumb, { contentType: 'image/jpeg' })
+        if (thumbError) {
+          await cleanUp()
+          throw thumbError
+        }
+        uploaded.push(path)
+        thumbPath = path
+      }
 
       const { data, error } = await supabase
         .from('entry_photos')
@@ -216,12 +234,14 @@ export function useUploadPhoto() {
           print_path: printPath,
           print_width: printPath ? print!.width : null,
           print_height: printPath ? print!.height : null,
+          thumb_path: thumbPath,
         })
         .select()
         .single()
 
       if (error) {
         console.error('[useUploadPhoto] DB insert FAILED:', error.message, error.details)
+        await cleanUp()
         throw error
       }
       console.error(`[useUploadPhoto] entry_photos row created: ${data.id}`)
@@ -241,13 +261,15 @@ export function useDeletePhoto() {
       photoId,
       storagePath,
       printPath,
+      thumbPath,
     }: {
       photoId: string
       storagePath: string
       printPath?: string | null
+      thumbPath?: string | null
       entryDate: string
     }) => {
-      await supabase.storage.from('kristory-photos').remove(printPath ? [storagePath, printPath] : [storagePath])
+      await supabase.storage.from('kristory-photos').remove([storagePath, printPath, thumbPath].filter((p): p is string => !!p))
       const { error } = await supabase.from('entry_photos').delete().eq('id', photoId)
       if (error) throw error
     },

@@ -240,7 +240,7 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
     }))
     const entryPhotos = (photosByEntry.get(entry.id) ?? [])
       .sort((a: any, b: any) => a.display_order - b.display_order)
-      .map((p: any) => ({ storage_path: p.storage_path, display_order: p.display_order }))
+      .map((p: any) => ({ storage_path: p.storage_path, display_order: p.display_order, thumb_path: p.thumb_path ?? null }))
     const entryMedia = (mediaByEntry.get(entry.id) ?? [])
       .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
       .map((m: any) => ({
@@ -365,6 +365,7 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
         .map((p: any) => ({
           path: p.path,
           print_path: p.print_path,
+          thumb_path: p.thumb_path ?? null,
           width: p.width,
           height: p.height,
           taken_at: p.taken_at,
@@ -378,6 +379,7 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
           custom_style: i.custom_style ?? null,
           custom_date: i.custom_date ?? null,
           custom_title: i.custom_title ?? null,
+          custom_show_date: i.custom_show_date ?? true,
           custom_author: i.custom_author ?? null,
           custom_body: i.custom_body ?? null,
           sort_key: i.sort_key,
@@ -568,7 +570,8 @@ CREATE TABLE IF NOT EXISTS entry_photos (
   height integer,
   print_path text,
   print_width integer,
-  print_height integer
+  print_height integer,
+  thumb_path text -- 400 px thumbnail (migration 040)
 );
 grant select, insert, update, delete on public.entry_photos to anon, authenticated, service_role;
 
@@ -1041,7 +1044,7 @@ CREATE INDEX IF NOT EXISTS journal_media_entry_id_idx ON journal_media(entry_id)
 ALTER TABLE journal_media DISABLE ROW LEVEL SECURITY;
 
 -- ============================================
--- BOOK BUILDER (migrations 034, 036, 037 and 038, household only)
+-- BOOK BUILDER (migrations 034, 036 to 040, household only)
 -- ============================================
 
 CREATE TABLE IF NOT EXISTS book_books (
@@ -1077,6 +1080,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   custom_style text NOT NULL DEFAULT 'page' CHECK (custom_style IN ('page', 'chapter')),
   custom_date date,
   custom_title text,
+  custom_show_date boolean NOT NULL DEFAULT true,
   custom_author text NOT NULL DEFAULT 'none' CHECK (custom_author IN ('chris', 'krista', 'both', 'none')),
   custom_body text,
   included boolean NOT NULL DEFAULT true,
@@ -1105,6 +1109,7 @@ CREATE TABLE IF NOT EXISTS book_photos (
   height integer,
   print_width integer,
   print_height integer,
+  thumb_path text,
   taken_at timestamp without time zone,
   original_name text,
   original_size bigint,

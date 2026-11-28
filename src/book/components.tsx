@@ -1,5 +1,5 @@
 import { format, parse } from 'date-fns'
-import { getStorageUrl } from '../lib/helpers'
+import { photoThumbUrl } from '../lib/helpers'
 import { LAYOUTS, type PageTone } from './catalog'
 import type { AuthorKey } from './model'
 import type { BookPage, ItemFlag } from './paginate'
@@ -90,7 +90,7 @@ export function PageThumb({
         return (
           <img
             key={photo.id + j}
-            src={getStorageUrl(photo.storage_path)}
+            src={photoThumbUrl(photo)}
             alt=""
             loading="lazy"
             className="absolute object-cover"

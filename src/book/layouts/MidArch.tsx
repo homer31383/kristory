@@ -21,10 +21,17 @@ export default function MidArch({ page }: LayoutProps) {
           {page.quote}
         </p>
         <p style={{ margin: '12px 0 0 0', fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.goldPale, fontWeight: 600 }}>
-          {scriptDate(page.entryDate)}{sep}{page.chapter}
+          {archLine(page.heading?.trim() || scriptDate(page.entryDate), page.chapter, sep)}
         </p>
         <Folio page={page} color={COLOR.folioMid} align="center" />
       </div>
     </PageFrame>
   )
+}
+
+/** "August 12 · Greenport"; a part that is empty or repeats the other (a titled page in its own chapter) is left out. */
+function archLine(first: string, chapter: string, sep: string): string {
+  const parts = [first, chapter].filter(Boolean)
+  if (parts.length === 2 && parts[0].toLowerCase() === parts[1].toLowerCase()) parts.pop()
+  return parts.join(sep)
 }

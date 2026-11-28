@@ -1,10 +1,11 @@
-import { Folio, PageFrame, Photo, TextBlocks, type LayoutProps } from './parts'
-import { pad, scriptDate } from './style'
+import { Folio, PageFrame, Photo, TextBlocks, headerText, type LayoutProps } from './parts'
+import { lengthScale, pad } from './style'
 import { FONT, alpha, useBookTheme } from '../tokens'
 
 /** NavyPanel.dc.html: one full-bleed hero photo, navy text panel fading up from the bottom. */
 export default function NavyPanel({ page }: LayoutProps) {
   const { color: COLOR } = useBookTheme()
+  const { big, small } = headerText(page.entryDate, page.heading)
   return (
     <PageFrame background={COLOR.navyDeep} color={COLOR.cream}>
       <div style={{ position: 'absolute', left: 0, top: 0 }}>
@@ -25,11 +26,13 @@ export default function NavyPanel({ page }: LayoutProps) {
           flexDirection: 'column',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 14 }}>
-          <span style={{ fontFamily: FONT.script, fontSize: 50, lineHeight: 1, color: COLOR.gold }}>{scriptDate(page.entryDate)}</span>
-          <span style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.creamSoft }}>{scriptDate(page.entryDate, 'EEEE')}</span>
-        </div>
-        <TextBlocks blocks={page.blocks} tone="dark" firstMargin={10} baseStyle={{ lineHeight: 1.55, color: COLOR.cream }} />
+        {(big || small) && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14 }}>
+            {big && <span style={{ fontFamily: FONT.script, fontSize: Math.round(50 * lengthScale(big, 16, 0.6)), lineHeight: 1, color: COLOR.gold }}>{big}</span>}
+            {small && <span style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.creamSoft }}>{small}</span>}
+          </div>
+        )}
+        <TextBlocks blocks={page.blocks} tone="dark" firstMargin={big || small ? 10 : 0} baseStyle={{ lineHeight: 1.55, color: COLOR.cream }} />
         <Folio page={page} color={COLOR.folioDark} />
       </div>
     </PageFrame>

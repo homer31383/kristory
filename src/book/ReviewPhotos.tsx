@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { getStorageUrl } from '../lib/helpers'
+import { getStorageUrl, photoThumbUrl } from '../lib/helpers'
 import { CropControl } from './CropControl'
 import { FlagChip } from './components'
 import { ScaledPage } from './ScaledPage'
@@ -35,7 +35,7 @@ function hasHard(flags: ItemFlag[] | undefined) {
 function Thumb({ photo, size }: { photo: BookPhoto; size: number }) {
   return (
     <img
-      src={getStorageUrl(photo.storage_path)}
+      src={photoThumbUrl(photo)}
       alt=""
       loading="lazy"
       decoding="async"
@@ -324,7 +324,7 @@ export function AddPhotosSheet({
             {photos.map((p) => (
               <button key={p.id} onClick={() => onAdd(p)} className="relative cursor-pointer rounded-md overflow-hidden" style={{ aspectRatio: '1' }} aria-label="Add this photo">
                 <img
-                  src={getStorageUrl(p.storage_path)}
+                  src={photoThumbUrl(p)}
                   alt=""
                   loading="lazy"
                   decoding="async"

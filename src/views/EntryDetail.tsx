@@ -263,10 +263,10 @@ export default function EntryDetail() {
     return () => document.removeEventListener('paste', handlePaste, true)
   }, [pasteImage])
 
-  const handleDeletePhoto = async (photoId: string, storagePath: string, printPath?: string | null) => {
+  const handleDeletePhoto = async (photoId: string, storagePath: string, printPath?: string | null, thumbPath?: string | null) => {
     if (!date) return
     try {
-      await deletePhoto.mutateAsync({ photoId, storagePath, printPath, entryDate: date })
+      await deletePhoto.mutateAsync({ photoId, storagePath, printPath, thumbPath, entryDate: date })
     } catch (err) {
       console.error('Failed to delete photo:', err)
     }
@@ -763,7 +763,7 @@ export default function EntryDetail() {
                   />
                   {editingPhotos && (
                     <button
-                      onClick={() => handleDeletePhoto(photo.id, photo.storage_path, photo.print_path)}
+                      onClick={() => handleDeletePhoto(photo.id, photo.storage_path, photo.print_path, photo.thumb_path)}
                       className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full flex items-center justify-center text-xs text-white cursor-pointer"
                       style={{ backgroundColor: '#E5534B' }}
                     >

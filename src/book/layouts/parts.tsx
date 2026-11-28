@@ -71,6 +71,20 @@ export function Dot({ x, y, color }: { x: number; y: number; color: string }) {
 
 // ── Header ───────────────────────────────────────────────────────────────────
 
+/**
+ * The header's two parts: the big script line (a custom page's title, else
+ * the date) and the small caps line beside it (the full date under a title,
+ * else the weekday). Both are empty for an untitled custom page whose date
+ * is hidden.
+ */
+export function headerText(entryDate: string | undefined, heading: string | null | undefined): { big: string; small: string } {
+  const title = heading?.trim() || ''
+  return {
+    big: title || scriptDate(entryDate),
+    small: title ? scriptDate(entryDate, 'MMMM d, yyyy') : scriptDate(entryDate, 'EEEE'),
+  }
+}
+
 function badgeColor(COLOR: BookPalette, tone: Tone, author: AuthorKey): string {
   if (tone === 'light') return author === 'krista' ? COLOR.kristaDeep : COLOR.chris
   return author === 'krista' ? COLOR.kristaLight : COLOR.chrisLight
@@ -110,6 +124,19 @@ export function EntryHeader({
   const { color: COLOR } = useBookTheme()
   const light = tone === 'light'
   const initial = (a: AuthorKey) => (a === 'chris' ? 'C' : 'K')
+  const { big, small } = headerText(entryDate, heading)
+  // Nothing to say: no header at all, so the text starts at the top with no
+  // empty 58 px line. Under badge_colors the badges keep a slim row.
+  if (!big && !small) {
+    if (badges.length === 0) return null
+    return (
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom }}>
+        {badges.map((a) => (
+          <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a))}>{initial(a)}</span>
+        ))}
+      </div>
+    )
+  }
   // As designed, plus two guards for long dates in narrow columns (BandText):
   // the date never breaks, and the weekday wraps below it when there is no room.
   return (
@@ -125,11 +152,13 @@ export function EntryHeader({
           color: light ? COLOR.dateOnLight : COLOR.gold,
         }}
       >
-        {heading || scriptDate(entryDate)}
+        {big}
       </h1>
-      <span style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: light ? COLOR.slate : COLOR.creamSoft }}>
-        {heading ? scriptDate(entryDate, 'MMMM d, yyyy') : scriptDate(entryDate, 'EEEE')}
-      </span>
+      {small && (
+        <span style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: light ? COLOR.slate : COLOR.creamSoft }}>
+          {small}
+        </span>
+      )}
       {badges.length === 1 ? (
         <span style={{ ...badgeStyle(badgeColor(COLOR, tone, badges[0])), marginLeft: 'auto', alignSelf: 'center' }}>{initial(badges[0])}</span>
       ) : badges.length > 1 ? (

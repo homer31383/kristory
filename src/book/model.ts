@@ -58,6 +58,7 @@ export function bookPhotoAsPhoto(row: BookPhotoRow): BookPhoto {
     entry_id: '',
     user_id: row.created_by ?? '',
     storage_path: row.path,
+    thumb_path: row.thumb_path ?? null,
     display_order: 0,
     created_at: row.created_at,
     width: row.width,

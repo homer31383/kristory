@@ -226,7 +226,7 @@ export function samplePage(marks: AuthorMarks): BookPage | null {
   const item: BookItem = {
     id: 'sample-item', book_id: '', entry_id: SAMPLE_ENTRY.id, kind: 'entry', sort_key: 0, included: true, done: false,
     split_authors: false, hero_photo_id: null, photo_ids: [], hidden_text: [], layout_override: null, caption_override: null,
-    pin_side: null, updated_by: null, updated_at: '', custom_style: 'page', custom_date: null, custom_title: null,
+    pin_side: null, updated_by: null, updated_at: '', custom_style: 'page', custom_date: null, custom_title: null, custom_show_date: true,
     custom_author: 'none', custom_body: null,
   }
   const view = buildItemView(item, SAMPLE_ENTRY, book, new Map(), new Map())

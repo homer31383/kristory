@@ -142,6 +142,12 @@ function chapterLabel(v: ItemView, customChapter: string | null): string {
   return v.entry.entry_date ? format(parse(v.entry.entry_date, 'yyyy-MM-dd', new Date()), 'MMMM yyyy') : ''
 }
 
+/** The date a page prints: none for a custom page with "Show date on page" off. */
+function printedDate(v: ItemView): string | undefined {
+  if (v.custom && v.item.custom_show_date === false) return undefined
+  return v.entry.entry_date || undefined
+}
+
 function firstSentence(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   const m = /^(.+?[.!?])(\s|$)/.exec(flat)
@@ -291,7 +297,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
       const base = {
         itemIds: [v.item.id],
-        entryDate: v.entry.entry_date || undefined,
+        // A custom page can keep its date for ordering but not print it (039).
+        entryDate: printedDate(v),
         chapter,
         heading: v.custom ? v.item.custom_title?.trim() || null : null,
       }
@@ -405,7 +412,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       opener: {
         label: '',
         title,
-        dateLine: v.entry.entry_date ? format(parse(v.entry.entry_date, 'yyyy-MM-dd', new Date()), 'MMMM d, yyyy') : '',
+        dateLine: printedDate(v) ? format(parse(v.entry.entry_date, 'yyyy-MM-dd', new Date()), 'MMMM d, yyyy') : '',
       },
     })
     customChapter = title || null

@@ -15,7 +15,7 @@ import {
   useUploadBookPhotos,
 } from '../hooks/useBooks'
 import RichTextEditor from '../components/RichTextEditor'
-import { getStorageUrl, sanitizeHtml } from '../lib/helpers'
+import { photoThumbUrl, sanitizeHtml } from '../lib/helpers'
 import { keyForDate } from '../book/custom'
 import { sectionRich } from '../book/text'
 import { BookThemeContext, bookTheme } from '../book/tokens'
@@ -57,6 +57,7 @@ type Fields = Pick<
   | 'caption_override'
   | 'custom_date'
   | 'custom_title'
+  | 'custom_show_date'
   | 'custom_author'
   | 'custom_body'
 >
@@ -69,6 +70,7 @@ const fieldsOf = (i: BookItem): Fields => ({
   caption_override: i.caption_override,
   custom_date: i.custom_date,
   custom_title: i.custom_title,
+  custom_show_date: i.custom_show_date ?? true,
   custom_author: i.custom_author,
   custom_body: i.custom_body,
 })
@@ -335,6 +337,7 @@ function Editor({ bookId, itemId }: { bookId: string; itemId: string }) {
                 chapter={isChapter}
                 value={current}
                 onTitle={(v) => edit((f) => ({ ...f, custom_title: v }))}
+                onShowDate={(v) => edit((f) => ({ ...f, custom_show_date: v }))}
                 onDate={setCustomDate}
                 onAuthor={(v) => edit((f) => ({ ...f, custom_author: v }))}
                 onBody={(v) => edit((f) => ({ ...f, custom_body: v }))}
@@ -502,6 +505,7 @@ function CustomFields({
   value,
   onTitle,
   onDate,
+  onShowDate,
   onAuthor,
   onBody,
 }: {
@@ -509,6 +513,7 @@ function CustomFields({
   value: Fields
   onTitle: (v: string | null) => void
   onDate: (v: string | null) => void
+  onShowDate: (v: boolean) => void
   onAuthor: (v: BookCustomAuthor) => void
   onBody: (v: string | null) => void
 }) {
@@ -541,6 +546,22 @@ function CustomFields({
             {value.custom_date ? 'Moves the page to that day.' : 'Optional. Without a date it stays where you put it.'}
           </span>
         </div>
+        <label className="flex items-center gap-3 py-1 cursor-pointer select-none">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={value.custom_show_date}
+            onClick={() => onShowDate(!value.custom_show_date)}
+            className="w-10 h-6 rounded-full relative flex-shrink-0 cursor-pointer transition-colors"
+            style={{ backgroundColor: value.custom_show_date ? 'var(--accent)' : 'var(--border-card)' }}
+          >
+            <span className="absolute top-0.5 w-5 h-5 rounded-full bg-white transition-all" style={{ left: value.custom_show_date ? 18 : 2 }} />
+          </button>
+          <span className="text-xs" style={{ color: 'var(--text-primary)' }}>Show date on page</span>
+          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {value.custom_show_date ? '' : value.custom_title?.trim() ? 'The title prints alone.' : 'The header prints empty.'}
+          </span>
+        </label>
         {!chapter && (
           <>
             <div className="flex gap-1.5">
@@ -580,7 +601,7 @@ function Thumb({ photo, size = 72, children }: { photo: BookPhoto | undefined; s
   return (
     <div className="relative rounded-lg overflow-hidden flex-shrink-0" style={{ width: size, height: size, backgroundColor: 'var(--border-card)' }}>
       {photo && (
-        <img src={getStorageUrl(photo.storage_path)} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover" />
+        <img src={photoThumbUrl(photo)} alt="" loading="lazy" decoding="async" draggable={false} className="w-full h-full object-cover" />
       )}
       {children}
     </div>

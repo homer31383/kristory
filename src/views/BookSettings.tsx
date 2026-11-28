@@ -5,6 +5,7 @@ import { useBookPagination } from '../hooks/useBookPagination'
 import { bookWording, wordingOf } from '../book/cover'
 import { bookDateLine } from '../book/layouts/cover'
 import { WordingFields, WordingPreview } from '../book/WordingForm'
+import { ThumbBackfill } from '../book/ThumbBackfill'
 import type { Book, BookAuthors } from '../types'
 
 const inputStyle = {
@@ -207,6 +208,10 @@ function SettingsForm({
           Deletes the book and its choices. Journal entries and photos are not touched.
         </p>
       )}
+
+      <div className="rounded-xl border p-4 mt-6" style={cardStyle}>
+        <ThumbBackfill />
+      </div>
     </div>
   )
 }
