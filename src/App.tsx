@@ -40,6 +40,7 @@ const BookPrint = lazyRetry(() => import('./views/BookPrint'))
 const BookEntryEditor = lazyRetry(() => import('./views/BookEntryEditor'))
 const BookCrops = lazyRetry(() => import('./views/BookCrops'))
 const BookSettings = lazyRetry(() => import('./views/BookSettings'))
+const BookImport = lazyRetry(() => import('./views/BookImport'))
 
 // A chunk that still fails after lazyRetry, or a render error, shows a
 // message with Reload instead of a blank screen.
@@ -183,6 +184,7 @@ function AppRoutes() {
         <Route path="/book" element={<Lazy><BookBuilder /></Lazy>} />
         <Route path="/book/:bookId" element={<Lazy><BookReview /></Lazy>} />
         <Route path="/book/:bookId/settings" element={<Lazy><BookSettings /></Lazy>} />
+        <Route path="/book/:bookId/import" element={<Lazy><BookImport /></Lazy>} />
         <Route path="/settings" element={<Settings />} />
       </Route>
     </Routes>

@@ -47,7 +47,7 @@ export async function resizeImageSized(
   file: File,
   maxWidth = 1600,
   quality = 0.85,
-): Promise<{ blob: Blob; width: number; height: number; sourceLongEdge: number }> {
+): Promise<{ blob: Blob; width: number; height: number; sourceLongEdge: number; sourceWidth: number; sourceHeight: number }> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     const canvas = document.createElement('canvas')
@@ -75,6 +75,8 @@ export async function resizeImageSized(
               width: canvas.width,
               height: canvas.height,
               sourceLongEdge: Math.max(img.width, img.height),
+              sourceWidth: img.width,
+              sourceHeight: img.height,
             })
           } else {
             reject(new Error('canvas.toBlob returned null — image may be too large for this device'))

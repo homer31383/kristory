@@ -65,6 +65,7 @@ Every other hostname gets the full route table below. `vercel.json` has no domai
 | `/book/:bookId/preview` | `BookPreview` (spread viewer, no Layout) | ✅ | ✅ |
 | `/book/:bookId/print` | `BookPrint` (7 x 7 in sheets for Save as PDF, no Layout) | ✅ | ✅ |
 | `/book/:bookId/entry/:itemId` | `BookEntryEditor` (one entry: photos, crop, layout, caption, hidden text; no Layout) | ✅ | ✅ |
+| `/book/:bookId/import` | `BookImport` (batch photo import from the device: EXIF dates, pages per day, Undated pile, duplicate flags, storage estimate; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/crops` | `BookCrops` (every placed photo, flagged first, crop with live page; no Layout) | ✅ | ✅ |
 | `/book/:bookId/settings` | `BookSettings` (name, range, authors, page limit, printed wording with live preview, delete) | ✅ | ✅ |
 
@@ -452,6 +453,7 @@ Everything here is ★ since `1ca0a38` (05-10). Single hard-coded `REGISTRY_ID`.
 | dompurify | ^3.3.1 |
 | dotenv | ^17.3.1 |
 | jspdf | ^2.5.2 |
+| exifr | ^7.1.3 |
 | jszip | ^3.10.1 |
 | papaparse | ^5.5.3 |
 | qrcode | ^1.5.4 |

@@ -246,6 +246,13 @@ export default function BookReview() {
               Measuring older photos ({measuring.done} of {measuring.total}). Layouts and DPI flags fill in as it goes.
             </p>
           )}
+          <button
+            onClick={() => navigate(`/book/${book.id}/import`)}
+            className="mt-3 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+            style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+          >
+            Import photos
+          </button>
         </div>
 
         {pagination && (
