@@ -17,6 +17,7 @@ export function CropControl({
   value,
   onChange,
   maxSize = 320,
+  focalOnly = false,
 }: {
   photo: BookPhoto
   /** The slot's printed size in inches (with bleed). */
@@ -24,6 +25,8 @@ export function CropControl({
   value: CropValue
   onChange: (next: CropValue) => void
   maxSize?: number
+  /** Only the focal point (book covers): no zoom slider and no DPI or crop readouts; Reset recenters. */
+  focalOnly?: boolean
 }) {
   const [natural, setNatural] = useState<Size | null>(null)
   const px = photoPixels(photo) ?? natural
@@ -46,7 +49,7 @@ export function CropControl({
   const crop = px ? cropReading(px, slotIn, value.focalX, value.focalY, value.zoom) : null
   const share = px ? fillShare(px, slotIn, value.zoom) : 1
   const flags = [dpi !== null ? dpiFlag(dpi) : null, crop ? cropFlag(crop) : null].filter((f) => !!f)
-  const isDefault = value.focalX === DEFAULT_FOCAL && value.focalY === DEFAULT_FOCAL && value.zoom === DEFAULT_ZOOM
+  const isDefault = value.focalX === DEFAULT_FOCAL && value.focalY === DEFAULT_FOCAL && (focalOnly || value.zoom === DEFAULT_ZOOM)
 
   return (
     <div>
@@ -97,6 +100,7 @@ export function CropControl({
         />
       </div>
 
+      {!focalOnly && (
       <div className="mt-3">
         <div className="flex justify-between text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
           <span>Whole photo</span>
@@ -117,16 +121,23 @@ export function CropControl({
           aria-label="Fit zoom"
         />
       </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 mt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
-        {dpi !== null && <span>{Math.round(dpi)} DPI</span>}
-        {crop && <span>{crop.lost > 0.005 ? cropLabel(crop) : 'Nothing cropped'}</span>}
-        {!px && <span>Measuring photo size...</span>}
-        {flags.map((f) => (
-          <FlagChip key={f.kind} flag={f} />
-        ))}
+        {focalOnly ? (
+          <span>Drag on the photo to choose what the cover centers on.</span>
+        ) : (
+          <>
+            {dpi !== null && <span>{Math.round(dpi)} DPI</span>}
+            {crop && <span>{crop.lost > 0.005 ? cropLabel(crop) : 'Nothing cropped'}</span>}
+            {!px && <span>Measuring photo size...</span>}
+            {flags.map((f) => (
+              <FlagChip key={f.kind} flag={f} />
+            ))}
+          </>
+        )}
         <button
-          onClick={() => onChange(DEFAULT_CROP)}
+          onClick={() => onChange(focalOnly ? { ...value, focalX: DEFAULT_FOCAL, focalY: DEFAULT_FOCAL } : DEFAULT_CROP)}
           disabled={isDefault}
           className="ml-auto px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default"
           style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}

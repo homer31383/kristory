@@ -300,12 +300,32 @@ export type ThemeMode = 'light' | 'dark' | 'system'
 
 export type BookAuthors = 'both' | 'chris' | 'krista'
 
+/**
+ * How one cover shows its faint photo (cover style B; style A prints none).
+ * Every key may be missing: missing means the default (src/book/cover.ts,
+ * coverLook()).
+ */
+export interface BookCoverLook {
+  /** Focal point, 0 to 1, used like object-position; default 0.5. */
+  focal_x?: number
+  focal_y?: number
+  /** How strongly the photo shows: percent opacity, 0 to 60; default 15. */
+  strength?: number
+  /** True: this cover prints no photo. */
+  none?: boolean
+}
+
 export interface BookCoverChoice {
   /** 'b' (CoverScript, the default) or 'a' (Main). */
   style?: 'a' | 'b'
+  /** A journal photo id or "b:<book_photos.id>"; null or missing: the first included day's hero. */
   photo_id?: string | null
+  /** Same; null or missing: the last included day's hero (another photo than the front's). */
   back_photo_id?: string | null
   back_quote?: string | null
+  /** Batch C: focal point, strength and "No photo" per cover. */
+  front?: BookCoverLook
+  back?: BookCoverLook
 }
 
 export interface Book {

@@ -1,14 +1,46 @@
-import type { Book } from '../types'
+import type { Book, BookCoverChoice, BookCoverLook } from '../types'
 import type { CoverStyle, CoverData } from './layouts'
-import { bookDateLine } from './layouts/cover'
+import { COVER_STRENGTH_DEFAULT, COVER_STRENGTH_MAX, bookDateLine } from './layouts/cover'
 import { DEFAULT_THEME, authorMarks, bookTheme } from './tokens'
 import { cleanText } from './str'
 import type { BookWording } from '../hooks/useBooks'
 import type { BookPhoto, ItemView } from './model'
 import type { PagePhoto } from './paginate'
 
-function asSlot(photo: BookPhoto | undefined): PagePhoto | undefined {
-  return photo ? { photo, focalX: 0.5, focalY: 0.5, zoom: 1 } : undefined
+/** One cover's photo look with every default filled in. */
+export interface CoverLook {
+  focalX: number
+  focalY: number
+  /** Percent opacity, 0 to 60. */
+  strength: number
+  none: boolean
+}
+
+const num = (v: unknown, fallback: number, lo: number, hi: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback
+
+/** A stored look (missing, null, an old row or a bad value) read with its defaults. */
+export function coverLook(look: BookCoverLook | null | undefined): CoverLook {
+  return {
+    focalX: num(look?.focal_x, 0.5, 0, 1),
+    focalY: num(look?.focal_y, 0.5, 0, 1),
+    strength: Math.round(num(look?.strength, COVER_STRENGTH_DEFAULT, 0, COVER_STRENGTH_MAX)),
+    none: look?.none === true,
+  }
+}
+
+/** The stored form of a look: keys at their default are left out; all defaults is undefined. */
+export function storedLook(look: CoverLook): BookCoverLook | undefined {
+  const out: BookCoverLook = {}
+  if (look.focalX !== 0.5) out.focal_x = Math.round(look.focalX * 1000) / 1000
+  if (look.focalY !== 0.5) out.focal_y = Math.round(look.focalY * 1000) / 1000
+  if (look.strength !== COVER_STRENGTH_DEFAULT) out.strength = look.strength
+  if (look.none) out.none = true
+  return Object.keys(out).length ? out : undefined
+}
+
+function asSlot(photo: BookPhoto | undefined, look: CoverLook): PagePhoto | undefined {
+  return photo && !look.none ? { photo, focalX: look.focalX, focalY: look.focalY, zoom: 1 } : undefined
 }
 
 function heroOf(v: ItemView | undefined): BookPhoto | undefined {
@@ -48,29 +80,72 @@ export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 
 }
 
 /**
+ * The photo each cover would use, before "No photo": the chosen one when it
+ * still exists, else the automatic one (front: the first included day's
+ * hero; back: the last included day's hero that is not the front's, else
+ * the front's). `auto` says which were automatic.
+ */
+export function coverPhotos(
+  choice: BookCoverChoice | null | undefined,
+  views: ItemView[],
+  photoById: Map<string, BookPhoto>,
+): { front?: BookPhoto; back?: BookPhoto; autoFront: boolean; autoBack: boolean } {
+  const withPhotos = views.filter((v) => v.item.included && v.photos.length > 0)
+  const chosenFront = choice?.photo_id ? photoById.get(choice.photo_id) : undefined
+  const front = chosenFront ?? heroOf(withPhotos[0])
+  const chosenBack = choice?.back_photo_id ? photoById.get(choice.back_photo_id) : undefined
+  const back = chosenBack ?? heroOf([...withPhotos].reverse().find((v) => heroOf(v)?.id !== front?.id)) ?? front
+  return { front, back, autoFront: !chosenFront, autoBack: !chosenBack }
+}
+
+/**
  * What the title page and covers show. cover_choice wins; otherwise the
  * front photo is the first included day's hero, the back photo the last
- * one's, and the back line is the last sentence of the last day.
+ * one's, and the back line is the last sentence of the last day. Each
+ * cover's focal point, strength and "No photo" come from cover_choice.front
+ * and .back (defaults: centered, 15 percent, a photo).
  */
 export function buildCoverData(book: Book, views: ItemView[], photoById: Map<string, BookPhoto>): { cover: CoverData; style: CoverStyle } {
   const choice = book.cover_choice ?? {}
   const included = views.filter((v) => v.item.included)
-  const withPhotos = included.filter((v) => v.photos.length > 0)
-  const front = (choice.photo_id ? photoById.get(choice.photo_id) : undefined) ?? heroOf(withPhotos[0])
-  const back =
-    (choice.back_photo_id ? photoById.get(choice.back_photo_id) : undefined) ??
-    heroOf([...withPhotos].reverse().find((v) => heroOf(v)?.id !== front?.id)) ??
-    front
+  const { front, back } = coverPhotos(choice, views, photoById)
+  const frontLook = coverLook(choice.front)
+  const backLook = coverLook(choice.back)
   const lastText = [...included].reverse().find((v) => v.words > 0)
   return {
     style: choice.style === 'a' || choice.style === 'b' ? choice.style : bookTheme(book.theme).coverStyle,
     cover: {
       ...bookWording(book),
-      frontPhoto: asSlot(front),
-      backPhoto: asSlot(back),
+      frontPhoto: asSlot(front, frontLook),
+      backPhoto: asSlot(back, backLook),
+      frontStrength: frontLook.strength,
+      backStrength: backLook.strength,
       backQuote: choice.back_quote || (lastText ? lastSentence(lastText.sections.map((s) => s.visible).join(' ')) : ''),
     },
   }
+}
+
+/** The cover photo keys book settings edits. */
+export type CoverPhotoChoice = Pick<BookCoverChoice, 'style' | 'photo_id' | 'back_photo_id' | 'front' | 'back'>
+
+/** The book's cover_choice with the settings screen's photo choices on it; every other key (back_quote, ...) kept. */
+export function withCoverPhotos(latest: BookCoverChoice | null | undefined, draft: CoverPhotoChoice): BookCoverChoice {
+  const out: BookCoverChoice = { ...(latest ?? {}), photo_id: draft.photo_id ?? null, back_photo_id: draft.back_photo_id ?? null }
+  if (draft.style) out.style = draft.style
+  if (draft.front) out.front = draft.front
+  else delete out.front
+  if (draft.back) out.back = draft.back
+  else delete out.back
+  return out
+}
+
+/** Duplicate book: the copy's cover_choice with book photo ids pointing at the copy's rows; every other key kept. */
+export function remapCoverChoice(
+  choice: BookCoverChoice | null | undefined,
+  remap: (id: string | null | undefined) => string | null | undefined,
+): BookCoverChoice | null {
+  if (!choice) return null
+  return { ...choice, photo_id: remap(choice.photo_id) ?? null, back_photo_id: remap(choice.back_photo_id) ?? null }
 }
 
 /** The form's starting values; a missing column (an old row) reads as null, never undefined. */

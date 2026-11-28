@@ -20,9 +20,16 @@ export interface CoverData {
   marks: AuthorMarks
   frontPhoto?: PagePhoto
   backPhoto?: PagePhoto
+  /** How strongly each cover's faint photo shows, percent opacity (0 to 60); missing: 15. */
+  frontStrength?: number
+  backStrength?: number
   /** The back cover line. */
   backQuote: string
 }
+
+/** The faint cover photo's strength (percent opacity) before anyone sets one, and the most it may be. */
+export const COVER_STRENGTH_DEFAULT = 15
+export const COVER_STRENGTH_MAX = 60
 
 /** "July 16 to 21, 2025", "July 28 to August 3, 2025", or across years. */
 export function dateRangeLabel(from: string | null | undefined, to: string | null | undefined): string {

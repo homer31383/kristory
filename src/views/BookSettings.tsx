@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useDeleteBook, useUpdateBook, type BookWording } from '../hooks/useBooks'
 import { useBookPagination } from '../hooks/useBookPagination'
-import { bookWording, wordingOf } from '../book/cover'
+import { bookWording, buildCoverData, withCoverPhotos, wordingOf, type CoverPhotoChoice } from '../book/cover'
+import { CoverPhotos } from '../book/CoverPhotos'
+import { bookTheme } from '../book/tokens'
+import type { BookPhoto } from '../book/model'
 import { bookDateLine } from '../book/layouts/cover'
 import { WordingFields, WordingPreview } from '../book/WordingForm'
 import { ThumbBackfill } from '../book/ThumbBackfill'
@@ -21,7 +24,8 @@ const cardStyle = { backgroundColor: 'var(--bg-card)', borderColor: 'var(--borde
 export default function BookSettings() {
   const { bookId } = useParams()
   const navigate = useNavigate()
-  const { book, coverData, isLoading } = useBookPagination(bookId)
+  const pagination = useBookPagination(bookId)
+  const { book, isLoading } = pagination
 
   if (isLoading) {
     return <div className="h-40 rounded-xl animate-pulse" style={{ backgroundColor: 'var(--bg-card)' }} />
@@ -33,20 +37,21 @@ export default function BookSettings() {
       </p>
     )
   }
-  return <SettingsForm key={book.id} book={book} coverData={coverData} onBack={() => navigate(`/book/${book.id}`)} onDeleted={() => navigate('/book')} />
+  return <SettingsForm key={book.id} book={book} pagination={pagination} onBack={() => navigate(`/book/${book.id}`)} onDeleted={() => navigate('/book')} />
 }
 
 function SettingsForm({
   book,
-  coverData,
+  pagination,
   onBack,
   onDeleted,
 }: {
   book: Book
-  coverData: ReturnType<typeof useBookPagination>['coverData']
+  pagination: ReturnType<typeof useBookPagination>
   onBack: () => void
   onDeleted: () => void
 }) {
+  const { coverData, views, entries, bookPhotos, photoById } = pagination
   const updateBook = useUpdateBook()
   const deleteBook = useDeleteBook()
   const [title, setTitle] = useState(book.title)
@@ -55,6 +60,19 @@ function SettingsForm({
   const [authors, setAuthors] = useState<BookAuthors>(book.include_authors)
   const [pageLimit, setPageLimit] = useState(book.page_limit)
   const [wording, setWording] = useState<BookWording>(() => wordingOf(book))
+  // Cover photos (cover_choice: photo ids, focal points, strengths, No photo, style), saved with the form.
+  const [coverPick, setCoverPick] = useState<CoverPhotoChoice>(() => {
+    const c = book.cover_choice ?? {}
+    return { style: c.style, photo_id: c.photo_id ?? null, back_photo_id: c.back_photo_id ?? null, front: c.front, back: c.back }
+  })
+  // Photos picked from days outside the book, until a save brings them in through the book's own query.
+  const [picked, setPicked] = useState<Map<string, BookPhoto>>(() => new Map())
+  const allPhotos = useMemo(() => {
+    if (picked.size === 0) return photoById
+    const out = new Map(photoById)
+    for (const [id, p] of picked) if (!out.has(id)) out.set(id, p)
+    return out
+  }, [photoById, picked])
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [savedAt, setSavedAt] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -72,9 +90,10 @@ function SettingsForm({
 
   const preview = useMemo(() => {
     if (!coverData) return null
+    const drawn = buildCoverData({ ...book, cover_choice: withCoverPhotos(book.cover_choice, coverPick) }, views, allPhotos)
     const words = bookWording({ ...book, ...wording, title: title.trim() || book.title, date_from: draftFrom, date_to: draftTo })
-    return { cover: { ...coverData.cover, ...words }, style: coverData.style }
-  }, [coverData, book, wording, title, draftFrom, draftTo])
+    return { cover: { ...drawn.cover, ...words }, style: drawn.style }
+  }, [coverData, book, coverPick, views, allPhotos, wording, title, draftFrom, draftTo])
 
   const save = () => {
     setError(null)
@@ -94,6 +113,7 @@ function SettingsForm({
           dedication: wording.dedication?.trim() || null,
           cover_date_line: wording.cover_date_line == null ? null : wording.cover_date_line.trim(),
           author_marks: wording.author_marks,
+          cover_choice: withCoverPhotos(book.cover_choice, coverPick),
         },
       },
       {
@@ -174,6 +194,25 @@ function SettingsForm({
           titlePlaceholder={title.trim() || book.title}
         />
       </div>
+
+      {preview && (
+        <div className="rounded-xl border p-4 mb-4 space-y-3" style={cardStyle}>
+          <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Cover photos</h2>
+          <CoverPhotos
+            value={coverPick}
+            onChange={setCoverPick}
+            cover={preview.cover}
+            style={preview.style}
+            themeStyle={bookTheme(book.theme).coverStyle}
+            views={views}
+            entries={entries ?? []}
+            bookPhotos={bookPhotos ?? []}
+            photoById={allPhotos}
+            onPicked={(p) => setPicked((m) => (m.has(p.id) ? m : new Map(m).set(p.id, p)))}
+            firstDate={book.date_from ?? ''}
+          />
+        </div>
+      )}
 
       {error && <p className="text-xs mb-2" style={{ color: '#E0504A' }}>{error}</p>}
       <div className="flex gap-2">

@@ -1,7 +1,7 @@
 import { cleanText } from '../str'
 import { useContext } from 'react'
 import { PhotoSourceContext } from './measure'
-import type { CoverData } from './cover'
+import { COVER_STRENGTH_DEFAULT, type CoverData } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Sprig } from './parts'
 import { balance, lengthScale, photoUrl } from './style'
 import { FONT, alpha, useBookTheme } from '../tokens'
@@ -11,12 +11,14 @@ export default function BackScript({ cover }: { cover: CoverData }) {
   const { color: COLOR, bg: BG } = useBookTheme()
   const source = useContext(PhotoSourceContext)
   const photo = cover.backPhoto
+  // Book settings: how strongly the faint photo shows (0 prints none).
+  const strength = cover.backStrength ?? COVER_STRENGTH_DEFAULT
   const words = cleanText(cover.backQuote).split(/\s+/)
   const tail = words.length > 2 ? words.slice(-2).join(' ') : ''
   const head = tail ? words.slice(0, -2).join(' ') + ' ' : cover.backQuote
   return (
     <PageFrame background={BG.navy('50% 47%', '72% 64%')} color={COLOR.cream}>
-      {photo && (
+      {photo && strength > 0 && (
         <img
           src={photoUrl(photo.photo, source)}
           alt=""
@@ -31,7 +33,7 @@ export default function BackScript({ cover }: { cover: CoverData }) {
             objectPosition: `${Math.round(photo.focalX * 100)}% ${Math.round(photo.focalY * 100)}%`,
             filter: 'grayscale(1) brightness(0.62) contrast(1.15)',
             mixBlendMode: 'luminosity',
-            opacity: 0.15,
+            opacity: strength / 100,
           }}
         />
       )}

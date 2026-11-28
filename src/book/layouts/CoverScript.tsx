@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { PhotoSourceContext } from './measure'
-import type { CoverData } from './cover'
+import { COVER_STRENGTH_DEFAULT, type CoverData } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Sprig } from './parts'
 import { balance, lengthScale, photoUrl, splitWordmark } from './style'
 import { FONT, alpha, useBookTheme } from '../tokens'
@@ -13,13 +13,15 @@ export default function CoverScript({ cover }: { cover: CoverData }) {
   const { color: COLOR, bg: BG } = useBookTheme()
   const source = useContext(PhotoSourceContext)
   const photo = cover.frontPhoto
+  // Book settings: how strongly the faint photo shows (0 prints none).
+  const strength = cover.frontStrength ?? COVER_STRENGTH_DEFAULT
   const mark = splitWordmark(cover.title)
   // The design sets "ristory" (7 letters) at 118 px; longer titles step down.
   const k = lengthScale(mark.rest, 7, 0.4)
   const initialSize = Math.round(230 * Math.max(0.6, Math.sqrt(k)))
   return (
     <PageFrame background={BG.navy('50% 47%', '72% 64%')} color={COLOR.cream}>
-      {photo && (
+      {photo && strength > 0 && (
         <img
           src={photoUrl(photo.photo, source)}
           alt=""
@@ -34,7 +36,7 @@ export default function CoverScript({ cover }: { cover: CoverData }) {
             objectPosition: `${Math.round(photo.focalX * 100)}% ${Math.round(photo.focalY * 100)}%`,
             filter: 'grayscale(1) brightness(0.62) contrast(1.15)',
             mixBlendMode: 'luminosity',
-            opacity: 0.15,
+            opacity: strength / 100,
           }}
         />
       )}

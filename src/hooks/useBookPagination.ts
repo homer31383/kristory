@@ -31,12 +31,17 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
     [savedItems, draft],
   )
 
-  // Photos placed from nearby days or the library live outside the book's entries.
+  // Photos placed from nearby days or the library, and cover photos picked
+  // by date, live outside the book's entries.
   const known = useMemo(() => new Set((entries ?? []).flatMap((e) => e.photos.map((p) => p.id))), [entries])
-  const extraIds = useMemo(
-    () => (entries ? [...new Set((items ?? []).flatMap((i) => i.photo_ids.map((s) => s.photo_id)))].filter((id) => !known.has(id) && !isBookPhotoId(id)) : []),
-    [entries, items, known],
-  )
+  const coverFront = book?.cover_choice?.photo_id ?? null
+  const coverBack = book?.cover_choice?.back_photo_id ?? null
+  const extraIds = useMemo(() => {
+    if (!entries) return []
+    const used = (items ?? []).flatMap((i) => i.photo_ids.map((s) => s.photo_id))
+    for (const id of [coverFront, coverBack]) if (id) used.push(id)
+    return [...new Set(used)].filter((id) => !known.has(id) && !isBookPhotoId(id))
+  }, [entries, items, known, coverFront, coverBack])
   const extraQ = useBookExtraPhotos(extraIds)
   const extraPhotos = extraQ.data
 

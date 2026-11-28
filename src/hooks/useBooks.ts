@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { getStorageUrl, preparePhotoUpload, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY, resizeImageSized, thumbPathFor } from '../lib/helpers'
 import { useUser } from './useUser'
 import { duplicateItemRow, writeItemPatch, type BookItemPatch } from '../book/itemWrites'
-import type { Book, BookCoverChoice, BookItem, BookPhotoRow, BookPhotoSlot, EntryPhoto, User } from '../types'
+import type { Book, BookItem, BookPhotoRow, BookPhotoSlot, EntryPhoto, User } from '../types'
 import {
   bookPhotoKey,
   bookPhotoAsPhoto,
@@ -16,6 +16,7 @@ import {
   type BookPhoto,
 } from '../book/model'
 import { newCustomFields, placeKey, type NewPageType, type Placement } from '../book/custom'
+import { remapCoverChoice } from '../book/cover'
 import type { AddPlan } from '../book/addEntries'
 import type { KeyMove } from '../book/reorder'
 
@@ -212,12 +213,9 @@ export function useDuplicateBook() {
         }
         const remap = (id: string | null | undefined) => (id && idMap.get(id)) || id
         const remapSlots = (slots: BookPhotoSlot[]) => slots.map((s) => ({ ...s, photo_id: remap(s.photo_id)! }))
+        // Focal points, strengths and "No photo" (cover_choice.front, .back) carry over as they are.
         if (book.cover_choice && (isBookPhotoId(book.cover_choice.photo_id) || isBookPhotoId(book.cover_choice.back_photo_id))) {
-          const choice: BookCoverChoice = {
-            ...book.cover_choice,
-            photo_id: remap(book.cover_choice.photo_id) ?? null,
-            back_photo_id: remap(book.cover_choice.back_photo_id) ?? null,
-          }
+          const choice = remapCoverChoice(book.cover_choice, remap)
           const { error: e } = await supabase.from('book_books').update({ cover_choice: choice }).eq('id', copy.id)
           if (e) throw e
           copy.cover_choice = choice
