@@ -31,6 +31,7 @@ export function placementOf(slot: BookPhotoSlot): BookPhotoSlot {
   // Captions and times are the photo's, not its crop (Batch C).
   if (slot.caption) out.caption = slot.caption
   if (typeof slot.show_time === 'boolean') out.show_time = slot.show_time
+  if (slot.time) out.time = slot.time
   return out
 }
 

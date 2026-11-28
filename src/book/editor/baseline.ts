@@ -348,6 +348,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
   let moved = 0
   let crops = 0
   let captions = 0
+  let times = 0
   const keptA = from.filter((s) => b.has(s.photo_id)).map((s) => s.photo_id)
   const keptB = to.filter((s) => a.has(s.photo_id)).map((s) => s.photo_id)
   for (const [id, { s }] of a) {
@@ -356,6 +357,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     if (placeOfSlot(s) !== placeOfSlot(t) || keptA.indexOf(id) !== keptB.indexOf(id)) moved++
     if (cropOfSlot(s) !== cropOfSlot(t)) crops++
     if ((s.caption ?? '') !== (t.caption ?? '') || (s.show_time ?? null) !== (t.show_time ?? null)) captions++
+    if ((s.time ?? null) !== (t.time ?? null)) times++
   }
   const parts = [
     added && `${plural(added, 'photo')} added`,
@@ -363,6 +365,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     moved && `${plural(moved, 'photo')} moved`,
     crops && plural(crops, 'crop'),
     captions && plural(captions, 'caption'),
+    times && `${plural(times, 'time')} set`,
   ].filter(Boolean) as string[]
   return parts.length ? parts.join(', ') : null
 }

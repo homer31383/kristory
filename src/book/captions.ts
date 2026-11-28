@@ -11,6 +11,8 @@ import { cleanText } from './str'
  * photo's capture time, entry_photos.taken_at (046, new journal uploads) or
  * book_photos.taken_at (imports and the photo tray): the camera's local
  * wall time, formatted from its string, never through a Date (no UTC).
+ * `time` ("14:35") is a time set by hand in the book; it is used in place of
+ * the camera's, and clearing it goes back to the camera's (photoTime()).
  *
  * Styles until the refined design: on light pages (white, pale) small
  * italic Lora on a line under the photo (the photo gives up CAPTION_BAND_PX
@@ -42,6 +44,50 @@ export function formatTakenTime(wall: string | null | undefined): string | null 
   return `${h12}:${m[2]} ${h < 12 ? 'am' : 'pm'}`
 }
 
+/** A time set by hand: "14:35", 24-hour. */
+export const HAND_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
+
+/** "2:35 pm" from "14:35"; null for anything else. */
+export function formatClock(clock: string | null | undefined): string | null {
+  const m = typeof clock === 'string' ? clock.match(HAND_TIME_RE) : null
+  if (!m) return null
+  const h = Number(m[1])
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return `${h12}:${m[2]} ${h < 12 ? 'am' : 'pm'}`
+}
+
+/** "14:35" from a capture time ("2025-07-17T14:35:00"), for the time field; null without one. */
+export function clockOf(wall: string | null | undefined): string | null {
+  const m = typeof wall === 'string' ? wall.match(/^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})/) : null
+  return m && HAND_TIME_RE.test(`${m[1]}:${m[2]}`) ? `${m[1]}:${m[2]}` : null
+}
+
+export interface PhotoTime {
+  /** As it prints: "2:35 pm". */
+  text: string
+  /** For the time field: "14:35". */
+  clock: string
+  /** Set by hand in the book, or the camera's capture time. */
+  source: 'hand' | 'camera'
+}
+
+/** The photo's time of day: set by hand on its slot, else the camera's; null when it has neither. */
+export function photoTime(slot: Pick<BookPhotoSlot, 'time'> | undefined, photo: Pick<BookPhoto, 'taken_at'> | null | undefined): PhotoTime | null {
+  const hand = formatClock(slot?.time)
+  if (hand) return { text: hand, clock: slot!.time!, source: 'hand' }
+  const clock = clockOf(photo?.taken_at)
+  return clock ? { text: formatClock(clock)!, clock, source: 'camera' } : null
+}
+
+/**
+ * The slot with a time set by hand. Empty, malformed, or the camera's own
+ * time stores nothing, so the photo goes back to the camera's time.
+ */
+export function withHandTime(slot: BookPhotoSlot, clock: string, camera: string | null): BookPhotoSlot {
+  const { time: _old, ...rest } = slot
+  return HAND_TIME_RE.test(clock) && clock !== camera ? { ...rest, time: clock } : rest
+}
+
 /** Whether the time is switched on for this photo: its own setting, else the book's. */
 export function timeOn(slot: Pick<BookPhotoSlot, 'show_time'> | undefined, bookTimes: boolean | null | undefined): boolean {
   return typeof slot?.show_time === 'boolean' ? slot.show_time : !!bookTimes
@@ -54,12 +100,12 @@ export function captionText(raw: string | null | undefined): string {
 
 /** What prints with a photo: its caption, its time (when on and known), both joined, or null for nothing. */
 export function photoCaption(
-  slot: Pick<BookPhotoSlot, 'caption' | 'show_time'> | undefined,
+  slot: Pick<BookPhotoSlot, 'caption' | 'show_time' | 'time'> | undefined,
   photo: Pick<BookPhoto, 'taken_at'>,
   bookTimes: boolean | null | undefined,
 ): string | null {
   const text = captionText(slot?.caption)
-  const time = timeOn(slot, bookTimes) ? formatTakenTime(photo.taken_at) : null
+  const time = timeOn(slot, bookTimes) ? photoTime(slot, photo)?.text ?? null : null
   return [text, time].filter(Boolean).join(CAPTION_SEP) || null
 }
 

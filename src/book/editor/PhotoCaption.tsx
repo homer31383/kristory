@@ -1,7 +1,7 @@
 import type { BookPhotoSlot } from '../../types'
 import type { BookPhoto } from '../model'
 import { cutCaptions, type BookPage } from '../paginate'
-import { CAPTION_MAX_CHARS, formatTakenTime, photoCaption, timeOn, withPhotoCaption, withShowTime } from '../captions'
+import { CAPTION_MAX_CHARS, clockOf, photoCaption, photoTime, timeOn, withHandTime, withPhotoCaption, withShowTime } from '../captions'
 import { FlagChip } from '../components'
 import { Section, smallButton } from './parts'
 
@@ -10,8 +10,10 @@ import { Section, smallButton } from './parts'
  * under its crop in the preview panel. Both live on the photo's slot in
  * book_items.photo_ids and save with the draft; the journal is never
  * written. Show time follows the book's "Show time on all photos" unless
- * this photo overrides it, and is greyed out when the photo has no capture
- * time.
+ * this photo overrides it. The time is the camera's capture time ("Camera
+ * time") or one set by hand in the book ("Set by hand", the slot's `time`);
+ * Clear goes back to the camera's. Show time is greyed out only when the
+ * photo has neither.
  */
 export function PhotoCaption({
   slot,
@@ -31,7 +33,9 @@ export function PhotoCaption({
   measured: boolean
   onChange: (next: (slot: BookPhotoSlot) => BookPhotoSlot) => void
 }) {
-  const time = formatTakenTime(photo?.taken_at)
+  const pt = photoTime(slot, photo)
+  const time = pt?.text ?? null
+  const camera = clockOf(photo?.taken_at)
   const on = timeOn(slot, bookTimes)
   const overridden = typeof slot.show_time === 'boolean'
   const printed = photo ? photoCaption(slot, photo, bookTimes) : null
@@ -58,7 +62,7 @@ export function PhotoCaption({
         </label>
         {!time ? (
           <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }} data-no-time>
-            This photo has no capture time (photos added to the journal before this update, or without camera data).
+            This photo has no capture time (journal photos added before times were kept, or a file without camera data). Set one by hand below.
           </p>
         ) : (
           <p className="text-[11px] mt-1 flex flex-wrap items-center gap-x-2" style={{ color: 'var(--text-muted)' }}>
@@ -68,6 +72,48 @@ export function PhotoCaption({
                 Use the book's setting
               </button>
             )}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2 mt-2.5 text-sm" data-set-time>
+          <label htmlFor={`time-${slot.photo_id}`}>Set time</label>
+          <input
+            id={`time-${slot.photo_id}`}
+            type="time"
+            value={pt?.clock ?? ''}
+            onChange={(e) => {
+              const v = e.target.value
+              // A first time on a photo that had none also switches it on for this photo.
+              onChange((s) => {
+                const next = withHandTime(s, v, camera)
+                return !pt && next.time && !timeOn(next, bookTimes) ? withShowTime(next, true, bookTimes) : next
+              })
+            }}
+            className="px-2 py-1 rounded-lg border text-sm"
+            style={{ backgroundColor: 'var(--input-bg)', borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
+            data-time-input
+          />
+          {pt && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full border" style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }} data-time-source={pt.source}>
+              {pt.source === 'hand' ? 'Set by hand' : 'Camera time'}
+            </span>
+          )}
+          {pt?.source === 'hand' && (
+            <button
+              type="button"
+              onClick={() => onChange((s) => withHandTime(s, '', camera))}
+              className={smallButton}
+              style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)' }}
+              title={camera ? 'Back to the camera time' : 'Remove the time'}
+              data-time-clear
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        {pt?.source === 'hand' && (
+          <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+            {camera ? `Clear goes back to the camera time (${photoTime(undefined, photo)?.text}).` : 'Saved in the book only; the journal photo is not changed.'}
           </p>
         )}
 

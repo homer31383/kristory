@@ -407,6 +407,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             // The book's caption for the photo and its Show time override (Batch C; missing: none, follows the book).
             caption: slot.caption,
             show_time: slot.show_time,
+            // A time of day set by hand in the book ("14:35"), in place of the camera's.
+            time: slot.time,
           })),
           hidden_text: (i.hidden_text ?? []).map((r: any) => ({
             author: sectionAuthorById.get(r.section_id) ?? null,

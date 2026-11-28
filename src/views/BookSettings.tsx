@@ -4,7 +4,7 @@ import { useDeleteBook, useUpdateBook, type BookWording } from '../hooks/useBook
 import { useBookPagination } from '../hooks/useBookPagination'
 import { bookWording, buildCoverData, withCoverPhotos, wordingOf, type CoverPhotoChoice } from '../book/cover'
 import { CoverPhotos } from '../book/CoverPhotos'
-import { formatTakenTime } from '../book/captions'
+import { photoTime } from '../book/captions'
 import { bookTheme } from '../book/tokens'
 import type { BookPhoto } from '../book/model'
 import { bookDateLine } from '../book/layouts/cover'
@@ -62,10 +62,10 @@ function SettingsForm({
   const [pageLimit, setPageLimit] = useState(book.page_limit)
   const [wording, setWording] = useState<BookWording>(() => wordingOf(book))
   const [photoTimes, setPhotoTimes] = useState(!!book.show_photo_times)
-  // How many of the included photos have a capture time (046 journal uploads, imports, the photo tray).
+  // How many of the included photos have a time: a capture time (046 journal uploads, imports, the photo tray) or one set by hand.
   const timed = useMemo(() => {
-    const photos = new Map(views.filter((v) => v.item.included).flatMap((v) => v.photos.map((p) => [p.photo.id, p.photo] as const)))
-    return { all: photos.size, withTime: [...photos.values()].filter((p) => !!formatTakenTime(p.taken_at)).length }
+    const photos = new Map(views.filter((v) => v.item.included).flatMap((v) => v.photos.map((p) => [p.photo.id, p] as const)))
+    return { all: photos.size, withTime: [...photos.values()].filter((p) => !!photoTime(p.slot, p.photo)).length }
   }, [views])
   // Cover photos (cover_choice: photo ids, focal points, strengths, No photo, style), saved with the form.
   const [coverPick, setCoverPick] = useState<CoverPhotoChoice>(() => {

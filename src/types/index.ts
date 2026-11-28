@@ -426,6 +426,11 @@ export interface BookPhotoSlot {
   caption?: string
   /** Batch C: print the capture time; overrides book_books.show_photo_times, missing follows it. */
   show_time?: boolean
+  /**
+   * A time of day set by hand in the book ("14:35", 24-hour), used in place
+   * of the camera's capture time; missing: the camera's time, if any.
+   */
+  time?: string
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */
