@@ -24,6 +24,8 @@ import type { BookPhotoSlot } from '../types'
 import { previewEditUrl } from '../book/editor/url'
 import { makeFullPage, materialize } from '../book/photoPages'
 import { UndoToast } from '../book/UndoToast'
+import { LayoutSelectionBar } from '../book/LayoutSelection'
+import { LAYOUTS, type LayoutId } from '../book/catalog'
 import { AuthorBadge, FlagChip, PageThumb } from '../book/components'
 
 const inputStyle = {
@@ -63,8 +65,11 @@ export default function BookReview() {
   const [addError, setAddError] = useState<string | null>(null)
   // The open photo sheet: one photo's actions, or the tray of photos to add.
   const [sheet, setSheet] = useState<{ kind: 'photo'; itemId: string; photoId: string } | { kind: 'add'; itemId: string } | null>(null)
-  // The last removal, so it can be undone.
-  const [undo, setUndo] = useState<{ itemId: string; photo_ids: BookPhotoSlot[]; message: string } | null>(null)
+  // The last removal, layout change or full page, so it can be undone.
+  const [undo, setUndo] = useState<{ message: string; restore: () => void } | null>(null)
+  // Several pages selected for one layout (their first pages).
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const clearUndo = useCallback(() => setUndo(null), [])
 
   const photoFlags = useMemo(
@@ -138,14 +143,31 @@ export default function BookReview() {
   const setSlots = (itemId: string, next: BookPhotoSlot[]) =>
     updateItems.mutate({ ids: [itemId], patch: { photo_ids: next, hero_photo_id: heroIdFor(next) } })
   const removePhoto = (v: ItemView, photoId: string) => {
-    setUndo({ itemId: v.item.id, photo_ids: v.item.photo_ids, message: 'Photo removed from the book.' })
+    const before = v.item.photo_ids
+    setUndo({ message: 'Photo removed from the book.', restore: () => setSlots(v.item.id, before) })
     setSlots(v.item.id, v.item.photo_ids.filter((s) => s.photo_id !== photoId))
   }
   // Make full page: the photo goes on a page of its own just after its page, crop kept (src/book/photoPages.ts).
+  // One layout for the first page of every selected page; Auto clears it. Undo puts each one's own back.
+  const applyLayout = (layout: LayoutId | null) => {
+    const chosen = views.filter((v) => selected.has(v.item.id))
+    if (!chosen.length) return
+    const before = chosen.map((v) => [v.item.id, v.item.layout_override] as const)
+    updateItems.mutate({ ids: chosen.map((v) => v.item.id), patch: { layout_override: layout } })
+    setUndo({
+      message: `${layout ? LAYOUTS[layout].label : 'Auto'} on ${chosen.length} page${chosen.length === 1 ? '' : 's'}.`,
+      restore: () => {
+        const byValue = new Map<string | null, string[]>()
+        for (const [id, value] of before) byValue.set(value, [...(byValue.get(value) ?? []), id])
+        for (const [value, ids] of byValue) updateItems.mutate({ ids, patch: { layout_override: value } })
+      },
+    })
+  }
   const makeFull = (v: ItemView, photoId: string) => {
     const next = makeFullPage(materialize(v.item.photo_ids, itemPages(pagination ?? null, v.item.id)), photoId)
     if (!next) return
-    setUndo({ itemId: v.item.id, photo_ids: v.item.photo_ids, message: 'Photo moved to a full page.' })
+    const before = v.item.photo_ids
+    setUndo({ message: 'Photo moved to a full page.', restore: () => setSlots(v.item.id, before) })
     setSlots(v.item.id, next)
   }
   const addPhoto = (v: ItemView, photo: BookPhoto) => {
@@ -275,6 +297,19 @@ export default function BookReview() {
         )}
 
         <BulkActions views={views} onSetIncluded={setIncluded} />
+        <div className="flex justify-end mb-2">
+          <button
+            onClick={() => {
+              setSelecting(!selecting)
+              setSelected(new Set())
+            }}
+            className="px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer border"
+            aria-pressed={selecting}
+            style={{ borderColor: selecting ? 'var(--accent)' : 'var(--border-card)', color: selecting ? 'var(--accent)' : 'var(--text-secondary)' }}
+          >
+            {selecting ? 'Selecting pages' : 'Select pages for a layout'}
+          </button>
+        </div>
 
         {/* Filters */}
         <div className="flex gap-1.5 overflow-x-auto mb-3 -mx-1 px-1">
@@ -318,7 +353,26 @@ export default function BookReview() {
           <div className="space-y-2">
             {visible.map((v) => (
               // Rows far off screen skip layout and paint, so hundreds of entries stay smooth.
-              <div key={v.item.id} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 150px' }}>
+              <div key={v.item.id} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 150px' }} className={selecting ? 'flex items-start gap-2' : undefined}>
+                {selecting && (
+                  <input
+                    type="checkbox"
+                    className="mt-4 w-5 h-5 flex-shrink-0 cursor-pointer"
+                    aria-label="Select for a layout"
+                    disabled={v.custom && v.item.custom_style === 'chapter'}
+                    checked={selected.has(v.item.id)}
+                    onChange={(e) =>
+                      setSelected((cur) => {
+                        const next = new Set(cur)
+                        if (e.target.checked) next.add(v.item.id)
+                        else next.delete(v.item.id)
+                        return next
+                      })
+                    }
+                    style={{ accentColor: 'var(--accent)' }}
+                  />
+                )}
+                <div className={selecting ? 'flex-1 min-w-0' : undefined}>
                 <EntryRow
                   view={v}
                   flags={flagsOf(v)}
@@ -335,6 +389,7 @@ export default function BookReview() {
                   onAddPhotos={() => setSheet({ kind: 'add', itemId: v.item.id })}
                 />
                 {menu(v.item.id, { at: 'after', itemId: v.item.id })}
+                </div>
               </div>
             ))}
           </div>
@@ -352,6 +407,9 @@ export default function BookReview() {
             Entries come from the trip "{bookTrip.title}".
           </p>
         )}
+
+        {/* Room for the selection bar fixed at the bottom. */}
+        {selecting && <div style={{ height: 140 }} />}
 
         {sheet && <BookDefs />}
         {sheet && (() => {
@@ -400,7 +458,18 @@ export default function BookReview() {
           )
         })()}
 
-        {undo && <UndoToast message={undo.message} onUndo={() => setSlots(undo.itemId, undo.photo_ids)} onDone={clearUndo} />}
+        {undo && <UndoToast message={undo.message} onUndo={undo.restore} onDone={clearUndo} raised={selecting} />}
+        {selecting && (
+          <LayoutSelectionBar
+            selected={views.filter((v) => selected.has(v.item.id))}
+            onApply={applyLayout}
+            onClear={() => setSelected(new Set())}
+            onDone={() => {
+              setSelecting(false)
+              setSelected(new Set())
+            }}
+          />
+        )}
       </div>
     </BookThemeContext.Provider>
   )

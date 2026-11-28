@@ -8,7 +8,18 @@ export const UNDO_MS = 8000
  * after UNDO_MS; `onUndo` puts the earlier state back (a normal save, so last
  * save wins as for any edit).
  */
-export function UndoToast({ message, onUndo, onDone }: { message: string; onUndo: () => void; onDone: () => void }) {
+export function UndoToast({
+  message,
+  onUndo,
+  onDone,
+  raised = false,
+}: {
+  message: string
+  onUndo: () => void
+  onDone: () => void
+  /** Sits higher, above a bar fixed at the bottom of the screen. */
+  raised?: boolean
+}) {
   useEffect(() => {
     const t = setTimeout(onDone, UNDO_MS)
     return () => clearTimeout(t)
@@ -16,7 +27,7 @@ export function UndoToast({ message, onUndo, onDone }: { message: string; onUndo
   return (
     <div
       className="fixed left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg text-sm"
-      style={{ bottom: 'max(1.5rem, env(safe-area-inset-bottom))', backgroundColor: 'var(--text-primary)', color: 'var(--bg-card)' }}
+      style={{ bottom: raised ? 'calc(7.5rem + env(safe-area-inset-bottom))' : 'max(1.5rem, env(safe-area-inset-bottom))', backgroundColor: 'var(--text-primary)', color: 'var(--bg-card)' }}
       role="status"
     >
       <span>{message}</span>

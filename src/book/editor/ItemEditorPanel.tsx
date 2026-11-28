@@ -16,6 +16,9 @@ import { keepCopy, revertCopy, saveCopy, takeJournal } from '../textCopy'
 import { useUser } from '../../hooks/useUser'
 import type { ItemDraft } from './useItemDraft'
 import { PageTools } from './PageTools'
+import { PageLayoutPicker, PausedLayoutsBanner } from './PageLayouts'
+import { isPhotoOnlyPage, pageLayoutAt, setPageLayout } from '../pageLayouts'
+import { paginate } from '../paginate'
 import { isPlacedByHand, pageOf } from '../photoPages'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
@@ -107,6 +110,19 @@ export function ItemEditorPanel({
     onSelect(photo.id)
     if (!isBookPhotoId(photo.id) && (!photo.width || !photo.height)) ensurePhotoSize(photo).then(() => invalidateBookPhotos(queryClient))
   }
+  // Per-page layouts (043): the picker works on the page of the selected photo; the first page uses layout_override.
+  const layoutState = pagination?.layoutsByItem.get(itemId)
+  const pageIndex = selected ? Math.max(0, pages.findIndex((p) => p.photoIds.includes(selected))) : 0
+  const laterPage = pageIndex >= 1 && pages[pageIndex] && isPhotoOnlyPage(pages[pageIndex]) ? pages[pageIndex] : null
+  const laterPick = laterPage ? pageLayoutAt(layoutState, 0, pageIndex)?.layout ?? null : null
+  const autoPage = (() => {
+    if (!laterPage || !view) return null
+    if (!laterPick) return laterPage
+    const v = { ...view, item: { ...view.item, included: true, page_layouts: setPageLayout(view.item.page_layouts ?? [], 0, pageIndex, null, pages.length) } }
+    const own = paginate(book, [v], null, fit).pages.filter((p) => p.itemIds.includes(itemId))
+    return own[pageIndex] ? applyCrops(own[pageIndex], crops) : null
+  })()
+
   // A custom page's date also moves it to that day (saved at once).
   const setCustomDate = (value: string | null) => {
     edit((f) => ({ ...f, custom_date: value }))
@@ -178,6 +194,15 @@ export function ItemEditorPanel({
         </Banner>
       )}
       {!saved.included && <Banner>This {isCustom ? 'page' : 'entry'} is skipped. Turn on "In book" to place it.</Banner>}
+      {layoutState && layoutState.paused.length > 0 && (
+        <PausedLayoutsBanner
+          state={layoutState}
+          list={current.page_layouts}
+          pages={pages}
+          cover={cover}
+          onApply={(next) => edit((f) => ({ ...f, page_layouts: next }))}
+        />
+      )}
       {flags.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {flags.map((f) => (
@@ -214,16 +239,29 @@ export function ItemEditorPanel({
       )}
 
       {view && !isChapter && (
-        <LayoutPicker
-          view={view}
-          book={book}
-          fit={fit}
-          crops={crops}
-          cover={cover}
-          value={isEntryLayout(current.layout_override) ? current.layout_override : null}
-          onChange={(id) => edit((f) => ({ ...f, layout_override: id }))}
-          onSplit={(id, next) => edit((f) => ({ ...f, layout_override: id, photo_ids: next, hero_photo_id: heroIdFor(next) }))}
-        />
+        laterPage ? (
+          <PageLayoutPicker
+            page={laterPage}
+            auto={autoPage}
+            index={pageIndex}
+            count={pages.length}
+            cover={cover}
+            value={laterPick}
+            onChange={(id) => edit((f) => ({ ...f, page_layouts: setPageLayout(f.page_layouts, 0, pageIndex, id, pages.length) }))}
+          />
+        ) : (
+          <LayoutPicker
+            title={pages.length > 1 ? `Layout: page 1 of ${pages.length} in this entry` : 'Layout'}
+            view={view}
+            book={book}
+            fit={fit}
+            crops={crops}
+            cover={cover}
+            value={isEntryLayout(current.layout_override) ? current.layout_override : null}
+            onChange={(id) => edit((f) => ({ ...f, layout_override: id }))}
+            onSplit={(id, next) => edit((f) => ({ ...f, layout_override: id, photo_ids: next, hero_photo_id: heroIdFor(next) }))}
+          />
+        )
       )}
 
       {!isChapter && (

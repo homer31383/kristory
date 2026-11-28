@@ -403,6 +403,19 @@ export interface BookTextCopy {
   updated_by: string | null
 }
 
+/**
+ * A layout picked by hand for one page after the item's first (043,
+ * book_items.page_layouts). `page` is the page's position within segment
+ * `seg` (0 until page breaks), `of` the segment's page count when it was
+ * picked: a different count pauses it. The first page uses layout_override.
+ */
+export interface BookPageLayout {
+  seg: number
+  page: number
+  layout: string
+  of: number
+}
+
 export type BookItemKind = 'entry' | 'custom'
 /** A custom item is a page (text and/or photos) or a chapter divider. */
 export type BookCustomStyle = 'page' | 'chapter'
@@ -434,6 +447,8 @@ export interface BookItem {
   hidden_text: BookHiddenRange[]
   /** 042: book-only text, one per edited author section; empty for none. */
   text_copy: BookTextCopy[]
+  /** 043: layouts picked by hand for pages after the first. */
+  page_layouts: BookPageLayout[]
   layout_override: string | null
   caption_override: string | null
   pin_side: 'left' | 'right' | null

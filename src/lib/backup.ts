@@ -413,6 +413,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             updated_at: c.updated_at,
           })),
           layout_override: i.layout_override,
+          // 043: layouts picked by hand for pages after the first, by position within the segment.
+          page_layouts: (i.page_layouts ?? []).map((pl: any) => ({ seg: pl.seg, page: pl.page, layout: pl.layout, of: pl.of })),
           caption_override: i.caption_override,
           pin_side: i.pin_side,
         })),
@@ -1101,6 +1103,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   photo_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
   hidden_text jsonb NOT NULL DEFAULT '[]'::jsonb,
   text_copy jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_text_copy_array CHECK (jsonb_typeof(text_copy) = 'array'),
+  page_layouts jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_layouts_array CHECK (jsonb_typeof(page_layouts) = 'array'),
   layout_override text,
   caption_override text,
   pin_side text CHECK (pin_side IN ('left', 'right')),

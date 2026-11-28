@@ -4,9 +4,10 @@ import { addDays, endOfMonth, format, parse, startOfMonth } from 'date-fns'
 import { useJournalPhotos, useReplaceWithOriginal, useUploadBookPhotos } from '../../hooks/useBooks'
 import RichTextEditor from '../../components/RichTextEditor'
 import { CopySection } from './TextCopy'
+import { firstPageOptions } from '../pageLayouts'
 import { photoThumbUrl, sanitizeHtml } from '../../lib/helpers'
 import { sectionRich } from '../text'
-import { ENTRY_LAYOUTS, LAYOUTS, matTone, rankLayouts, type LayoutId } from '../catalog'
+import { ENTRY_LAYOUTS, LAYOUTS, matTone, type LayoutId } from '../catalog'
 import type { CropValue } from '../crop'
 import { CropControl } from '../CropControl'
 import { AuthorBadge } from '../components'
@@ -14,7 +15,7 @@ import type { CoverData } from '../layouts'
 import { ScaledPage } from '../ScaledPage'
 import type { useTextFitter } from '../fit'
 import { paginate, type BookPage } from '../paginate'
-import { bookPhotoAsPhoto, isBookPhotoId, isPortrait, type BookPhoto, type ItemSectionView, type ItemView } from '../model'
+import { bookPhotoAsPhoto, isBookPhotoId, type BookPhoto, type ItemSectionView, type ItemView } from '../model'
 import { applyCrops, pageSlotInches, sectionHidden, snapToWords } from '../editing'
 import type { Fields } from './useItemDraft'
 import { isPlacedByHand, pageOf, splitFirstPage } from '../photoPages'
@@ -467,7 +468,9 @@ export function LayoutPicker({
   value,
   onChange,
   onSplit,
+  title = 'Layout',
 }: {
+  title?: string
   view: ItemView
   book: Book
   fit: ReturnType<typeof useTextFitter>
@@ -482,9 +485,7 @@ export function LayoutPicker({
     // The photos meant for the first page: page 0 when placed by hand, else all of them.
     const byHand = isPlacedByHand(view.item.photo_ids)
     const first = byHand ? view.photos.filter((p) => pageOf(p.slot) === 0) : view.photos
-    const portraits = first.filter((p) => isPortrait(p.photo)).length
-    const ids = [...rankLayouts({ photoCount: first.length, portraitCount: portraits, words: view.words, milestone: !!view.milestone, grids: byHand })]
-    if (first.length === 1 && !ids.includes('mid-arch')) ids.push('mid-arch')
+    const ids = firstPageOptions(view)
     if (value && !ids.includes(value)) ids.push(value)
     const pageWith = (id: LayoutId | null, photo_ids: BookPhotoSlot[]) => {
       const v = { ...view, item: { ...view.item, included: true, layout_override: id, photo_ids } }
@@ -505,7 +506,7 @@ export function LayoutPicker({
   }, [view, book, fit, crops, value])
 
   return (
-    <Section title="Layout">
+    <Section title={title}>
       <div className="flex gap-3 overflow-x-auto pb-1">
         {options.map(({ id, page }) => {
           const active = id === value

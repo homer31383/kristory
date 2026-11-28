@@ -22,6 +22,7 @@ import {
   type ItemView,
 } from './model'
 import { isPlacedByHand, pageOf } from './photoPages'
+import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -94,7 +95,7 @@ export interface BookPage {
  */
 export type FitFn = (page: BookPage) => number
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -106,6 +107,8 @@ export interface Pagination {
   pages: BookPage[]
   pagesByItem: Map<string, number[]>
   flagsByItem: Map<string, ItemFlag[]>
+  /** Per-page layouts picked by hand (043): page count, picks in force and paused picks, by item. */
+  layoutsByItem: Map<string, PageLayoutState>
   includedCount: number
   /** True when text was flowed with real measurements, not estimates. */
   measured: boolean
@@ -310,7 +313,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     }
   }
 
+  const layoutsByItem = new Map<string, PageLayoutState>()
   const placeEntry = (v: ItemView) => {
+    const start = pages.length
     const withText = v.sections.filter((s) => s.words > 0)
     // Photos placed by hand (src/book/photoPages.ts): page 0 here, the rest on their own pages after the text.
     const byHand = isPlacedByHand(v.item.photo_ids)
@@ -405,6 +410,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
     // Photo pages placed by hand, after the text, in order.
     for (const g of laterGroups) photoPages(g.photos, v, base, lastBadges, true, g.full)
+
+    // Layouts picked by hand for the pages after the first (043); paused when the page count changed.
+    layoutsByItem.set(v.item.id, applyPageLayouts(v.item.page_layouts, pages.slice(start)))
   }
 
   const included = views.filter((v) => v.item.included)
@@ -532,10 +540,18 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
   if (pages.length % 2 === 1) push(blank())
 
+  // An item that was not laid out on its own pages (a shared quiet page) uses none of its picks.
+  for (const v of included) {
+    if (!layoutsByItem.has(v.item.id) && (v.item.page_layouts?.length ?? 0) > 0) {
+      layoutsByItem.set(v.item.id, { count: pagesByItem.get(v.item.id)?.length ?? 0, applied: [], paused: [...v.item.page_layouts] })
+    }
+  }
+
   return {
     pages,
     pagesByItem,
-    flagsByItem: flagItems(book, views, pages),
+    flagsByItem: flagItems(book, views, pages, layoutsByItem),
+    layoutsByItem,
     includedCount: included.length,
     measured: !!fit,
   }
@@ -581,7 +597,7 @@ export function cropFlag(r: CropReading): ItemFlag | null {
   return { kind: 'crop-loss', severity: r.lost > CROP_HARD ? 'hard' : 'soft', label: cropLabel(r) }
 }
 
-function flagItems(book: Book, views: ItemView[], pages: BookPage[]): Map<string, ItemFlag[]> {
+function flagItems(book: Book, views: ItemView[], pages: BookPage[], layoutsByItem: Map<string, PageLayoutState>): Map<string, ItemFlag[]> {
   // Lowest DPI and largest crop loss each item's photos get where they landed.
   const minDpi = new Map<string, number>()
   const worstCrop = new Map<string, CropReading>()
@@ -621,6 +637,9 @@ function flagItems(book: Book, views: ItemView[], pages: BookPage[]): Map<string
     }
     if (v.textChanged) flags.push({ kind: 'text-changed', severity: 'hard', label: 'Text changed since hiding' })
     if (v.copyChanged) flags.push({ kind: 'journal-changed', severity: 'hard', label: 'Journal changed since you edited' })
+    if (v.item.included && (layoutsByItem.get(v.item.id)?.paused.length ?? 0) > 0) {
+      flags.push({ kind: 'layouts-paused', severity: 'hard', label: 'Page layouts paused' })
+    }
     out.set(v.item.id, flags)
   }
   return out
