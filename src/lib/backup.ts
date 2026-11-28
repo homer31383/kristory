@@ -380,6 +380,7 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
           custom_date: i.custom_date ?? null,
           custom_title: i.custom_title ?? null,
           custom_show_date: i.custom_show_date ?? true,
+          added_by_hand: i.added_by_hand ?? false,
           custom_author: i.custom_author ?? null,
           custom_body: i.custom_body ?? null,
           sort_key: i.sort_key,
@@ -1044,7 +1045,7 @@ CREATE INDEX IF NOT EXISTS journal_media_entry_id_idx ON journal_media(entry_id)
 ALTER TABLE journal_media DISABLE ROW LEVEL SECURITY;
 
 -- ============================================
--- BOOK BUILDER (migrations 034, 036 to 040, household only)
+-- BOOK BUILDER (migrations 034, 036 to 041, household only)
 -- ============================================
 
 CREATE TABLE IF NOT EXISTS book_books (
@@ -1081,6 +1082,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   custom_date date,
   custom_title text,
   custom_show_date boolean NOT NULL DEFAULT true,
+  added_by_hand boolean NOT NULL DEFAULT false,
   custom_author text NOT NULL DEFAULT 'none' CHECK (custom_author IN ('chris', 'krista', 'both', 'none')),
   custom_body text,
   included boolean NOT NULL DEFAULT true,

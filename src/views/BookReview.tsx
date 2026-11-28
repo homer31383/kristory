@@ -246,13 +246,22 @@ export default function BookReview() {
               Measuring older photos ({measuring.done} of {measuring.total}). Layouts and DPI flags fill in as it goes.
             </p>
           )}
-          <button
-            onClick={() => navigate(`/book/${book.id}/import`)}
-            className="mt-3 px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
-            style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
-          >
-            Import photos
-          </button>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button
+              onClick={() => navigate(`/book/${book.id}/add-entries`)}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+              style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+            >
+              Add journal entries
+            </button>
+            <button
+              onClick={() => navigate(`/book/${book.id}/import`)}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+              style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+            >
+              Import photos
+            </button>
+          </div>
         </div>
 
         {pagination && (

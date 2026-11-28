@@ -15,8 +15,9 @@ import {
   type BookPhoto,
 } from '../book/model'
 import { newCustomFields, placeKey, type NewPageType, type Placement } from '../book/custom'
+import type { AddPlan } from '../book/addEntries'
 
-const BOOK_ENTRY_SELECT =
+export const BOOK_ENTRY_SELECT =
   'id, entry_date, ' +
   'sections:entry_sections!entry_id(id, user_id, content, updated_at, user:users!user_id(id, name)), ' +
   'photos:entry_photos!entry_id(*), ' +
@@ -43,8 +44,34 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out
 }
 
-/** The journal entries a book draws from: its trip's entries, or its date range. */
+/**
+ * The journal entries a book shows: the ones it draws from (its trip's
+ * entries, or its date range; none for a book that started blank) plus every
+ * entry added by hand (book_items.added_by_hand, 041), wherever it falls.
+ */
 export async function fetchBookEntries(book: Book): Promise<BookEntry[]> {
+  const drawn = await fetchDrawnEntries(book)
+  const have = new Set(drawn.map((e) => e.id))
+  const { data: picked, error } = await supabase
+    .from('book_items')
+    .select('entry_id')
+    .eq('book_id', book.id)
+    .eq('added_by_hand', true)
+    .not('entry_id', 'is', null)
+  if (error) throw error
+  const ids = [...new Set(((picked ?? []) as { entry_id: string }[]).map((r) => r.entry_id))].filter((id) => !have.has(id))
+  if (ids.length === 0) return drawn
+  const extra: BookEntry[] = []
+  for (const part of chunk(ids, 150)) {
+    const { data, error: e } = await supabase.from('journal_entries').select(BOOK_ENTRY_SELECT).in('id', part)
+    if (e) throw e
+    extra.push(...((data ?? []) as unknown as BookEntry[]))
+  }
+  return [...drawn, ...extra].sort((a, b) => a.entry_date.localeCompare(b.entry_date))
+}
+
+/** The entries auto-drafting reads: the trip's, or the date range's; none for entry_source 'none'. */
+async function fetchDrawnEntries(book: Book): Promise<BookEntry[]> {
   // A book that started blank draws nothing from the journal.
   if (book.entry_source === 'none') return []
   if (book.trip_id) {
@@ -116,7 +143,7 @@ export function useCreateBook() {
         .single()
       if (error) throw error
       const book = data as Book
-      const entries = await fetchBookEntries(book)
+      const entries = await fetchDrawnEntries(book)
       await insertDrafts(entries.map((e) => draftItem(e, book, user?.id ?? null)))
       return book
     },
@@ -435,6 +462,67 @@ export function useDeleteCustomItem(bookId: string) {
   })
 }
 
+// ── Add journal entries (041) ────────────────────────────────────────────────
+
+/** Journal entries in a date range (either end open), newest first, for the Add journal entries list. Read only. */
+export function useJournalEntriesInRange(from: string, to: string) {
+  return useQuery({
+    queryKey: ['journal-pick', from, to],
+    queryFn: () =>
+      fetchPaged<BookEntry>((a, b) => {
+        let q = supabase.from('journal_entries').select(BOOK_ENTRY_SELECT)
+        if (from) q = q.gte('entry_date', from)
+        if (to) q = q.lte('entry_date', to)
+        return q.order('entry_date', { ascending: false }).range(a, b)
+      }, 300),
+  })
+}
+
+/**
+ * Puts hand-picked journal entries into a book (planAddEntries): new rows
+ * are inserted (an entry someone else added meanwhile is left as they made
+ * it), rows already there are included and marked as added by hand, and a
+ * custom item sitting on an entry's exact key moves just after it. Photo-only
+ * pages are deleted only after their photos are saved on the entry's row.
+ * Only book_items is written.
+ */
+export function useAddEntriesToBook(bookId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (plan: AddPlan) => {
+      const now = new Date().toISOString()
+      const saved = new Set<string>()
+      for (const part of chunk(plan.inserts, 200)) {
+        const { data, error } = await supabase
+          .from('book_items')
+          .upsert(part, { onConflict: 'book_id,entry_id', ignoreDuplicates: true })
+          .select('entry_id')
+        if (error) throw error
+        for (const r of (data ?? []) as { entry_id: string }[]) saved.add(r.entry_id)
+      }
+      for (const u of plan.updates) {
+        const { data, error } = await supabase.from('book_items').update({ ...u.patch, updated_at: now }).eq('id', u.id).select('entry_id')
+        if (error) throw error
+        for (const r of (data ?? []) as { entry_id: string }[]) saved.add(r.entry_id)
+      }
+      for (const m of plan.moves) {
+        const { error } = await supabase.from('book_items').update({ sort_key: m.sort_key, updated_at: now }).eq('id', m.id)
+        if (error) throw error
+      }
+      const drop = [...plan.emptied].filter(([entryId]) => saved.has(entryId)).flatMap(([, ids]) => ids)
+      for (const part of chunk(drop, 100)) {
+        const { error } = await supabase.from('book_items').delete().in('id', part).eq('kind', 'custom')
+        if (error) throw error
+      }
+      return { added: saved.size }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['book-items', bookId] })
+      queryClient.invalidateQueries({ queryKey: ['book-entries', bookId] })
+    },
+  })
+}
+
 /** Book photo rows as placeable photos, keyed "b:<id>". */
 export function bookPhotoById(rows: BookPhotoRow[] | undefined): Map<string, BookPhoto> {
   const out = new Map<string, BookPhoto>()
@@ -588,6 +676,13 @@ export function useBookItemsRealtime(bookId: string | undefined) {
         { event: 'UPDATE', schema: 'public', table: 'book_items', filter: `book_id=eq.${bookId}` },
         (payload) => {
           const row = payload.new as BookItem
+          const before = queryClient.getQueryData<BookItem[]>(key)?.find((i) => i.id === row.id)
+          if (before && row.added_by_hand !== undefined && before.added_by_hand !== row.added_by_hand) {
+            // Someone added this entry by hand: it may now show outside the range.
+            queryClient.invalidateQueries({ queryKey: ['book-entries', bookId] })
+            queryClient.invalidateQueries({ queryKey: key })
+            return
+          }
           queryClient.setQueryData<BookItem[]>(key, (old) =>
             old?.map((i) =>
               i.id === row.id
@@ -600,7 +695,10 @@ export function useBookItemsRealtime(bookId: string | undefined) {
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'book_items', filter: `book_id=eq.${bookId}` },
-        () => queryClient.invalidateQueries({ queryKey: key }),
+        () => {
+          queryClient.invalidateQueries({ queryKey: key })
+          queryClient.invalidateQueries({ queryKey: ['book-entries', bookId] })
+        },
       )
       .on(
         'postgres_changes',

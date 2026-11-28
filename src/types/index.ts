@@ -397,6 +397,8 @@ export interface BookItem {
   custom_title: string | null
   /** Custom pages only (039): false keeps custom_date for ordering but prints no date. */
   custom_show_date: boolean
+  /** 041: picked on Add journal entries; shown whatever the book's range or entry_source. */
+  added_by_hand: boolean
   custom_author: BookCustomAuthor
   /** Sanitized HTML, paragraphs with bold and italic only. */
   custom_body: string | null
