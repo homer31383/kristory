@@ -94,7 +94,7 @@ export interface BookPage {
  */
 export type FitFn = (page: BookPage) => number
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -620,6 +620,7 @@ function flagItems(book: Book, views: ItemView[], pages: BookPage[]): Map<string
       flags.push({ kind: 'duplicate-photo', severity: 'soft', label: 'Duplicate photo' })
     }
     if (v.textChanged) flags.push({ kind: 'text-changed', severity: 'hard', label: 'Text changed since hiding' })
+    if (v.copyChanged) flags.push({ kind: 'journal-changed', severity: 'hard', label: 'Journal changed since you edited' })
     out.set(v.item.id, flags)
   }
   return out

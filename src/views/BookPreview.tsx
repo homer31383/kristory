@@ -471,6 +471,8 @@ export default function BookPreview() {
         <BookThemeContext.Provider value={bookTheme(book.theme)}>
           <Suspense fallback={<p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading the editor...</p>}>
             <ItemEditorPanel
+              expanded={expanded}
+              onExpand={setExpanded}
               bookId={bookId}
               book={book}
               itemId={editingId}

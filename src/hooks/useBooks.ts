@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { getStorageUrl, preparePhotoUpload, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY, resizeImageSized, thumbPathFor } from '../lib/helpers'
 import { useUser } from './useUser'
+import { duplicateItemRow, writeItemPatch, type BookItemPatch } from '../book/itemWrites'
 import type { Book, BookCoverChoice, BookItem, BookPhotoRow, BookPhotoSlot, EntryPhoto, User } from '../types'
 import {
   bookPhotoKey,
@@ -226,14 +227,7 @@ export function useDuplicateBook() {
           1000,
         )
         const now = new Date().toISOString()
-        const rows = items.map(({ id: _i, book_id: _bk, updated_at: _ua, updated_by: _ub, done: _d, ...rest }) => ({
-          ...rest,
-          photo_ids: remapSlots(rest.photo_ids),
-          book_id: copy.id,
-          done: false,
-          updated_by: user?.id ?? null,
-          updated_at: now,
-        }))
+        const rows = items.map((it) => duplicateItemRow(it, copy.id, remapSlots, user?.id ?? null, now))
         for (const part of chunk(rows, 200)) {
           const { error: e } = await supabase.from('book_items').insert(part)
           if (e) throw e
@@ -607,26 +601,7 @@ export function useSyncBookItems(book: Book | null | undefined, entries: BookEnt
 
 // ── Item updates ─────────────────────────────────────────────────────────────
 
-export type BookItemPatch = Partial<
-  Pick<
-    BookItem,
-    | 'included'
-    | 'done'
-    | 'split_authors'
-    | 'hero_photo_id'
-    | 'photo_ids'
-    | 'hidden_text'
-    | 'layout_override'
-    | 'caption_override'
-    | 'pin_side'
-    | 'sort_key'
-    | 'custom_date'
-    | 'custom_title'
-    | 'custom_show_date'
-    | 'custom_author'
-    | 'custom_body'
-  >
->
+export type { BookItemPatch }
 
 /** Same patch to one or many items. Optimistic; last save wins. */
 export function useUpdateBookItems(bookId: string) {
@@ -635,11 +610,7 @@ export function useUpdateBookItems(bookId: string) {
   const key = ['book-items', bookId]
   return useMutation({
     mutationFn: async ({ ids, patch }: { ids: string[]; patch: BookItemPatch }) => {
-      const stamped = { ...patch, updated_by: user?.id ?? null, updated_at: new Date().toISOString() }
-      for (const part of chunk(ids, 200)) {
-        const { error } = await supabase.from('book_items').update(stamped).in('id', part)
-        if (error) throw error
-      }
+      await writeItemPatch(supabase, ids, patch, user?.id ?? null, new Date().toISOString())
     },
     onMutate: async ({ ids, patch }) => {
       await queryClient.cancelQueries({ queryKey: key })

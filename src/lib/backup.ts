@@ -403,6 +403,15 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             end: r.end,
             snippet: r.snippet,
           })),
+          // 042: book-only text, printed instead of the journal section's text.
+          text_copy: (i.text_copy ?? []).map((c: any) => ({
+            section_id: c.section_id,
+            author: sectionAuthorById.get(c.section_id) ?? null,
+            html: c.html,
+            source_hash: c.source_hash,
+            hidden_before: (c.hidden_before ?? []).map((r: any) => ({ start: r.start, end: r.end, snippet: r.snippet, source_hash: r.source_hash })),
+            updated_at: c.updated_at,
+          })),
           layout_override: i.layout_override,
           caption_override: i.caption_override,
           pin_side: i.pin_side,
@@ -1091,6 +1100,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   hero_photo_id uuid REFERENCES entry_photos(id) ON DELETE SET NULL,
   photo_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
   hidden_text jsonb NOT NULL DEFAULT '[]'::jsonb,
+  text_copy jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_text_copy_array CHECK (jsonb_typeof(text_copy) = 'array'),
   layout_override text,
   caption_override text,
   pin_side text CHECK (pin_side IN ('left', 'right')),

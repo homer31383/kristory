@@ -10,7 +10,10 @@ import type { useTextFitter } from '../fit'
 import type { Pagination } from '../paginate'
 import { heroIdFor, isBookPhotoId, type BookEntry, type BookPhoto, type ItemView } from '../model'
 import { applyCrops, itemFlags, itemPages, rewriteHidden } from '../editing'
-import { AddPhotos, Banner, CropPanel, CustomFields, LayoutPicker, PhotoSelector, Section, TextEditor, smallButton } from './parts'
+import { AddPhotos, Banner, CropPanel, CustomFields, LayoutPicker, PhotoSelector, Section, TextEditor, smallButton, type CopyActions } from './parts'
+import { CopyEditor } from './TextCopy'
+import { keepCopy, revertCopy, saveCopy, takeJournal } from '../textCopy'
+import { useUser } from '../../hooks/useUser'
 import type { ItemDraft } from './useItemDraft'
 import { PageTools } from './PageTools'
 import { isPlacedByHand, pageOf } from '../photoPages'
@@ -20,8 +23,8 @@ import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
  * The book's only editor: every control for one book item, shown in the
  * preview's edit panel (/book/:bookId/preview?edit=<item id>). In order:
  * flags, the photo selector, the selected photo's crop directly below it,
- * layout, caption, include and done, the text (hide passages, or a custom
- * page's own fields), photos to add, and Delete for a custom page. The draft
+ * layout, caption, include and done, the text (hide passages and Edit text
+ * for a book-only copy (042), or a custom page's own fields), photos to add, and Delete for a custom page. The draft
  * (useItemDraft) belongs to the caller, which also shows the live pages.
  * New editing controls go here, never into a second editor.
  */
@@ -41,6 +44,8 @@ export function ItemEditorPanel({
   onSelect,
   onDeleted,
   onOpenItem,
+  expanded,
+  onExpand,
 }: {
   bookId: string
   book: Book
@@ -60,6 +65,9 @@ export function ItemEditorPanel({
   onDeleted: () => void
   /** Opens another item in the panel (a photo move emptied and deleted this one). */
   onOpenItem: (itemId: string) => void
+  /** The panel's size; Edit text uses the expanded size and restores it after. */
+  expanded: boolean
+  onExpand: (expanded: boolean) => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -68,6 +76,9 @@ export function ItemEditorPanel({
   const pages = useMemo(() => itemPages(pagination, itemId).map((p) => applyCrops(p, crops)), [pagination, itemId, crops])
   const deleteCustom = useDeleteCustomItem(bookId)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const { user } = useUser()
+  // Edit text: which section is open, and the size to go back to.
+  const [textEdit, setTextEdit] = useState<{ itemId: string; sectionId: string; wasExpanded: boolean } | null>(null)
   if (!saved || !current) return null
   const flags = itemFlags(book, pagination, itemId, pages)
 
@@ -104,6 +115,45 @@ export function ItemEditorPanel({
     const plan = keyForDate(items, itemId, value)
     for (const m of plan.moves) draft.updateItems.mutate({ ids: [m.id], patch: { sort_key: m.sort_key } })
     draft.updateItems.mutate({ ids: [itemId], patch: { sort_key: plan.key } })
+  }
+
+  // Book-only text copies (042): each action saves at once and writes text_copy and hidden_text on this item only.
+  const sectionView = (sectionId: string) => view?.sections.find((s) => s.section.id === sectionId)
+  const stamp = () => new Date().toISOString()
+  const openTextEdit = (sectionId: string) => {
+    setTextEdit({ itemId, sectionId, wasExpanded: expanded })
+    if (!expanded) onExpand(true)
+  }
+  const closeTextEdit = () => {
+    if (textEdit && !textEdit.wasExpanded) onExpand(false)
+    setTextEdit(null)
+  }
+  const copyActions: CopyActions = {
+    onEditText: openTextEdit,
+    onRevert: (sid) => void draft.commit((f) => ({ ...f, ...revertCopy(f, sid) })).catch(() => {}),
+    onTakeJournal: (sid) => void draft.commit((f) => ({ ...f, ...takeJournal(f, sid) })).catch(() => {}),
+    onKeep: (sid) => {
+      const v = sectionView(sid)
+      if (v) void draft.commit((f) => ({ ...f, ...keepCopy(f, sid, v.journalText, user?.id ?? null, stamp()) })).catch(() => {})
+    },
+  }
+  const editing = textEdit && textEdit.itemId === itemId ? sectionView(textEdit.sectionId) : undefined
+  const saveText = async (html: string) => {
+    if (!editing) return
+    const sid = editing.section.id
+    await draft.commit((f) => ({ ...f, ...saveCopy(f, sid, html, editing.journalText, user?.id ?? null, stamp()) }))
+    closeTextEdit()
+  }
+
+  if (editing) {
+    return (
+      <div className="space-y-4 min-w-0">
+        {draft.saveError && <Banner>Could not save: {draft.saveError}</Banner>}
+        <Section title="Text">
+          <CopyEditor key={`${itemId}:${editing.section.id}`} view={editing} onSave={saveText} onCancel={closeTextEdit} />
+        </Section>
+      </div>
+    )
   }
 
   return (
@@ -210,6 +260,7 @@ export function ItemEditorPanel({
           sections={view.sections}
           hiddenText={current.hidden_text}
           onChange={(sectionId, text, change) => edit((f) => ({ ...f, hidden_text: rewriteHidden(f.hidden_text, sectionId, text, change) }))}
+          copy={copyActions}
         />
       )}
 

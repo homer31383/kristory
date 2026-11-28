@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addDays, endOfMonth, format, parse, startOfMonth } from 'date-fns'
 import { useJournalPhotos, useReplaceWithOriginal, useUploadBookPhotos } from '../../hooks/useBooks'
 import RichTextEditor from '../../components/RichTextEditor'
+import { CopySection } from './TextCopy'
 import { photoThumbUrl, sanitizeHtml } from '../../lib/helpers'
 import { sectionRich } from '../text'
 import { ENTRY_LAYOUTS, LAYOUTS, matTone, rankLayouts, type LayoutId } from '../catalog'
@@ -563,14 +564,24 @@ export function offsetIn(node: Node | null, offset: number): { sectionId: string
   return { sectionId: section.dataset.sectionId!, at }
 }
 
+/** What TextEditor does with a section's book-only copy (042). */
+export interface CopyActions {
+  onEditText: (sectionId: string) => void
+  onRevert: (sectionId: string) => void
+  onKeep: (sectionId: string) => void
+  onTakeJournal: (sectionId: string) => void
+}
+
 export function TextEditor({
   sections,
   hiddenText,
   onChange,
+  copy,
 }: {
   sections: ItemSectionView[]
   hiddenText: BookHiddenRange[]
   onChange: (sectionId: string, text: string, change?: HideChange) => void
+  copy: CopyActions
 }) {
   const [pending, setPending] = useState<{ sectionId: string; start: number; end: number } | null>(null)
 
@@ -598,26 +609,42 @@ export function TextEditor({
   return (
     <Section title="Text">
       <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
-        Select words and tap Hide to leave them out of the book. Hidden words are struck through; tap them to put them back. The journal is
-        not changed.
+        Select words and tap Hide to leave them out of the book. Hidden words are struck through; tap them to put them back. Edit text
+        rewrites the text for this book only. The journal is not changed.
       </p>
       <div className="space-y-4">
         {sections.map((s) => {
+          if (s.copy) {
+            return (
+              <CopySection
+                key={s.section.id}
+                view={s}
+                onEdit={() => copy.onEditText(s.section.id)}
+                onRevert={() => copy.onRevert(s.section.id)}
+                onKeep={() => copy.onKeep(s.section.id)}
+                onTakeJournal={() => copy.onTakeJournal(s.section.id)}
+              />
+            )
+          }
           const hidden = sectionHidden(s.text, s.section.id, hiddenText)
           return (
-            <SectionText
-              key={s.section.id}
-              view={s}
-              hidden={hidden}
-              pending={pending?.sectionId === s.section.id ? pending : null}
-              onHide={(span) => {
-                onChange(s.section.id, s.text, { hide: snapToWords(s.text, span.start, span.end) })
-                document.getSelection()?.removeAllRanges()
-                setPending(null)
-              }}
-              onRestore={(span) => onChange(s.section.id, s.text, { restore: span })}
-              onAccept={() => onChange(s.section.id, s.text)}
-            />
+            <div key={s.section.id}>
+              <SectionText
+                view={s}
+                hidden={hidden}
+                pending={pending?.sectionId === s.section.id ? pending : null}
+                onHide={(span) => {
+                  onChange(s.section.id, s.text, { hide: snapToWords(s.text, span.start, span.end) })
+                  document.getSelection()?.removeAllRanges()
+                  setPending(null)
+                }}
+                onRestore={(span) => onChange(s.section.id, s.text, { restore: span })}
+                onAccept={() => onChange(s.section.id, s.text)}
+              />
+              <button className={`${smallButton} mt-2`} style={{ borderColor: 'var(--border-card)' }} onClick={() => copy.onEditText(s.section.id)}>
+                Edit text
+              </button>
+            </div>
           )
         })}
       </div>

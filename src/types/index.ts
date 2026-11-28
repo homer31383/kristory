@@ -387,6 +387,22 @@ export interface BookHiddenRange {
   source_hash: string
 }
 
+/**
+ * A book-only copy of one author section (042, book_items.text_copy). The
+ * book prints `html` instead of the journal text; the journal is never
+ * written. `source_hash` is hashText() of the journal section's plain text
+ * the copy was based on; `hidden_before` holds that section's hidden_text
+ * ranges as they were when the copy was made, put back unchanged on Revert.
+ */
+export interface BookTextCopy {
+  section_id: string
+  html: string
+  source_hash: string
+  hidden_before: BookHiddenRange[]
+  updated_at: string
+  updated_by: string | null
+}
+
 export type BookItemKind = 'entry' | 'custom'
 /** A custom item is a page (text and/or photos) or a chapter divider. */
 export type BookCustomStyle = 'page' | 'chapter'
@@ -416,6 +432,8 @@ export interface BookItem {
   hero_photo_id: string | null
   photo_ids: BookPhotoSlot[]
   hidden_text: BookHiddenRange[]
+  /** 042: book-only text, one per edited author section; empty for none. */
+  text_copy: BookTextCopy[]
   layout_override: string | null
   caption_override: string | null
   pin_side: 'left' | 'right' | null

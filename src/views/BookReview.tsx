@@ -722,6 +722,14 @@ function EntryRowInner({
                 <AuthorBadge key={a} author={a} size={18} />
               ))}
               {view.milestone && <span className="text-xs" title={view.milestone.title}>⭐</span>}
+              {view.edited && (
+                <span
+                  className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded"
+                  style={{ backgroundColor: 'rgba(107,92,165,0.12)', color: 'var(--accent)' }}
+                >
+                  Edited for book
+                </span>
+              )}
             </div>
             <div className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
               {view.photos.length} photo{view.photos.length === 1 ? '' : 's'} · {view.words} words

@@ -1,5 +1,6 @@
-import type { Book, BookAuthors, BookItem, BookPhotoRow, BookPhotoSlot, EntryPhoto } from '../types'
+import type { Book, BookAuthors, BookItem, BookPhotoRow, BookPhotoSlot, BookTextCopy, EntryPhoto } from '../types'
 import { hiddenTextChanged, sectionRich, tokensText, visibleTokens, wordCount, type RichText, type Token } from './text'
+import { journalChangedSince } from './textCopy'
 
 // ── What the book reads from the journal ────────────────────────────────────
 
@@ -118,14 +119,35 @@ function richOf(s: BookEntrySection): RichText {
   return rich
 }
 
+// A book-only copy (042), cached by its HTML.
+const copyCache = new Map<string, RichText>()
+function richOfCopy(html: string): RichText {
+  let rich = copyCache.get(html)
+  if (rich === undefined) {
+    rich = sectionRich(html)
+    if (copyCache.size > 500) copyCache.clear()
+    copyCache.set(html, rich)
+  }
+  return rich
+}
+
 // ── Per-item view ────────────────────────────────────────────────────────────
 
 export interface ItemSectionView {
   section: BookEntrySection
   author: AuthorKey | null
   name: string
-  /** Plain text; hidden-text offsets point into this. */
+  /**
+   * The book's active text, plain: the copy's when there is one (042), else
+   * the journal's. Hidden-text offsets point into the journal text.
+   */
   text: string
+  /** The journal section's own plain text (the same as `text` without a copy). */
+  journalText: string
+  /** The book-only copy for this section, if any. */
+  copy: BookTextCopy | null
+  /** True when the journal text changed after the copy was made. */
+  journalChanged: boolean
   /** Visible words with bold/italic marks, hidden passages removed. */
   tokens: Token[]
   visible: string
@@ -150,6 +172,10 @@ export interface ItemView {
   /** "Ate" style rows from the entry's tagged items. */
   facts: { label: string; value: string }[]
   textChanged: boolean
+  /** Some section prints a book-only copy. */
+  edited: boolean
+  /** Some copy was made from journal text that has since changed. */
+  copyChanged: boolean
 }
 
 const FOOD_CATEGORIES = new Set(['restaurants', 'home cooking'])
@@ -171,11 +197,17 @@ function entryFacts(entry: BookEntry): { label: string; value: string }[] {
     .map(([label, names]) => ({ label, value: names.join(', ') }))
 }
 
-function entrySections(entry: BookEntry, include: BookAuthors) {
+/**
+ * The sections the book prints, each with its active text: a copy in
+ * `copies` replaces the journal text for its section.
+ */
+function entrySections(entry: BookEntry, include: BookAuthors, copies: BookTextCopy[] = []) {
   return entry.sections
     .map((s) => {
-      const rich = richOf(s)
-      return { s, author: authorKey(s.user?.name), rich, text: rich.text }
+      const journal = richOf(s)
+      const copy = copies.find((c) => c.section_id === s.id) ?? null
+      const rich = copy ? richOfCopy(copy.html) : journal
+      return { s, author: authorKey(s.user?.name), rich, text: rich.text, journal: journal.text, copy }
     })
     .filter((x) => x.text && authorAllowed(x.author, include))
     .sort((a, b) => (a.s.user?.name ?? '').localeCompare(b.s.user?.name ?? ''))
@@ -233,16 +265,22 @@ export function buildItemView(
   const custom = item.kind === 'custom'
   // A custom page prints whatever the book's author setting; its author is only the badge.
   const sources = custom
-    ? entry.sections.map((s) => ({ s, author: authorKey(s.user?.name), rich: richOf(s), text: richOf(s).text })).filter((x) => x.text)
-    : entrySections(entry, book.include_authors)
-  const sections: ItemSectionView[] = sources.map(({ s, author, rich, text }) => {
-    const ranges = item.hidden_text.filter((r) => r.section_id === s.id)
+    ? entry.sections
+        .map((s) => ({ s, author: authorKey(s.user?.name), rich: richOf(s), text: richOf(s).text, journal: richOf(s).text, copy: null }))
+        .filter((x) => x.text)
+    : entrySections(entry, book.include_authors, item.text_copy ?? [])
+  const sections: ItemSectionView[] = sources.map(({ s, author, rich, text, journal, copy }) => {
+    // A copy already leaves its hidden passages out; its ranges stay in hidden_text, unused until Revert.
+    const ranges = copy ? [] : item.hidden_text.filter((r) => r.section_id === s.id)
     const tokens = visibleTokens(rich, ranges)
     return {
       section: s,
       author,
       name: s.user?.name ?? '',
       text,
+      journalText: journal,
+      copy,
+      journalChanged: !!copy && journalChangedSince(copy, journal),
       tokens,
       visible: tokensText(tokens),
       words: tokens.length,
@@ -270,6 +308,8 @@ export function buildItemView(
     categoryIds: [...new Set(entry.tagged_items.map((t) => t.category?.id).filter((id): id is string => !!id))],
     facts: entryFacts(entry),
     textChanged: sections.some((s) => s.changed),
+    edited: sections.some((s) => !!s.copy),
+    copyChanged: sections.some((s) => s.journalChanged),
   }
 }
 

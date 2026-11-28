@@ -13,6 +13,7 @@ export type Fields = Pick<
   | 'photo_ids'
   | 'hero_photo_id'
   | 'hidden_text'
+  | 'text_copy'
   | 'layout_override'
   | 'caption_override'
   | 'custom_date'
@@ -26,6 +27,7 @@ export const fieldsOf = (i: BookItem): Fields => ({
   photo_ids: i.photo_ids,
   hero_photo_id: i.hero_photo_id,
   hidden_text: i.hidden_text,
+  text_copy: i.text_copy ?? [],
   layout_override: i.layout_override,
   caption_override: i.caption_override,
   custom_date: i.custom_date,
