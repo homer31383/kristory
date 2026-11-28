@@ -67,7 +67,7 @@ Every other hostname gets the full route table below. `vercel.json` has no domai
 | `/book/:bookId/entry/:itemId` | `EntryRedirect` (old links: redirects to `/book/:bookId/preview?edit=<item id>`; the standalone editor was removed) | ✅ | ✅ |
 | `/book/:bookId/add-entries` | `BookAddEntries` (pick journal days into the book, any book including blank ones; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/proofread` | `BookProofread` (spelling in everything the book prints, suggestions saved to the book only, Ignore and Add to dictionary; inside Layout) | ✅ | ✅ |
-| `/book/:bookId/import` | `BookImport` (batch photo import from the device: EXIF dates, pages per day, Photos per page (Auto, 1, 2, 3, 4, 6), Undated pile, duplicate flags, storage estimate; inside Layout) | ✅ | ✅ |
+| `/book/:bookId/import` | `BookImport` (batch photo import from the device: EXIF dates, pages per day, Photos per page (Auto, 1, 2, 3, 4, 6), Undated pile, duplicate flags, exact copies already in this book never imported again (missing camera time and details filled in on `book_photos`, only where empty), storage estimate, per-photo summary; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/crops` | `BookCrops` (every placed photo, flagged first; tap opens the preview panel with that photo; no Layout) | ✅ | ✅ |
 | `/book/:bookId/settings` | `BookSettings` (name, range, authors, page limit, printed wording with live preview, delete) | ✅ | ✅ |
 

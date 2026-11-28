@@ -2,7 +2,9 @@ import { differenceInMinutes, format, parse } from 'date-fns'
 
 /**
  * Batch photo import, the pure part: capture dates, grouping into days,
- * duplicate flags and storage estimates. No browser or network calls here,
+ * duplicate flags (marks only), exact copies already in the book (by content
+ * hash: never imported again, missing details filled in), the count lines
+ * and storage estimates. No browser or network calls here,
  * so it can be checked in Node. The screen is src/views/BookImport.tsx.
  */
 
@@ -190,6 +192,201 @@ export function dHashFromGray(gray: ArrayLike<number>): string {
     }
   }
   return hex
+}
+
+// ── Exact copies: the same file again (content_hash) ─────────────────────────
+
+/**
+ * A book photo as the exact-copy check reads it: its SHA-256 (`content_hash`,
+ * set at upload and kept by Duplicate book) and the details a re-import can
+ * fill in. ExistingBookPhoto (the looser checks) is a subset.
+ */
+export interface BookPhotoFacts extends ExistingBookPhoto {
+  id: string
+  content_hash: string | null
+}
+
+/** Details a re-imported file can fill in on a photo already in the book, in the order they are written. */
+export const FILL_FIELDS = ['taken_at', 'original_name', 'original_size', 'width', 'height'] as const
+export type FillField = (typeof FILL_FIELDS)[number]
+export interface FillPatch {
+  taken_at?: string
+  original_name?: string
+  original_size?: number
+  width?: number
+  height?: number
+}
+
+/** What the importer knows about a picked file (read before anything is uploaded). */
+export interface FileFacts {
+  key: string
+  /** SHA-256 of the original file, or null when it could not be worked out. */
+  hash: string | null
+  name: string
+  size: number
+  /** Local wall time "yyyy-MM-ddTHH:mm:ss" from EXIF, or null. */
+  takenAt: string | null
+  /** Display copy size (displayDims of the original). */
+  dw: number | null
+  dh: number | null
+}
+
+/**
+ * What the file can add to a stored copy: each field only when it is empty
+ * on the stored photo and the file knows it. A value already set is never
+ * in the patch, so it is never overwritten. The camera time is the EXIF wall
+ * time string as read, never passed through a Date.
+ */
+export function fillFor(row: BookPhotoFacts, f: FileFacts): FillPatch {
+  const out: FillPatch = {}
+  if (row.taken_at == null && f.takenAt) out.taken_at = f.takenAt
+  if (row.original_name == null && f.name) out.original_name = f.name
+  if (row.original_size == null && f.size > 0) out.original_size = f.size
+  if (row.width == null && f.dw != null) out.width = f.dw
+  if (row.height == null && f.dh != null) out.height = f.dh
+  return out
+}
+
+/** One stored copy to fill in, and what goes on it. */
+export interface CopyFill {
+  id: string
+  patch: FillPatch
+}
+
+/** A picked file compared by content with this book's photos and the rest of the batch. */
+export type SameFile =
+  /** Not in this book and not picked earlier in this batch: imports as a new photo. */
+  | { kind: 'new' }
+  /**
+   * Already in this book (same content hash): never imported again. The
+   * first pick of it carries the fills (each stored copy with something to
+   * add); a later pick of the same file has none.
+   */
+  | { kind: 'copy'; fills: CopyFill[] }
+  /** The same file as an earlier pick (`lead`) that is not in this book: added once, with that pick. */
+  | { kind: 'twin'; lead: string }
+
+/**
+ * Exact copies, by content hash: a file matches only this book's photos
+ * (rows of other books, and journal photos, are never matched), and a file
+ * picked twice in one batch is added once. Files without a hash import as new.
+ */
+export function sameFiles(files: FileFacts[], rows: BookPhotoFacts[], bookId: string): Map<string, SameFile> {
+  const inBook = new Map<string, BookPhotoFacts[]>()
+  for (const r of rows) {
+    if (r.book_id !== bookId || !r.content_hash) continue
+    inBook.set(r.content_hash, [...(inBook.get(r.content_hash) ?? []), r])
+  }
+  const firstPick = new Map<string, string>()
+  const out = new Map<string, SameFile>()
+  for (const f of files) {
+    if (!f.hash) {
+      out.set(f.key, { kind: 'new' })
+      continue
+    }
+    const lead = firstPick.get(f.hash)
+    const stored = inBook.get(f.hash)
+    if (stored) {
+      const fills = lead ? [] : stored.map((r) => ({ id: r.id, patch: fillFor(r, f) })).filter((x) => Object.keys(x.patch).length > 0)
+      out.set(f.key, { kind: 'copy', fills })
+    } else {
+      out.set(f.key, lead ? { kind: 'twin', lead } : { kind: 'new' })
+    }
+    if (!lead) firstPick.set(f.hash, f.key)
+  }
+  return out
+}
+
+/** What became of a copy already in the book: from the fields per stored copy (planned or written). */
+export type CopyStatus = 'time' | 'details' | 'nothing'
+export function copyStatus(fields: string[][]): CopyStatus {
+  if (fields.some((f) => f.includes('taken_at'))) return 'time'
+  if (fields.some((f) => f.length > 0)) return 'details'
+  return 'nothing'
+}
+
+/** Each picked photo's outcome, shown on the import summary. */
+export type ImportStatus = 'added' | CopyStatus | 'twice' | 'skipped' | 'unreadable' | 'failed' | 'cancelled'
+
+export const IMPORT_STATUS_LABEL: Record<ImportStatus, string> = {
+  added: 'Added',
+  time: 'Time added to an existing photo',
+  details: 'Details added to an existing photo',
+  nothing: 'Already there, nothing to add',
+  twice: 'Picked twice, added once',
+  skipped: 'Skipped',
+  unreadable: "Couldn't read",
+  failed: 'Failed',
+  cancelled: 'Not imported (cancelled)',
+}
+
+/** A later pick of a file follows its first pick: added once, or skipped, failed or cancelled with it. */
+export function twinStatus(lead: ImportStatus): ImportStatus {
+  return lead === 'added' ? 'twice' : lead
+}
+
+/** What the plan says about copies before Import. */
+export const COPY_PLAN_NOTE: Record<CopyStatus, string> = {
+  time: 'Adds its camera time.',
+  details: 'Adds missing details.',
+  nothing: 'Nothing to add.',
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+export interface CopyCounts {
+  time: number
+  details: number
+  nothing: number
+  /** After import only: copies whose update failed. */
+  failed?: number
+}
+
+/**
+ * The plan's count line: "Adds 40 photos on 12 pages. 3 are already in this
+ * book: 2 will get their camera time, 1 has nothing to add."
+ */
+export function planLine(c: { photos: number; pages: number; tray: number; copies: CopyCounts; twice: number }): string {
+  let s =
+    c.photos === 0
+      ? 'Adds no new photos.'
+      : `Adds ${plural(c.photos, 'photo', 'photos')} on ${plural(c.pages, 'page', 'pages')}${c.tray ? `, ${c.tray} to the photo tray` : ''}.`
+  const k = c.copies.time + c.copies.details + c.copies.nothing
+  if (k > 0) {
+    const parts = [
+      c.copies.time ? `${c.copies.time} will get ${c.copies.time === 1 ? 'its' : 'their'} camera time` : '',
+      c.copies.details ? `${c.copies.details} will get missing details` : '',
+      c.copies.nothing ? `${plural(c.copies.nothing, 'has', 'have')} nothing to add` : '',
+    ].filter(Boolean)
+    s += ` ${plural(k, 'is', 'are')} already in this book: ${parts.join(', ')}.`
+  }
+  if (c.twice) s += ` ${c.twice} picked twice, added once.`
+  return s
+}
+
+/**
+ * The summary's count line: "Imported 40 photos into 12 pages. 3 were
+ * already in this book: 2 got their camera time, 1 had nothing to add."
+ */
+export function doneLine(c: { imported: number; pages: number; cancelled: boolean; copies: CopyCounts; twice: number }): string {
+  let s = c.cancelled
+    ? `Cancelled. ${plural(c.imported, 'photo was', 'photos were')} imported before you stopped${c.pages ? `, on ${plural(c.pages, 'page', 'pages')}` : ''}.`
+    : c.imported === 0
+    ? 'No new photos were imported.'
+    : `Imported ${plural(c.imported, 'photo', 'photos')}${c.pages ? ` into ${plural(c.pages, 'page', 'pages')}` : ''}.`
+  const failed = c.copies.failed ?? 0
+  const k = c.copies.time + c.copies.details + c.copies.nothing + failed
+  if (k > 0) {
+    const parts = [
+      c.copies.time ? `${c.copies.time} got ${c.copies.time === 1 ? 'its' : 'their'} camera time` : '',
+      c.copies.details ? `${c.copies.details} got missing details` : '',
+      c.copies.nothing ? `${c.copies.nothing} had nothing to add` : '',
+      failed ? `${failed} could not be updated` : '',
+    ].filter(Boolean)
+    s += ` ${plural(k, 'was', 'were')} already in this book: ${parts.join(', ')}.`
+  }
+  if (c.twice) s += ` ${c.twice} picked twice, added once.`
+  return s
 }
 
 // ── Storage ──────────────────────────────────────────────────────────────────

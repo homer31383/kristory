@@ -3,26 +3,55 @@ import { getStorageUrl } from '../lib/helpers'
 import type { BookItem, BookPhotoRow } from '../types'
 import { keyForDate } from './custom'
 import { bookPhotoKey } from './model'
-import { dHashFromGray, type ExistingBookPhoto, type JournalPhotoLite } from './importPlan'
+import { dHashFromGray, FILL_FIELDS, type BookPhotoFacts, type FillField, type FillPatch, type JournalPhotoLite } from './importPlan'
 
 /** Batch photo import, the network and canvas part. The rules are in importPlan.ts. */
 
 const BUCKET = 'kristory-photos'
 const PAGE = 1000
 
-/** Every earlier import in every book, for the duplicate check (household only, through RLS). */
-export async function fetchExistingBookPhotos(): Promise<ExistingBookPhoto[]> {
-  const out: ExistingBookPhoto[] = []
+/**
+ * Every earlier import in every book, for the duplicate checks (household
+ * only, through RLS): the looser marks look at all books, the exact-copy
+ * check (content_hash) only at this book's rows.
+ */
+export async function fetchExistingBookPhotos(): Promise<BookPhotoFacts[]> {
+  const out: BookPhotoFacts[] = []
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from('book_photos')
-      .select('book_id, original_name, original_size, taken_at, width, height')
+      .select('id, book_id, content_hash, original_name, original_size, taken_at, width, height')
       .order('id')
       .range(from, from + PAGE - 1)
     if (error) throw error
-    out.push(...((data ?? []) as ExistingBookPhoto[]))
+    out.push(...((data ?? []) as BookPhotoFacts[]))
     if ((data ?? []).length < PAGE) return out
   }
+}
+
+/**
+ * Fills in details on a photo already in this book from a re-imported copy
+ * of the same file: one field at a time, each only while it is still empty
+ * in the database (`is null`), so a value set meanwhile, by anyone, is never
+ * overwritten. Writes book_photos alone, and only this book's row. Each
+ * field written is added to `written` as it goes (so a failure part way
+ * still says what was written), which is also returned.
+ */
+export async function fillBookPhoto(bookId: string, id: string, patch: FillPatch, written: FillField[] = []): Promise<FillField[]> {
+  for (const field of FILL_FIELDS) {
+    const value = patch[field]
+    if (value === undefined) continue
+    const { data, error } = await supabase
+      .from('book_photos')
+      .update({ [field]: value })
+      .eq('id', id)
+      .eq('book_id', bookId)
+      .is(field, null)
+      .select('id')
+    if (error) throw error
+    if ((data ?? []).length > 0) written.push(field)
+  }
+  return written
 }
 
 export interface JournalPhotoWithSrc extends JournalPhotoLite {

@@ -345,9 +345,12 @@ export interface BookPhotoMeta {
    * missing, unreadable or slow).
    */
   taken_at?: string | null
+  /** SHA-256 of the original, when the caller already worked it out (the import's exact-copy check). */
+  content_hash?: string | null
 }
 
-async function sha256Hex(file: Blob): Promise<string> {
+/** SHA-256 of a file as hex: book_photos.content_hash, and the import's exact-copy check. */
+export async function sha256Hex(file: Blob): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
@@ -361,7 +364,7 @@ async function sha256Hex(file: Blob): Promise<string> {
  */
 export async function uploadBookPhoto(bookId: string, file: File, meta: BookPhotoMeta, userId: string | null): Promise<BookPhotoRow> {
   const exif = meta.taken_at === undefined ? readTakenAt(file) : Promise.resolve(meta.taken_at)
-  const { result: [prepared, hash], takenAt } = await withTakenAt(exif, Promise.all([preparePhotoUpload(file), sha256Hex(file)]))
+  const { result: [prepared, hash], takenAt } = await withTakenAt(exif, Promise.all([preparePhotoUpload(file), meta.content_hash || sha256Hex(file)]))
   const uuid = crypto.randomUUID()
   const path = `book/${bookId}/${uuid}.jpg`
   const printPath = prepared.print ? `print/book/${bookId}/${uuid}.jpg` : null

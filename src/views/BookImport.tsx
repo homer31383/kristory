@@ -4,14 +4,17 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { format, parse } from 'date-fns'
 import exifr from 'exifr'
-import { useBook, useBookItems, uploadBookPhoto } from '../hooks/useBooks'
+import { sha256Hex, useBook, useBookItems, uploadBookPhoto } from '../hooks/useBooks'
 import { useUser } from '../hooks/useUser'
 import { resizeImageSized } from '../lib/helpers'
 import type { BookPhotoRow } from '../types'
 import {
   bookDuplicates,
   captureTime,
+  COPY_PLAN_NOTE,
+  copyStatus,
   dayOf,
+  doneLine,
   displayDims,
   DUP_LABEL,
   estimateBytes,
@@ -20,21 +23,32 @@ import {
   groupByDay,
   hamming,
   hintDay,
+  IMPORT_STATUS_LABEL,
   journalCandidates,
   LARGE_IMPORT_BYTES,
   LARGE_IMPORT_PHOTOS,
+  planLine,
   SAME_PICTURE_BITS,
+  sameFiles,
+  twinStatus,
   DEFAULT_DISPLAY_BYTES,
   DEFAULT_PRINT_BYTES,
   DEFAULT_THUMB_BYTES,
+  type BookPhotoFacts,
+  type CopyStatus,
   type DupKind,
+  type FillField,
+  type FillPatch,
+  type ImportStatus,
   type PlanGroup,
+  type SameFile,
 } from '../book/importPlan'
 import {
   bookStorageUse,
   createImportedItems,
   fetchExistingBookPhotos,
   fetchJournalPhotosOn,
+  fillBookPhoto,
   fingerprint,
   removeImport,
   type StorageUse,
@@ -49,6 +63,15 @@ import {
  * pipeline (display, print and thumbnail copies, then the row; a failure
  * leaves nothing), three at a time. The journal is only read, for the
  * duplicate check.
+ *
+ * Exact copies (src/book/importPlan.ts sameFiles): a file with the same
+ * SHA-256 as a photo already in THIS book is never imported again. Before
+ * the uploads, Import fills in what that stored photo is missing (camera
+ * time, file name, size, display size), each field only while it is still
+ * empty (fillBookPhoto: book_photos, this book's row, nothing else). A file
+ * picked twice in one batch is added once. The looser checks (same name and
+ * size, same time and size, may already be in the journal) stay marks only.
+ * The summary gives a count line and every photo's outcome.
  */
 
 const READ_CONCURRENCY = 4
@@ -69,6 +92,16 @@ interface Picked {
   /** Small preview (object URL of a 160 px JPEG), revoked when the screen resets. */
   preview: string | null
   dups: DupKind[]
+  /** SHA-256 of the original file, or null when it could not be worked out. */
+  hash: string | null
+  /** Compared by content with this book's photos and the rest of the batch. */
+  same: SameFile
+}
+
+/** What filling in a copy already in the book wrote, per stored copy, and whether a write failed. */
+interface FillResult {
+  fields: FillField[][]
+  failed: boolean
 }
 
 type Stage = 'pick' | 'reading' | 'plan' | 'uploading' | 'review-failures' | 'finishing' | 'finished'
@@ -132,6 +165,8 @@ export default function BookImport() {
   const [storage, setStorage] = useState<StorageUse | null>(null)
   const [storageError, setStorageError] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The book's photos could not be read, so exact copies were not checked.
+  const [checkFailed, setCheckFailed] = useState(false)
 
   // Upload progress and results.
   const [total, setTotal] = useState(0)
@@ -142,6 +177,10 @@ export default function BookImport() {
   const [madeItems, setMadeItems] = useState<string[]>([])
   const [removing, setRemoving] = useState(false)
   const [removed, setRemoved] = useState(false)
+  // Filling in copies already in the book (before the uploads).
+  const [fillTotal, setFillTotal] = useState(0)
+  const [fillCount, setFillCount] = useState(0)
+  const filled = useRef(new Map<string, FillResult>())
   const cancel = useRef(false)
   const uploaded = useRef(new Map<string, BookPhotoRow>())
   const lastError = useRef('')
@@ -176,6 +215,7 @@ export default function BookImport() {
     setAssign({})
     setLargeOk(false)
     setError(null)
+    setCheckFailed(false)
     setStage('pick')
   }
 
@@ -200,6 +240,8 @@ export default function BookImport() {
       dh: null,
       preview: null,
       dups: [],
+      hash: null,
+      same: { kind: 'new' },
     }))
     await pool(out, READ_CONCURRENCY, async (p) => {
       // EXIF first, from the original file: resizing strips it. reviveValues
@@ -223,15 +265,37 @@ export default function BookImport() {
       } catch {
         p.readable = false
       }
+      // The content hash, for exact copies already in this book (the same SHA-256 the upload stores).
+      if (p.readable) {
+        try {
+          p.hash = await sha256Hex(p.file)
+        } catch {
+          p.hash = null
+        }
+      }
       setReadCount((n) => n + 1)
     })
 
-    // Duplicate flags. A failed lookup only means fewer flags.
+    // Exact copies first (content hash, this book only). Without the book's
+    // photos there is no exact check, and every photo imports as new.
+    let existing: BookPhotoFacts[] = []
     try {
-      const existing = await fetchExistingBookPhotos()
-      const cands = out.filter((p) => p.readable).map((p) => ({ key: p.key, name: p.file.name, size: p.file.size, takenAt: p.takenAt, dw: p.dw, dh: p.dh }))
+      existing = await fetchExistingBookPhotos()
+    } catch (err) {
+      console.error('[import] Could not read the book photos:', err)
+      setCheckFailed(true)
+    }
+    const facts = out
+      .filter((p) => p.readable)
+      .map((p) => ({ key: p.key, hash: p.hash, name: p.file.name, size: p.file.size, takenAt: p.takenAt, dw: p.dw, dh: p.dh }))
+    const same = sameFiles(facts, existing, bookId!)
+    for (const p of out) p.same = same.get(p.key) ?? { kind: 'new' }
+
+    // The looser checks, marks only, for the photos that will import. A failed lookup only means fewer marks.
+    try {
+      const cands = facts.filter((f) => same.get(f.key)?.kind === 'new')
       const flags = bookDuplicates(cands, existing, bookId!)
-      const days = out.filter((p) => p.takenAt).map((p) => dayOf(p.takenAt!))
+      const days = out.filter((p) => p.takenAt && p.same.kind === 'new').map((p) => dayOf(p.takenAt!))
       const journal = days.length ? await fetchJournalPhotosOn(days) : []
       const journalHash = new Map<string, string | null>()
       for (const p of out) {
@@ -280,6 +344,11 @@ export default function BookImport() {
   const unreadable = picked.filter((p) => !p.readable)
   const splitDays = gap !== null
   const groupKeys = new Set(groups.map((g) => g.key))
+  // Exact copies already in this book and later picks of a file are never imported again.
+  const isNew = (p: Picked) => p.same.kind === 'new'
+  const groupOf = new Map(groups.flatMap((g) => g.photos.map((p) => [p.key, g.key] as const)))
+  /** A copy already in the book is filled in unless its day is unticked. */
+  const copyOn = (p: Picked) => p.readable && p.same.kind === 'copy' && !(p.takenAt && offGroups.has(groupOf.get(p.key) ?? ''))
   const assignOf = (k: string) => (assign[k] && groupKeys.has(assign[k]) ? assign[k] : TRAY)
 
   /** What will be imported: pages in date order (with undated photos given that page), then the tray. */
@@ -289,12 +358,12 @@ export default function BookImport() {
       .map((g) => ({
         key: g.key,
         day: g.day,
-        photos: [...g.photos, ...undated.filter((u) => assignOf(u.key) === g.key)].filter((p) => !skipped.has(p.key)),
+        photos: [...g.photos, ...undated.filter((u) => assignOf(u.key) === g.key)].filter((p) => isNew(p) && !skipped.has(p.key)),
       }))
       .filter((g) => g.photos.length > 0)
       // Photos per page: each group split in capture order into even pages (7 at 3: 3, 2, 2).
       .flatMap((g) => (perPage ? chunkBalanced(g.photos, perPage).map((photos, i) => ({ ...g, key: `${g.key}~${i + 1}`, photos })) : [g]))
-    const tray = undated.filter((u) => assignOf(u.key) === TRAY && !skipped.has(u.key))
+    const tray = undated.filter((u) => isNew(u) && assignOf(u.key) === TRAY && !skipped.has(u.key))
     return { pages, tray, photos: [...pages.flatMap((g) => g.photos), ...tray] }
   }, [groups, offGroups, undated, skipped, assign, perPage]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -310,12 +379,72 @@ export default function BookImport() {
   const dupCount = readable.filter((p) => p.dups.length > 0).length
   const datedCount = readable.length - undated.length
 
+  // Copies already in this book and files picked twice, for the count lines and the summary.
+  const planKeys = new Set(plan.photos.map((p) => p.key))
+  const plannedCopy = (p: Picked): CopyStatus => (p.same.kind === 'copy' ? copyStatus(p.same.fills.map((f) => Object.keys(f.patch))) : 'nothing')
+  const copies = readable.filter(copyOn)
+  const copyCounts = {
+    time: copies.filter((p) => plannedCopy(p) === 'time').length,
+    details: copies.filter((p) => plannedCopy(p) === 'details').length,
+    nothing: copies.filter((p) => plannedCopy(p) === 'nothing').length,
+  }
+  const toFill = copies.filter((p) => p.same.kind === 'copy' && p.same.fills.length > 0)
+  const twiceCount = readable.filter((p) => p.same.kind === 'twin' && planKeys.has(p.same.lead)).length
+
+  /** What became of each picked photo (the summary). */
+  const statusOf = (p: Picked): ImportStatus => {
+    const same = p.same
+    if (!p.readable) return 'unreadable'
+    if (same.kind === 'copy') {
+      if (!copyOn(p)) return 'skipped'
+      const r = filled.current.get(p.key)
+      if (!r) return 'nothing'
+      const st = copyStatus(r.fields)
+      return st === 'nothing' && r.failed ? 'failed' : st
+    }
+    if (same.kind === 'twin') {
+      const lead = picked.find((x) => x.key === same.lead)
+      return lead ? twinStatus(statusOf(lead)) : 'skipped'
+    }
+    if (!planKeys.has(p.key)) return 'skipped'
+    if (uploaded.current.has(p.key)) return 'added'
+    if (failedKeys.includes(p.key)) return 'failed'
+    return 'cancelled'
+  }
+
   // ── Uploading ──────────────────────────────────────────────────────────────
 
-  const upload = async (list: Picked[]) => {
+  const upload = async (list: Picked[], fills: Picked[] = []) => {
     cancel.current = false
     setCancelling(false)
     setStage('uploading')
+    // Copies already in this book: fill in what they are missing, each field only while still empty.
+    if (fills.length) {
+      setFillTotal(fills.length)
+      setFillCount(0)
+      await pool(fills, UPLOAD_CONCURRENCY, async (p) => {
+        if (p.same.kind !== 'copy') return
+        const todo = p.same.fills
+        const fields: FillField[][] = todo.map(() => [])
+        let failed = true
+        for (let t = 0; t < TRIES && failed; t++) {
+          try {
+            for (let i = 0; i < todo.length; i++) {
+              // A retry skips what an earlier try already wrote.
+              const rest = Object.fromEntries(Object.entries(todo[i].patch).filter(([k]) => !fields[i].includes(k as FillField))) as FillPatch
+              await fillBookPhoto(bookId!, todo[i].id, rest, fields[i])
+            }
+            failed = false
+          } catch (err) {
+            lastError.current = err instanceof Error ? err.message : String(err)
+            if (t < TRIES - 1) await new Promise((r) => setTimeout(r, 1000 * (t + 1)))
+          }
+        }
+        filled.current.set(p.key, { fields, failed })
+        setFillCount((n) => n + 1)
+      })
+      setFillTotal(0)
+    }
     const failed: string[] = []
     await pool(
       list,
@@ -325,7 +454,7 @@ export default function BookImport() {
         for (let t = 0; t < TRIES; t++) {
           try {
             // uploadBookPhoto removes whatever it uploaded when a step fails, so a failure leaves no row and no file.
-            const row = await uploadBookPhoto(bookId!, p.file, { taken_at: p.takenAt }, user?.id ?? null)
+            const row = await uploadBookPhoto(bookId!, p.file, { taken_at: p.takenAt, content_hash: p.hash }, user?.id ?? null)
             uploaded.current.set(p.key, row)
             setDoneCount((n) => n + 1)
             return
@@ -346,6 +475,7 @@ export default function BookImport() {
 
   const start = () => {
     uploaded.current = new Map()
+    filled.current = new Map()
     lastError.current = ''
     setTotal(plan.photos.length)
     setDoneCount(0)
@@ -353,7 +483,7 @@ export default function BookImport() {
     setCancelled(false)
     setMadeItems([])
     setRemoved(false)
-    void upload(plan.photos)
+    void upload(plan.photos, toFill)
   }
 
   /** Makes the pages from whatever uploaded (all of it, or what finished before a cancel). */
@@ -407,6 +537,8 @@ export default function BookImport() {
   const busy = stage === 'reading' || stage === 'uploading' || stage === 'finishing'
   const importedCount = uploaded.current.size
   const failedNames = picked.filter((p) => failedKeys.includes(p.key)).map((p) => p.file.name)
+  const doneStatuses = stage === 'finished' ? picked.map(statusOf) : []
+  const doneCopies = picked.filter((p) => p.readable && p.same.kind === 'copy' && copyOn(p)).map(statusOf)
 
   return (
     <div className="pb-28">
@@ -473,6 +605,9 @@ export default function BookImport() {
               {unreadable.length ? `, ${unreadable.length} this browser cannot open` : ''}
             </div>
             {dupCount > 0 && <div style={{ color: '#B7791F' }}>{dupCount} may be duplicates (marked below). They import unless you tap them to skip.</div>}
+            {checkFailed && (
+              <div style={{ color: '#B7791F' }}>Could not read this book's photos, so exact copies were not checked: every photo imports as new.</div>
+            )}
             <label className="flex items-center gap-2 pt-2">
               <span>Pages:</span>
               <select
@@ -512,6 +647,10 @@ export default function BookImport() {
           {groups.map((g) => {
             const off = offGroups.has(g.key)
             const extra = undated.filter((u) => assignOf(u.key) === g.key)
+            const shown = [...g.photos, ...extra]
+            const adds = shown.filter(isNew).length
+            const inBook = shown.filter((p) => p.same.kind === 'copy').length
+            const twice = shown.filter((p) => p.same.kind === 'twin').length
             return (
               <div key={g.key} className="rounded-xl border p-3 mb-3" style={{ ...card, opacity: off ? 0.55 : 1 }}>
                 <label className="flex items-center gap-2 mb-2 cursor-pointer">
@@ -527,12 +666,15 @@ export default function BookImport() {
                   />
                   <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{groupLabel(g, splitDays)}</span>
                   <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {g.photos.length + extra.length} photo{g.photos.length + extra.length === 1 ? '' : 's'}
+                    {adds} photo{adds === 1 ? '' : 's'}
+                    {inBook ? `, ${inBook} already in this book` : ''}
+                    {twice ? `, ${twice} picked twice` : ''}
                     {perPage && !off && sizesOf(g.key).length > 1 ? `, ${sizesOf(g.key).length} pages (${sizesOf(g.key).join(', ')})` : ''}
                   </span>
                 </label>
-                <PhotoGrid photos={[...g.photos, ...extra]} skipped={skipped} setSkipped={setSkipped} />
-                <DupNotes photos={[...g.photos, ...extra]} />
+                <PhotoGrid photos={shown} skipped={skipped} setSkipped={setSkipped} />
+                <DupNotes photos={shown} />
+                <SameNotes photos={shown} plannedCopy={plannedCopy} leadOn={(k) => planKeys.has(k)} />
               </div>
             )
           })}
@@ -551,6 +693,11 @@ export default function BookImport() {
                       <div className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>{u.file.name}</div>
                       {u.hint && <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>File date {niceDay(u.hint)}</div>}
                       {u.dups.length > 0 && <div className="text-[11px]" style={{ color: '#B7791F' }}>{u.dups.map((d) => DUP_LABEL[d]).join(', ')}</div>}
+                      {!isNew(u) ? (
+                        <div className="text-[11px] mt-0.5" style={{ color: 'var(--accent)' }} data-same-note>
+                          {sameNote(u, plannedCopy, (k) => planKeys.has(k))}
+                        </div>
+                      ) : (
                       <select
                         value={assignOf(u.key)}
                         onChange={(e) => setAssign((a) => ({ ...a, [u.key]: e.target.value }))}
@@ -564,6 +711,7 @@ export default function BookImport() {
                           </option>
                         ))}
                       </select>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -581,9 +729,9 @@ export default function BookImport() {
 
           <div className="fixed left-0 right-0 bottom-0 z-30 border-t px-4 py-3" style={{ ...card, paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}>
             <div className="max-w-2xl mx-auto">
-              <div className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>
-                {plan.photos.length} photos into {plan.pages.length} page{plan.pages.length === 1 ? '' : 's'}
-                {plan.tray.length ? `, ${plan.tray.length} to the photo tray` : ''}. About {formatBytes(estimate)} of storage.
+              <div className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }} data-plan-line>
+                {planLine({ photos: plan.photos.length, pages: plan.pages.length, tray: plan.tray.length, copies: copyCounts, twice: twiceCount })}
+                {plan.photos.length ? ` About ${formatBytes(estimate)} of storage.` : ''}
               </div>
               {large && (
                 <label className="flex items-start gap-2 text-xs mb-2 cursor-pointer" style={{ color: '#B7791F' }}>
@@ -599,11 +747,16 @@ export default function BookImport() {
                 </button>
                 <button
                   onClick={start}
-                  disabled={plan.photos.length === 0 || (large && !largeOk)}
+                  disabled={(plan.photos.length === 0 && toFill.length === 0) || (large && !largeOk)}
                   className="flex-1 py-2.5 rounded-lg text-sm font-medium text-white cursor-pointer disabled:opacity-50"
                   style={{ backgroundColor: 'var(--accent)' }}
+                  data-import-go
                 >
-                  Import {plan.photos.length} photo{plan.photos.length === 1 ? '' : 's'}
+                  {plan.photos.length
+                    ? `Import ${plan.photos.length} photo${plan.photos.length === 1 ? '' : 's'}`
+                    : toFill.length
+                    ? `Update ${toFill.length} photo${toFill.length === 1 ? '' : 's'} already in this book`
+                    : 'Nothing to import'}
                 </button>
               </div>
             </div>
@@ -614,9 +767,15 @@ export default function BookImport() {
       {(stage === 'uploading' || stage === 'finishing') && (
         <div className="rounded-xl border p-4" style={card}>
           <Progress
-            label={stage === 'finishing' ? 'Making the pages...' : `${doneCount} of ${total} uploaded${cancelling ? '. Stopping after the photos in progress...' : ''}`}
-            value={doneCount}
-            max={total}
+            label={
+              stage === 'finishing'
+                ? 'Making the pages...'
+                : fillTotal
+                ? `Updating photos already in this book: ${fillCount} of ${fillTotal}`
+                : `${doneCount} of ${total} uploaded${cancelling ? '. Stopping after the photos in progress...' : ''}`
+            }
+            value={fillTotal ? fillCount : doneCount}
+            max={fillTotal || total}
           />
           <p className="text-xs mt-2 mb-3" style={{ color: 'var(--text-muted)' }}>
             Keep this screen open. Each photo is saved with a print copy and a thumbnail, three at a time.
@@ -666,12 +825,27 @@ export default function BookImport() {
       {stage === 'finished' && (
         <div className="rounded-xl border p-4" style={card}>
           {removed ? (
-            <p className="text-sm mb-3" style={{ color: 'var(--text-primary)' }}>Removed. The imported photos and their pages are gone.</p>
+            <>
+              <p className="text-sm mb-1" style={{ color: 'var(--text-primary)' }}>Removed. The imported photos and their pages are gone.</p>
+              {doneStatuses.some((s) => s === 'time' || s === 'details') && (
+                <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>Times and details added to photos already in this book stay.</p>
+              )}
+            </>
           ) : (
             <>
-              <p className="text-sm mb-1" style={{ color: 'var(--text-primary)' }}>
-                {cancelled ? `Cancelled. ${importedCount} photo${importedCount === 1 ? ' was' : 's were'} imported before you stopped` : `Imported ${importedCount} photo${importedCount === 1 ? '' : 's'}`}
-                {madeItems.length ? `${cancelled ? ', on' : ' into'} ${madeItems.length} page${madeItems.length === 1 ? '' : 's'}` : ''}.
+              <p className="text-sm mb-1" style={{ color: 'var(--text-primary)' }} data-done-line>
+                {doneLine({
+                  imported: importedCount,
+                  pages: madeItems.length,
+                  cancelled,
+                  copies: {
+                    time: doneCopies.filter((s) => s === 'time').length,
+                    details: doneCopies.filter((s) => s === 'details').length,
+                    nothing: doneCopies.filter((s) => s === 'nothing').length,
+                    failed: doneCopies.filter((s) => s === 'failed').length,
+                  },
+                  twice: doneStatuses.filter((s) => s === 'twice').length,
+                })}
               </p>
               {plan.tray.some((p) => uploaded.current.has(p.key)) && (
                 <p className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>
@@ -681,6 +855,7 @@ export default function BookImport() {
               {failedKeys.length > 0 && !cancelled && (
                 <p className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>Left out after failing: {failedNames.join(', ')}</p>
               )}
+              <StatusList rows={picked.map((p, i) => ({ p, status: doneStatuses[i] }))} />
             </>
           )}
           <div className="flex gap-2 mt-3">
@@ -739,6 +914,66 @@ function PhotoGrid({ photos, skipped, setSkipped }: { photos: Picked[]; skipped:
   )
 }
 
+/** What happens to a photo already in this book, or picked twice, in words. */
+function sameNote(p: Picked, plannedCopy: (p: Picked) => CopyStatus, leadOn: (key: string) => boolean): string {
+  if (p.same.kind === 'copy') return `In this book. ${COPY_PLAN_NOTE[plannedCopy(p)]}`
+  if (p.same.kind === 'twin') return leadOn(p.same.lead) ? 'Picked twice, added once.' : 'Picked twice.'
+  return ''
+}
+
+function SameNotes({ photos, plannedCopy, leadOn }: { photos: Picked[]; plannedCopy: (p: Picked) => CopyStatus; leadOn: (key: string) => boolean }) {
+  const same = photos.filter((p) => p.same.kind !== 'new')
+  if (same.length === 0) return null
+  return (
+    <div className="mt-2 space-y-0.5">
+      {same.map((p) => (
+        <div key={p.key} className="text-[11px] truncate" style={{ color: 'var(--accent)' }} data-same-note>
+          {p.file.name}: {sameNote(p, plannedCopy, leadOn)}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const STATUS_COLOR: Record<ImportStatus, string> = {
+  added: 'var(--text-primary)',
+  time: 'var(--accent)',
+  details: 'var(--accent)',
+  nothing: 'var(--text-muted)',
+  twice: 'var(--text-muted)',
+  skipped: 'var(--text-muted)',
+  cancelled: 'var(--text-muted)',
+  unreadable: '#B23A35',
+  failed: '#B23A35',
+}
+
+/** Every picked photo and what became of it. */
+function StatusList({ rows }: { rows: { p: Picked; status: ImportStatus }[] }) {
+  if (rows.length === 0) return null
+  return (
+    <div className="mt-3 pt-2 border-t" style={{ borderColor: 'var(--border-card)' }}>
+      <div className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-primary)' }}>
+        Each photo
+      </div>
+      <ul className="space-y-1 max-h-80 overflow-y-auto" data-import-list>
+        {rows.map(({ p, status }) => (
+          <li key={p.key} className="flex items-center gap-2 text-xs" data-import-status={status}>
+            <span className="flex-shrink-0 rounded overflow-hidden" style={{ width: 28, height: 28, backgroundColor: 'var(--border-card)' }}>
+              {p.preview && <img src={p.preview} alt="" decoding="async" className="w-full h-full object-cover" />}
+            </span>
+            <span className="flex-1 min-w-0 truncate" style={{ color: 'var(--text-secondary)' }}>
+              {p.file.name}
+            </span>
+            <span className="text-right" style={{ color: STATUS_COLOR[status] }}>
+              {IMPORT_STATUS_LABEL[status]}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /** Why photos on a page were flagged, in words (the tile badge has no room, and phones show no tooltip). */
 function DupNotes({ photos }: { photos: Picked[] }) {
   const flagged = photos.filter((p) => p.dups.length > 0)
@@ -755,6 +990,24 @@ function DupNotes({ photos }: { photos: Picked[] }) {
 }
 
 function PhotoTile({ p, skipped, setSkipped }: { p: Picked; skipped: Set<string>; setSkipped: (f: (s: Set<string>) => Set<string>) => void }) {
+  // Already in this book, or picked twice: never imported again, so not a toggle.
+  if (p.same.kind !== 'new') {
+    const what = p.same.kind === 'copy' ? 'Already in this book' : 'Picked twice'
+    return (
+      <div
+        title={`${p.file.name}\n${what}`}
+        aria-label={`${p.file.name}, ${what}`}
+        className="relative flex-shrink-0 rounded-md overflow-hidden"
+        style={{ width: 64, height: 64, backgroundColor: 'var(--border-card)' }}
+        data-same={p.same.kind}
+      >
+        {p.preview && <img src={p.preview} alt="" decoding="async" className="w-full h-full object-cover" style={{ opacity: 0.4 }} />}
+        <span className="absolute top-0.5 right-0.5 px-1 rounded text-[9px] font-semibold text-white" style={{ backgroundColor: 'var(--accent)' }}>
+          {p.same.kind === 'copy' ? 'In book' : 'Twice'}
+        </span>
+      </div>
+    )
+  }
   const off = skipped.has(p.key)
   const title = [p.file.name, p.takenAt ? `Taken ${p.takenAt.replace('T', ' ')}` : null, ...p.dups.map((d) => DUP_LABEL[d])].filter(Boolean).join('\n')
   return (
