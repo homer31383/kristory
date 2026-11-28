@@ -120,6 +120,12 @@ export interface Pagination {
   flagsByItem: Map<string, ItemFlag[]>
   /** Per-page layouts picked by hand (043): page count, picks in force and paused picks, by item. */
   layoutsByItem: Map<string, PageLayoutState>
+  /**
+   * Entries that open a trip already opened earlier in the book (its opener
+   * prints again), by item id, with the trip's title: a reordered page split
+   * the trip.
+   */
+  tripRepeats: Map<string, string>
   includedCount: number
   /** True when text was flowed with real measurements, not estimates. */
   measured: boolean
@@ -516,6 +522,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   }
 
   let currentTrip: string | null = null
+  const openedTrips = new Set<string>()
+  const tripRepeats = new Map<string, string>()
   if (book.trip_id && bookTrip) {
     ensureSide('right')
     opener(bookTrip)
@@ -541,6 +549,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     const tripId = v.trip?.id ?? null
     if (!book.trip_id && tripId !== currentTrip) {
       if (v.trip) {
+        if (openedTrips.has(v.trip.id)) tripRepeats.set(v.item.id, v.trip.title)
+        openedTrips.add(v.trip.id)
         ensureSide('right')
         opener(v.trip)
       }
@@ -599,6 +609,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     pagesByItem,
     flagsByItem: flagItems(book, views, pages, layoutsByItem),
     layoutsByItem,
+    tripRepeats,
     includedCount: included.length,
     measured: !!fit,
   }

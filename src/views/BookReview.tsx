@@ -11,6 +11,7 @@ import {
   usePhotoSizeBackfill,
   useSyncBookItems,
   useUpdateBookItems,
+  useMoveBookItems,
 } from '../hooks/useBooks'
 import { BookThemeContext, bookTheme } from '../book/tokens'
 import { useBookPagination } from '../hooks/useBookPagination'
@@ -25,6 +26,7 @@ import { previewEditUrl } from '../book/editor/url'
 import { makeFullPage, materialize } from '../book/photoPages'
 import { UndoToast } from '../book/UndoToast'
 import { LayoutSelectionBar } from '../book/LayoutSelection'
+import { isMoved, moveItem, moveTargetBy, orderItemOf, resetToDateOrder, undoMoves, type KeyMove, type MoveTarget, type OrderItem } from '../book/reorder'
 import { LAYOUTS, type LayoutId } from '../book/catalog'
 import { AuthorBadge, FlagChip, PageThumb } from '../book/components'
 
@@ -71,6 +73,42 @@ export default function BookReview() {
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const clearUndo = useCallback(() => setUndo(null), [])
+
+  // Reordering (drag on desktop, Move up or down on a phone, Reset to date
+  // order). Rows are memoized and keep their first handlers, so these are
+  // stable and read the latest order through a ref.
+  const moveItems = useMoveBookItems(bookId ?? '')
+  const latest = useRef<{ order: OrderItem[]; shown: string[]; mutate: (moves: KeyMove[]) => void }>({ order: [], shown: [], mutate: () => {} })
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [dropAt, setDropAt] = useState<{ id: string; where: 'before' | 'after' } | null>(null)
+  const [moveError, setMoveError] = useState<string | null>(null)
+  const runMoves = useCallback((moves: KeyMove[] | null, message: string) => {
+    if (moves === null) {
+      setMoveError('Could not find room to move it there. Try a nearby spot.')
+      return
+    }
+    setMoveError(null)
+    if (moves.length === 0) return
+    const { order, mutate } = latest.current
+    const back = undoMoves(order, moves)
+    mutate(moves)
+    setUndo({ message, restore: () => latest.current.mutate(back) })
+  }, [])
+  const moveTo = useCallback(
+    (id: string, target: MoveTarget) => runMoves(moveItem(latest.current.order, id, target), 'Moved.'),
+    [runMoves],
+  )
+  const moveBy = useCallback(
+    (id: string, dir: -1 | 1) => {
+      const target = moveTargetBy(latest.current.shown, id, dir)
+      if (target) moveTo(id, target)
+    },
+    [moveTo],
+  )
+  const resetOne = useCallback(
+    (id: string) => runMoves(resetToDateOrder(latest.current.order, [id]), 'Back in date order.'),
+    [runMoves],
+  )
 
   const photoFlags = useMemo(
     () => (book && pagination ? photoFlagsByItem(book, views, pagination.pages) : new Map<string, Map<string, ItemFlag[]>>()),
@@ -121,6 +159,14 @@ export default function BookReview() {
       default: return true
     }
   })
+
+  const order = views.map((v) => orderItemOf(v.item, v.entry.entry_date))
+  const movedIds = new Set(order.filter(isMoved).map((o) => o.id))
+  latest.current = { order, shown: visible.map((v) => v.item.id), mutate: moveItems.mutate }
+  const endDrag = () => {
+    setDragId(null)
+    setDropAt(null)
+  }
 
   const setIncluded = (ids: string[], included: boolean) => {
     if (ids.length) updateItems.mutate({ ids, patch: { included } })
@@ -297,7 +343,19 @@ export default function BookReview() {
         )}
 
         <BulkActions views={views} onSetIncluded={setIncluded} />
-        <div className="flex justify-end mb-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 mb-2">
+          {movedIds.size > 0 && (
+            <span className="flex items-center gap-2 text-xs mr-auto" style={{ color: 'var(--text-secondary)' }} data-moved-count>
+              {movedIds.size} moved out of date order
+              <button
+                onClick={() => runMoves(resetToDateOrder(latest.current.order), 'Whole book back in date order.')}
+                className="px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer border"
+                style={{ borderColor: 'var(--border-card)', color: 'var(--text-secondary)' }}
+              >
+                Reset whole book to date order
+              </button>
+            </span>
+          )}
           <button
             onClick={() => {
               setSelecting(!selecting)
@@ -334,6 +392,12 @@ export default function BookReview() {
         </p>
 
         {addError && <p className="text-xs mb-2" style={{ color: '#E0504A' }}>{addError}</p>}
+        {moveError && <p className="text-xs mb-2" style={{ color: '#E0504A' }}>{moveError}</p>}
+        {!selecting && visible.length > 1 && (
+          <p className="text-xs mb-2 hidden md:block" style={{ color: 'var(--text-muted)' }}>
+            Drag a row by its handle to change the order (or focus the handle and use the arrow keys).
+          </p>
+        )}
         {filter === 'all' && (
           <div className="mb-2">
             <AddPageButton label={views.length ? '+ Add page at the start' : '+ Add a page'} onClick={() => setAddAt(addAt === 'start' ? null : 'start')} />
@@ -351,9 +415,62 @@ export default function BookReview() {
           </p>
         ) : (
           <div className="space-y-2">
-            {visible.map((v) => (
+            {visible.map((v, k) => (
               // Rows far off screen skip layout and paint, so hundreds of entries stay smooth.
-              <div key={v.item.id} style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 150px' }} className={selecting ? 'flex items-start gap-2' : undefined}>
+              <div
+                key={v.item.id}
+                data-row={v.item.id}
+                style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 150px', position: 'relative', opacity: dragId === v.item.id ? 0.45 : 1 }}
+                className="flex items-start gap-2"
+                onDragOver={(e) => {
+                  if (!dragId || dragId === v.item.id) return
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                  const r = e.currentTarget.getBoundingClientRect()
+                  const where = e.clientY < r.top + r.height / 2 ? 'before' : 'after'
+                  if (dropAt?.id !== v.item.id || dropAt.where !== where) setDropAt({ id: v.item.id, where })
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  if (dragId && dropAt && dropAt.id !== dragId) moveTo(dragId, dropAt.where === 'before' ? { before: dropAt.id } : { after: dropAt.id })
+                  endDrag()
+                }}
+              >
+                {dropAt?.id === v.item.id && (
+                  <div
+                    aria-hidden
+                    data-drop-line
+                    style={{ position: 'absolute', left: 0, right: 0, height: 3, borderRadius: 2, backgroundColor: 'var(--accent)', [dropAt.where === 'before' ? 'top' : 'bottom']: -5 }}
+                  />
+                )}
+                {!selecting && (
+                  <button
+                    draggable
+                    onDragStart={(e) => {
+                      setDragId(v.item.id)
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData('text/plain', v.item.id)
+                      const row = e.currentTarget.closest('[data-row]')
+                      if (row) e.dataTransfer.setDragImage(row, 24, 24)
+                    }}
+                    onDragEnd={endDrag}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                        e.preventDefault()
+                        moveBy(v.item.id, e.key === 'ArrowUp' ? -1 : 1)
+                      }
+                    }}
+                    aria-label="Drag to reorder, or use the arrow keys"
+                    title="Drag to reorder (arrow keys move it up or down)"
+                    className="hidden md:flex items-center justify-center mt-3 w-5 h-8 rounded cursor-grab flex-shrink-0"
+                    style={{ color: 'var(--text-muted)' }}
+                    data-drag-handle
+                  >
+                    <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden>
+                      {[2, 8, 14].map((y) => [2, 8].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.5" />))}
+                    </svg>
+                  </button>
+                )}
                 {selecting && (
                   <input
                     type="checkbox"
@@ -372,7 +489,7 @@ export default function BookReview() {
                     style={{ accentColor: 'var(--accent)' }}
                   />
                 )}
-                <div className={selecting ? 'flex-1 min-w-0' : undefined}>
+                <div className="flex-1 min-w-0">
                 <EntryRow
                   view={v}
                   flags={flagsOf(v)}
@@ -387,6 +504,12 @@ export default function BookReview() {
                   canAddPhotos={v.custom || candidatesOf(v).length > 0}
                   onOpenPhoto={(photoId) => setSheet({ kind: 'photo', itemId: v.item.id, photoId })}
                   onAddPhotos={() => setSheet({ kind: 'add', itemId: v.item.id })}
+                  moved={movedIds.has(v.item.id)}
+                  tripRepeat={pagination?.tripRepeats.get(v.item.id) ?? null}
+                  canUp={k > 0}
+                  canDown={k < visible.length - 1}
+                  onMove={moveBy}
+                  onReset={resetOne}
                 />
                 {menu(v.item.id, { at: 'after', itemId: v.item.id })}
                 </div>
@@ -663,7 +786,13 @@ const EntryRow = memo(EntryRowInner, (a, b) =>
   a.changedBy === b.changedBy &&
   a.flagsByPhoto === b.flagsByPhoto &&
   a.canAddPhotos === b.canAddPhotos &&
-  !!a.onAddAfter === !!b.onAddAfter,
+  !!a.onAddAfter === !!b.onAddAfter &&
+  a.moved === b.moved &&
+  a.tripRepeat === b.tripRepeat &&
+  a.canUp === b.canUp &&
+  a.canDown === b.canDown &&
+  a.onMove === b.onMove &&
+  a.onReset === b.onReset,
 )
 
 function EntryRowInner({
@@ -680,6 +809,12 @@ function EntryRowInner({
   canAddPhotos,
   onOpenPhoto,
   onAddPhotos,
+  moved,
+  tripRepeat,
+  canUp,
+  canDown,
+  onMove,
+  onReset,
 }: {
   view: ItemView
   flags: ItemFlag[]
@@ -694,6 +829,15 @@ function EntryRowInner({
   canAddPhotos: boolean
   onOpenPhoto: (photoId: string) => void
   onAddPhotos: () => void
+  /** Out of date order (src/book/reorder.ts). */
+  moved: boolean
+  /** The trip whose opener prints again at this entry, because a move split it. */
+  tripRepeat: string | null
+  canUp: boolean
+  canDown: boolean
+  /** Stable: reads the latest order. */
+  onMove: (itemId: string, dir: -1 | 1) => void
+  onReset: (itemId: string) => void
 }) {
   const { item, entry } = view
   const [dx, setDx] = useState(0)
@@ -809,6 +953,24 @@ function EntryRowInner({
                   Edited for book
                 </span>
               )}
+              {moved && (
+                <span className="inline-flex items-center gap-1.5" data-moved>
+                  <span
+                    className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border"
+                    style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                    title="Moved out of date order by hand"
+                  >
+                    Moved
+                  </span>
+                  <button
+                    onClick={() => onReset(item.id)}
+                    className="text-[11px] font-medium cursor-pointer hover:underline"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    Reset to date order
+                  </button>
+                </span>
+              )}
             </div>
             <div className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
               {view.photos.length} photo{view.photos.length === 1 ? '' : 's'} · {view.words} words
@@ -825,9 +987,34 @@ function EntryRowInner({
                 ))}
               </div>
             )}
+            {tripRepeat && (
+              <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-secondary)' }} data-trip-repeat>
+                The trip "{tripRepeat}" starts again here, so its opener prints again: a page moved out of the trip splits it.
+              </p>
+            )}
             {changedBy && (
               <div className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
                 Changed by {changedBy} {formatDistanceToNow(new Date(item.updated_at), { addSuffix: true })}
+              </div>
+            )}
+            {(canUp || canDown) && (
+              <div className="flex gap-2 mt-2 md:hidden" data-move-buttons>
+                <button
+                  onClick={() => onMove(item.id, -1)}
+                  disabled={!canUp}
+                  className="px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                  style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)', minHeight: 32 }}
+                >
+                  Move up
+                </button>
+                <button
+                  onClick={() => onMove(item.id, 1)}
+                  disabled={!canDown}
+                  className="px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default"
+                  style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)', minHeight: 32 }}
+                >
+                  Move down
+                </button>
               </div>
             )}
           </div>

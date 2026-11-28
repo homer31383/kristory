@@ -17,6 +17,7 @@ import {
 } from '../book/model'
 import { newCustomFields, placeKey, type NewPageType, type Placement } from '../book/custom'
 import type { AddPlan } from '../book/addEntries'
+import type { KeyMove } from '../book/reorder'
 
 export const BOOK_ENTRY_SELECT =
   'id, entry_date, ' +
@@ -631,9 +632,42 @@ export function useUpdateBookItems(bookId: string) {
 }
 
 /**
- * Live include, done and "changed by" from the other person. Only those
- * fields are merged, so an editor open on this device is never overwritten
- * mid-edit; everything else arrives with the next refetch.
+ * Reorders items (Review: drag, Move up or down, Reset to date order): each
+ * new sort_key is shown at once, then written one item at a time through
+ * writeItemPatch (book_items only, sort_key alone, last save wins). A
+ * failure puts the previous order back and refetches.
+ */
+export function useMoveBookItems(bookId: string) {
+  const queryClient = useQueryClient()
+  const { user } = useUser()
+  const key = ['book-items', bookId]
+  return useMutation({
+    mutationFn: async (moves: KeyMove[]) => {
+      for (const m of moves) await writeItemPatch(supabase, [m.id], { sort_key: m.sort_key }, user?.id ?? null, new Date().toISOString())
+    },
+    onMutate: async (moves) => {
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous = queryClient.getQueryData<BookItem[]>(key)
+      const to = new Map(moves.map((m) => [m.id, m.sort_key]))
+      const now = new Date().toISOString()
+      queryClient.setQueryData<BookItem[]>(key, (old) =>
+        old?.map((i) => (to.has(i.id) ? { ...i, sort_key: to.get(i.id)!, updated_by: user?.id ?? null, updated_at: now } : i)),
+      )
+      return { previous }
+    },
+    onError: (err, _vars, ctx) => {
+      console.error('[book] Reorder failed:', err)
+      if (ctx?.previous) queryClient.setQueryData(key, ctx.previous)
+      queryClient.invalidateQueries({ queryKey: key })
+    },
+  })
+}
+
+/**
+ * Live include, done, order (sort_key) and "changed by" from the other
+ * person. Only those fields are merged, so an editor open on this device is
+ * never overwritten mid-edit (the editor's draft holds none of them);
+ * everything else arrives with the next refetch.
  */
 export function useBookItemsRealtime(bookId: string | undefined) {
   const queryClient = useQueryClient()
@@ -657,7 +691,7 @@ export function useBookItemsRealtime(bookId: string | undefined) {
           queryClient.setQueryData<BookItem[]>(key, (old) =>
             old?.map((i) =>
               i.id === row.id
-                ? { ...i, included: row.included, done: row.done, updated_by: row.updated_by, updated_at: row.updated_at }
+                ? { ...i, included: row.included, done: row.done, sort_key: row.sort_key ?? i.sort_key, updated_by: row.updated_by, updated_at: row.updated_at }
                 : i,
             ),
           )
