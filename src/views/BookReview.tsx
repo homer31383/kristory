@@ -21,6 +21,7 @@ import { itemPages } from '../book/editing'
 import { AddPhotosSheet, PhotoSheet, PhotoStrip } from '../book/ReviewPhotos'
 import { BookDefs } from '../book/layouts'
 import type { BookPhotoSlot } from '../types'
+import { previewEditUrl } from '../book/editor/url'
 import { AuthorBadge, FlagChip, PageThumb } from '../book/components'
 
 const inputStyle = {
@@ -130,7 +131,7 @@ export default function BookReview() {
     createCustom.mutate(
       { type, place, items: items ?? [] },
       {
-        onSuccess: (item) => navigate(`/book/${book.id}/entry/${item.id}`),
+        onSuccess: (item) => navigate(previewEditUrl(book.id, item.id)),
         onError: (err) => setAddError(err instanceof Error ? err.message : 'Could not add the page.'),
       },
     )
@@ -321,7 +322,7 @@ export default function BookReview() {
                   onToggleIncluded={() => setIncluded([v.item.id], !v.item.included)}
                   onToggleDone={() => updateItems.mutate({ ids: [v.item.id], patch: { done: !v.item.done } })}
                   onOpenJournal={() => navigate(`/journal/${v.entry.entry_date}`)}
-                  onEdit={() => navigate(`/book/${book.id}/entry/${v.item.id}`)}
+                  onEdit={() => navigate(previewEditUrl(book.id, v.item.id, { page: pagination?.pagesByItem.get(v.item.id)?.[0] }))}
                   onAddAfter={filter === 'all' ? () => setAddAt((cur) => (cur === v.item.id ? null : v.item.id)) : undefined}
                   flagsByPhoto={photoFlags.get(v.item.id)}
                   canAddPhotos={v.custom || candidatesOf(v).length > 0}

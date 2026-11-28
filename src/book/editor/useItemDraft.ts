@@ -51,7 +51,7 @@ interface Draft {
 }
 
 /**
- * One book item's unsaved changes, for the standalone editor and the
+ * One book item's unsaved changes, for the
  * preview's edit panel. The draft starts as the saved row and only splits off
  * on the first edit. It saves 700 ms after the last change, when the page is
  * hidden, when `itemId` changes and when the screen closes; last save wins.

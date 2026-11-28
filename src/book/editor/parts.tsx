@@ -1,4 +1,4 @@
-/* Editor sections shared by the standalone entry editor and the preview's edit panel. */
+/* Editor sections for the preview's edit panel, the book's only editor (see ItemEditorPanel). */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addDays, endOfMonth, format, parse, startOfMonth } from 'date-fns'
 import { useJournalPhotos, useReplaceWithOriginal, useUploadBookPhotos } from '../../hooks/useBooks'

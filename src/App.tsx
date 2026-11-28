@@ -1,7 +1,7 @@
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { lazyRetry } from './lib/lazyRetry'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from './lib/supabase'
 import { UserProvider, useUser } from './hooks/useUser'
@@ -37,7 +37,6 @@ const BookBuilder = lazyRetry(() => import('./views/BookBuilder'))
 const BookReview = lazyRetry(() => import('./views/BookReview'))
 const BookPreview = lazyRetry(() => import('./views/BookPreview'))
 const BookPrint = lazyRetry(() => import('./views/BookPrint'))
-const BookEntryEditor = lazyRetry(() => import('./views/BookEntryEditor'))
 const BookCrops = lazyRetry(() => import('./views/BookCrops'))
 const BookSettings = lazyRetry(() => import('./views/BookSettings'))
 const BookImport = lazyRetry(() => import('./views/BookImport'))
@@ -45,6 +44,12 @@ const BookAddEntries = lazyRetry(() => import('./views/BookAddEntries'))
 
 // A chunk that still fails after lazyRetry, or a render error, shows a
 // message with Reload instead of a blank screen.
+/** Old editor links (/book/:bookId/entry/:itemId) open the preview's edit panel on that item. */
+function EntryRedirect() {
+  const { bookId = '', itemId = '' } = useParams()
+  return <Navigate to={`/book/${bookId}/preview?edit=${encodeURIComponent(itemId)}`} replace />
+}
+
 function Lazy({ children }: { children: ReactNode }) {
   return (
     <ErrorBoundary label="book">
@@ -154,7 +159,7 @@ function AppRoutes() {
       {/* Book preview, print, entry editor and crops fill the window, without the app chrome. */}
       <Route path="/book/:bookId/preview" element={<RequireAuth><Lazy><BookPreview /></Lazy></RequireAuth>} />
       <Route path="/book/:bookId/print" element={<RequireAuth><Lazy><BookPrint /></Lazy></RequireAuth>} />
-      <Route path="/book/:bookId/entry/:itemId" element={<RequireAuth><Lazy><BookEntryEditor /></Lazy></RequireAuth>} />
+      <Route path="/book/:bookId/entry/:itemId" element={<EntryRedirect />} />
       <Route path="/book/:bookId/crops" element={<RequireAuth><Lazy><BookCrops /></Lazy></RequireAuth>} />
       <Route path="/shower" element={<ShowerRoute />} />
       <Route path="/shower/m" element={<RequireAuth title="Shower Manager"><ShowerManage /></RequireAuth>} />

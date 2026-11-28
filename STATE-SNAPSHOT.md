@@ -62,12 +62,12 @@ Every other hostname gets the full route table below. `vercel.json` has no domai
 | `/settings` | `Settings` | ✅ | ✅ |
 | `/book` | `BookBuilder` (books list, new-book setup) | ✅ | ✅ |
 | `/book/:bookId` | `BookReview` (contact sheet) | ✅ | ✅ |
-| `/book/:bookId/preview` | `BookPreview` (spread viewer and page editing panel or bottom sheet, `?page=N`, no Layout) | ✅ | ✅ |
+| `/book/:bookId/preview` | `BookPreview` (spread viewer and the book's only editor: panel or bottom sheet with Expand, `?page=N`, `?edit=<item id>`, `&photo=<id>`; no Layout) | ✅ | ✅ |
 | `/book/:bookId/print` | `BookPrint` (7 x 7 in sheets for Save as PDF, no Layout) | ✅ | ✅ |
-| `/book/:bookId/entry/:itemId` | `BookEntryEditor` (one entry: photos, crop directly below them, layout, caption, hidden text; shared modules in `src/book/editor/`; no Layout) | ✅ | ✅ |
+| `/book/:bookId/entry/:itemId` | `EntryRedirect` (old links: redirects to `/book/:bookId/preview?edit=<item id>`; the standalone editor was removed) | ✅ | ✅ |
 | `/book/:bookId/add-entries` | `BookAddEntries` (pick journal days into the book, any book including blank ones; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/import` | `BookImport` (batch photo import from the device: EXIF dates, pages per day, Undated pile, duplicate flags, storage estimate; inside Layout) | ✅ | ✅ |
-| `/book/:bookId/crops` | `BookCrops` (every placed photo, flagged first, crop with live page; no Layout) | ✅ | ✅ |
+| `/book/:bookId/crops` | `BookCrops` (every placed photo, flagged first; tap opens the preview panel with that photo; no Layout) | ✅ | ✅ |
 | `/book/:bookId/settings` | `BookSettings` (name, range, authors, page limit, printed wording with live preview, delete) | ✅ | ✅ |
 
 `RequireAuth` shows the sign-in screen until a household member is signed in and matched to a `users` row (it also calls `rpc('is_household')`). The session persists in localStorage (`kristory-auth`). Sign out is in Settings > Account; it calls `supabase.removeAllChannels()` and the React Query cache is cleared.

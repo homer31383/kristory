@@ -1,6 +1,7 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ensurePhotoSize, invalidateBookPhotos, useKristoryUsers } from '../../hooks/useBooks'
+import { ensurePhotoSize, invalidateBookPhotos, useDeleteCustomItem, useKristoryUsers } from '../../hooks/useBooks'
+import { FlagChip } from '../components'
 import { keyForDate } from '../custom'
 import { isEntryLayout } from '../catalog'
 import { cropOf } from '../crop'
@@ -8,18 +9,19 @@ import type { CoverData } from '../layouts'
 import type { useTextFitter } from '../fit'
 import type { Pagination } from '../paginate'
 import { heroIdFor, isBookPhotoId, type BookEntry, type BookPhoto, type ItemView } from '../model'
-import { applyCrops, itemPages, rewriteHidden } from '../editing'
+import { applyCrops, itemFlags, itemPages, rewriteHidden } from '../editing'
 import { AddPhotos, Banner, CropPanel, CustomFields, LayoutPicker, PhotoSelector, Section, TextEditor, smallButton } from './parts'
 import type { ItemDraft } from './useItemDraft'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 /**
- * The editing controls for one book item, shared by the standalone editor
- * (/book/:bookId/entry/:itemId) and the preview's edit panel. In order: the
- * photo selector, the selected photo's crop directly below it, layout,
- * caption, include and done, the text (hide passages, or a custom page's
- * own fields), then photos to add. The draft (useItemDraft) belongs to the
- * caller, which also shows the live pages.
+ * The book's only editor: every control for one book item, shown in the
+ * preview's edit panel (/book/:bookId/preview?edit=<item id>). In order:
+ * flags, the photo selector, the selected photo's crop directly below it,
+ * layout, caption, include and done, the text (hide passages, or a custom
+ * page's own fields), photos to add, and Delete for a custom page. The draft
+ * (useItemDraft) belongs to the caller, which also shows the live pages.
+ * New editing controls go here, never into a second editor.
  */
 export function ItemEditorPanel({
   bookId,
@@ -35,8 +37,7 @@ export function ItemEditorPanel({
   fit,
   selectedId,
   onSelect,
-  toggles,
-  footer,
+  onDeleted,
 }: {
   bookId: string
   book: Book
@@ -52,16 +53,18 @@ export function ItemEditorPanel({
   /** The selected photo; null means the first one. */
   selectedId: string | null
   onSelect: (photoId: string) => void
-  /** Show the include and done switches (the standalone editor has them in its header). */
-  toggles: boolean
-  footer?: ReactNode
+  /** After a custom page is deleted. */
+  onDeleted: () => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
   const userName = useMemo(() => new Map(users.map((u) => [u.id, u.name])), [users])
   const { saved, current, edit, crops } = draft
   const pages = useMemo(() => itemPages(pagination, itemId).map((p) => applyCrops(p, crops)), [pagination, itemId, crops])
+  const deleteCustom = useDeleteCustomItem(bookId)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   if (!saved || !current) return null
+  const flags = itemFlags(book, pagination, itemId, pages)
 
   const isCustom = saved.kind === 'custom'
   const isChapter = isCustom && saved.custom_style === 'chapter'
@@ -116,6 +119,13 @@ export function ItemEditorPanel({
         </Banner>
       )}
       {!saved.included && <Banner>This {isCustom ? 'page' : 'entry'} is skipped. Turn on "In book" to place it.</Banner>}
+      {flags.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {flags.map((f) => (
+            <FlagChip key={f.kind} flag={f} />
+          ))}
+        </div>
+      )}
 
       {!isChapter && (
         <PhotoSelector
@@ -168,20 +178,18 @@ export function ItemEditorPanel({
         </Section>
       )}
 
-      {toggles && (
-        <Section title="In the book">
-          <div className="flex gap-5">
-            <label className="flex items-center gap-1.5 text-sm cursor-pointer">
-              <input type="checkbox" checked={saved.included} onChange={(e) => draft.setFlag({ included: e.target.checked })} style={{ accentColor: 'var(--accent)' }} />
-              In book
-            </label>
-            <label className="flex items-center gap-1.5 text-sm cursor-pointer">
-              <input type="checkbox" checked={saved.done} onChange={(e) => draft.setFlag({ done: e.target.checked })} style={{ accentColor: 'var(--accent)' }} />
-              Done
-            </label>
-          </div>
-        </Section>
-      )}
+      <Section title="In the book">
+        <div className="flex gap-5">
+          <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+            <input type="checkbox" checked={saved.included} onChange={(e) => draft.setFlag({ included: e.target.checked })} style={{ accentColor: 'var(--accent)' }} />
+            In book
+          </label>
+          <label className="flex items-center gap-1.5 text-sm cursor-pointer">
+            <input type="checkbox" checked={saved.done} onChange={(e) => draft.setFlag({ done: e.target.checked })} style={{ accentColor: 'var(--accent)' }} />
+            Done
+          </label>
+        </div>
+      </Section>
 
       {view && !isCustom && (
         <TextEditor
@@ -218,7 +226,33 @@ export function ItemEditorPanel({
           onSelect(fresh[0].id)
         }}
       />
-      {footer}
+      {isCustom && (
+        <Section title={isChapter ? 'Delete this chapter' : 'Delete this page'}>
+          <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
+            Removes it from this book only. Its photos stay in the book's photo tray.
+          </p>
+          {confirmDelete ? (
+            <div className="flex gap-2">
+              <button
+                onClick={() => deleteCustom.mutate(itemId, { onSuccess: onDeleted })}
+                disabled={deleteCustom.isPending}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+                style={{ backgroundColor: '#E0504A' }}
+              >
+                {deleteCustom.isPending ? 'Deleting...' : 'Delete for good'}
+              </button>
+              <button onClick={() => setConfirmDelete(false)} className={smallButton} style={{ borderColor: 'var(--border-card)' }}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button onClick={() => setConfirmDelete(true)} className={smallButton} style={{ borderColor: 'var(--border-card)', color: '#E0504A' }}>
+              Delete
+            </button>
+          )}
+          {deleteCustom.isError && <p className="text-[11px] mt-1" style={{ color: '#B23A35' }}>{(deleteCustom.error as Error).message}</p>}
+        </Section>
+      )}
     </div>
   )
 }

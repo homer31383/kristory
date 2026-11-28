@@ -13,7 +13,6 @@ import { photoPixels } from '../book/model'
 import { BookThemeContext, bookTheme } from '../book/tokens'
 import type { BookPage } from '../book/paginate'
 import { useItemDraft } from '../book/editor/useItemDraft'
-import type { EditorFrom } from './BookEntryEditor'
 import { lazyRetry } from '../lib/lazyRetry'
 
 // The edit panel (photo selector, crop, layout, caption, text) loads only when a page is edited.
@@ -61,6 +60,8 @@ const isTyping = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest
 
 /** Height of the Edit button row under the pages. */
 const EDIT_ROW = 34
+/** The panel's size choice (normal or expanded), kept for the session. */
+const EXPANDED_KEY = 'kristory-book-panel-expanded'
 const GOLD = '#D4A24C'
 
 interface Drag {
@@ -83,7 +84,12 @@ interface Drag {
  * and in the photo selector, with its crop directly below); dragging the
  * selected photo on the page moves its focal point. The page updates as the
  * controls change and saves like the editor (700 ms, last save wins).
- * ?page=N opens the spread with page N.
+ * ?page=N opens the spread with page N; ?edit=<item id> opens the panel on
+ * that item (at its first page unless ?page says otherwise) and &photo=<id>
+ * selects a photo. This panel is the book's only editor: the review rows,
+ * the Crops screen and old /book/:bookId/entry/:itemId links all open it.
+ * Expand widens the panel to 60 percent on desktop, or makes the sheet full
+ * height on a phone with a small page kept at the top.
  */
 export default function BookPreview() {
   const { bookId = '' } = useParams<{ bookId: string }>()
@@ -94,10 +100,15 @@ export default function BookPreview() {
   const fit = useTextFitter()
   useBookItemsRealtime(bookId)
 
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(() => params.get('edit'))
+  const [selected, setSelected] = useState<string | null>(() => params.get('photo'))
+  const [expanded, setExpandedState] = useState(() => sessionStorage.getItem(EXPANDED_KEY) === '1')
+  const setExpanded = (v: boolean) => {
+    setExpandedState(v)
+    sessionStorage.setItem(EXPANDED_KEY, v ? '1' : '0')
+  }
   const draft = useItemDraft(bookId, editingId)
-  const { book, isLoading, error, items, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured } = useBookPagination(
+  const { book, isLoading, error, items, views, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured } = useBookPagination(
     bookId,
     draft.structural,
   )
@@ -134,28 +145,56 @@ export default function BookPreview() {
   const at = Math.min(index, last)
   const spread = spreads[at] ?? []
 
-  // ?page=N: open on that page's spread once the book is laid out, and keep the URL on the current spread.
+  const spreadOf = (pageNo: number) => spreads.findIndex((sp) => sp.some((s) => s?.page?.number === pageNo))
+
+  // ?page=N opens on that page's spread once the book is laid out; ?edit alone opens on the item's first page.
   const wanted = params.get('page')
   const opened = useRef(false)
+  // An item opened from elsewhere in the panel (Previous, Next): show its first page once.
+  const jumpTo = useRef<string | null>(null)
   useEffect(() => {
     if (opened.current || spreads.length === 0) return
+    // A page just added in the review may not be in the items yet.
+    if (editingId && !wanted && !items?.some((i) => i.id === editingId)) return
     opened.current = true
-    if (!wanted) return
-    const i = spreads.findIndex((sp) => sp.some((s) => s?.page?.number === Number(wanted)))
+    if (wanted) {
+      const i = spreadOf(Number(wanted))
+      if (i >= 0) setIndex(i)
+    } else if (editingId) jumpTo.current = editingId
+  })
+  useEffect(() => {
+    const id = jumpTo.current
+    if (!id || !pagination) return
+    const first = pagination.pagesByItem.get(id)?.[0]
+    if (first == null) return
+    jumpTo.current = null
+    const i = spreadOf(first)
     if (i >= 0) setIndex(i)
-  }, [spreads, wanted])
+  })
+
+  // The URL follows the current spread and the item being edited, so a reload keeps both.
   const shownPage = spread.find((s) => s?.page)?.page?.number ?? null
   useEffect(() => {
     if (!opened.current) return
-    const cur = params.get('page')
-    if (shownPage && cur !== String(shownPage)) setParams({ page: String(shownPage) }, { replace: true })
-    if (!shownPage && cur) setParams({}, { replace: true })
-  }, [shownPage, params, setParams])
+    const next = new URLSearchParams()
+    if (shownPage) next.set('page', String(shownPage))
+    if (editingId) next.set('edit', editingId)
+    if (next.toString() !== params.toString()) setParams(next, { replace: true })
+  }, [shownPage, editingId, params, setParams])
 
   const go = (d: number) => setIndex(Math.max(0, Math.min(last, at + d)))
   const open = (itemId: string, photoId: string | null = null) => {
     setEditingId(itemId)
     setSelected(photoId)
+  }
+  /** Previous or next item in the book's order, shown on its page. */
+  const openNear = (d: number) => {
+    const order = views.map((v) => v.item.id)
+    const k = editingId ? order.indexOf(editingId) : -1
+    const id = k >= 0 ? order[k + d] : undefined
+    if (!id) return
+    jumpTo.current = id
+    open(id)
   }
   const close = () => {
     setEditingId(null)
@@ -190,7 +229,11 @@ export default function BookPreview() {
 
   const cols = spread.length || 1
   const gap = cols > 1 ? 2 : 0
-  const usableH = Math.max(0, stage.h - EDIT_ROW)
+  const editing = !!editingId && !!coverData && !!draft.saved
+  // On a phone with the sheet expanded, only a small page stays at the top.
+  const mini = editing && expanded && !docked
+  const editRow = mini ? 0 : EDIT_ROW
+  const usableH = Math.max(0, stage.h - editRow)
   const scale = stage.w && usableH ? Math.min((stage.w - gap) / (cols * PAGE_PX), usableH / PAGE_PX) : 0
   const style: CoverStyle = coverData?.style ?? 'b'
   const setStyle = (next: CoverStyle) => {
@@ -256,7 +299,6 @@ export default function BookPreview() {
     ${selectedId ? `.bk-preview-page [data-photo-id="${CSS.escape(selectedId)}"] { outline: ${Math.max(3, 3 / (scale || 1))}px solid ${GOLD}; outline-offset: -${Math.max(3, 3 / (scale || 1))}px; touch-action: none; cursor: move; }` : ''}
   `
 
-  const editing = !!editingId && !!coverData && !!draft.saved
   const editItem = editingId ? items?.find((i) => i.id === editingId) : undefined
   const editEntry = editItem?.entry_id ? entryById.get(editItem.entry_id) : undefined
   const editDay = editItem?.kind === 'custom' ? draft.current?.custom_date : editEntry?.entry_date
@@ -266,9 +308,11 @@ export default function BookPreview() {
   const editPages = editingId ? pagination?.pagesByItem.get(editingId) ?? [] : []
   const siblings = editPages.length ? (pages[editPages[0] - 1]?.itemIds ?? []) : []
 
+  const order = views.map((v) => v.item.id)
+  const at_ = editingId ? order.indexOf(editingId) : -1
   const viewer = (
-    <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '10px 16px' }}>
+    <div style={{ flex: mini ? '0 0 auto' : 1, height: mini ? 170 : undefined, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', paddingTop: mini ? 8 : 0 }}>
+      <div style={{ display: mini ? 'none' : 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '10px 16px' }}>
         <button onClick={() => navigate(`/book/${book.id}`)} style={chip(false)}>Back</button>
         <strong style={{ fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{book.title}</strong>
         <span style={{ fontSize: 12, opacity: 0.7 }}>
@@ -325,7 +369,7 @@ export default function BookPreview() {
                     >
                       {s && <div style={{ width: PAGE_PX, height: PAGE_PX, transform: `scale(${scale})`, transformOrigin: '0 0' }}>{s.node}</div>}
                     </div>
-                    <div style={{ height: EDIT_ROW - 6, display: 'flex', alignItems: 'center' }}>
+                    <div style={{ height: EDIT_ROW - 6, display: mini ? 'none' : 'flex', alignItems: 'center' }}>
                       {target && (
                         <button
                           onClick={() => {
@@ -347,7 +391,7 @@ export default function BookPreview() {
         )}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, padding: '6px 16px 12px' }}>
+      <div style={{ display: mini ? 'none' : 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, padding: '6px 16px 12px' }}>
         <button onClick={() => go(-1)} disabled={at === 0} style={{ ...chip(false), opacity: at === 0 ? 0.4 : 1 }} aria-label="Previous">
           Previous
         </button>
@@ -368,14 +412,36 @@ export default function BookPreview() {
         flexDirection: 'column',
         minHeight: 0,
         ...(docked
-          ? { width: 440, flexShrink: 0, borderLeft: '1px solid var(--border-card)' }
-          : { height: '52dvh', flexShrink: 0, borderTopLeftRadius: 16, borderTopRightRadius: 16, boxShadow: '0 -6px 24px rgba(0,0,0,0.35)' }),
+          ? { width: expanded ? '60%' : 440, flexShrink: 0, borderLeft: '1px solid var(--border-card)' }
+          : expanded
+            ? { flex: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16, boxShadow: '0 -6px 24px rgba(0,0,0,0.35)' }
+            : { height: '52dvh', flexShrink: 0, borderTopLeftRadius: 16, borderTopRightRadius: 16, boxShadow: '0 -6px 24px rgba(0,0,0,0.35)' }),
       }}
       role="dialog"
       aria-label="Edit this page"
     >
       {!docked && <div style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--border-card)', margin: '8px auto 0' }} />}
-      <div className="flex items-center gap-2 px-4 py-2 border-b" style={{ borderColor: 'var(--border-card)' }}>
+      <div className="flex items-center gap-1.5 px-4 py-2 border-b" style={{ borderColor: 'var(--border-card)' }}>
+        <button
+          onClick={() => openNear(-1)}
+          disabled={at_ <= 0}
+          className="w-7 h-7 flex items-center justify-center rounded-lg border text-sm cursor-pointer disabled:opacity-30 disabled:cursor-default flex-shrink-0"
+          style={{ borderColor: 'var(--border-card)' }}
+          aria-label="Previous entry"
+          title="Previous entry"
+        >
+          ‹
+        </button>
+        <button
+          onClick={() => openNear(1)}
+          disabled={at_ < 0 || at_ >= order.length - 1}
+          className="w-7 h-7 flex items-center justify-center rounded-lg border text-sm cursor-pointer disabled:opacity-30 disabled:cursor-default flex-shrink-0"
+          style={{ borderColor: 'var(--border-card)' }}
+          aria-label="Next entry"
+          title="Next entry"
+        >
+          ›
+        </button>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold truncate">{editTitle}</div>
           <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
@@ -390,13 +456,14 @@ export default function BookPreview() {
             </button>
           ))}
         <button
-          onClick={() => navigate(`/book/${book.id}/entry/${editingId}`, { state: { from: 'preview' } satisfies EditorFrom })}
-          className="px-2.5 py-1 rounded-lg border text-xs cursor-pointer"
+          onClick={() => setExpanded(!expanded)}
+          className="px-2.5 py-1 rounded-lg border text-xs cursor-pointer flex-shrink-0"
           style={{ borderColor: 'var(--border-card)' }}
+          aria-pressed={expanded}
         >
-          Full editor
+          {expanded ? 'Collapse' : 'Expand'}
         </button>
-        <button onClick={close} className="px-2.5 py-1 rounded-lg text-xs font-medium text-white cursor-pointer" style={{ backgroundColor: 'var(--accent)' }}>
+        <button onClick={close} className="px-2.5 py-1 rounded-lg text-xs font-medium text-white cursor-pointer flex-shrink-0" style={{ backgroundColor: 'var(--accent)' }}>
           Done
         </button>
       </div>
@@ -417,7 +484,7 @@ export default function BookPreview() {
               fit={fit}
               selectedId={selectedId}
               onSelect={setSelected}
-              toggles
+              onDeleted={close}
             />
           </Suspense>
         </BookThemeContext.Provider>
