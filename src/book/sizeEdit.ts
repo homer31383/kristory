@@ -7,7 +7,9 @@ import type { BookPage } from './paginate'
 import {
   canGrow,
   dividersOf,
+  emptyMode,
   findSize,
+  hasSizes,
   isResizable,
   NOT_RESIZABLE,
   resolveSizes,
@@ -35,10 +37,12 @@ export function resizable(page: BookPage | null | undefined): Resizable {
   if (!page || page.photos.length === 0) return { ok: false, reason: 'This page has no photos.' }
   if (page.quiet) return { ok: false, reason: 'Two short days share this page; its photos are not resized.' }
   if (!isResizable(page.layout)) return { ok: false, reason: NOT_RESIZABLE[page.layout] ?? `${LAYOUTS[page.layout]?.label ?? 'This layout'} keeps its photos at the sizes it was designed with.` }
-  if (page.photos.length < (LAYOUTS[page.layout]?.slots.length ?? 0)) {
-    return { ok: false, reason: 'This layout has more photo spots than photos on the page, so its sizes stay as designed.' }
-  }
   return { ok: true }
+}
+
+/** The page's photo count when its photos share the space of slots it has no photo for (049, `share`), else null. */
+function shareOf(page: BookPage, list: BookPhotoSize[] | null | undefined): number | null {
+  return emptyMode(page, findSize(list, page)) === 'share' ? page.photoIds.length : null
 }
 
 /** The page's sizes in force now (as designed: no growth, the layout's own split). */
@@ -49,7 +53,8 @@ export function sizesNow(page: BookPage): PageSizes {
 /** The page's dividers (and its photo area height) with the sizes in force; `room` from fit.room(). */
 export function pageDividers(page: BookPage, room: number): Divider[] {
   if (!resizable(page).ok) return []
-  return dividersOf(page.layout, designRectsPx(page), sizesNow(page), room)
+  // Slots left empty are named "the empty space".
+  return dividersOf(page.layout, designRectsPx(page), sizesNow(page), room, page.emptySlots === 'blank' ? page.photos.length : null)
 }
 
 /** Each photo's shape and caption line, for the "uncropped" snap points. */
@@ -73,11 +78,12 @@ const near = (a: number[] | null | undefined, b: number[] | null | undefined) =>
 export function withDivider(list: BookPhotoSize[], page: BookPage, room: number, id: string, value: number): BookPhotoSize[] {
   const base = designRectsPx(page)
   const rec = findSize(list, page)
-  const cur = resolveSizes(rec, page.layout, room) ?? { grow: 0, rows: null, cols: null }
+  const share = shareOf(page, list)
+  const cur = resolveSizes(rec, page.layout, room, share) ?? { grow: 0, rows: null, cols: null }
   const next = setDivider(page.layout, base, cur, room, id, value)
   const fill = id === 'grow' ? room > 0 && next.grow >= room : !!rec?.fill
   // Positions back where the layout puts them are not stored.
-  const design = dividersOf(page.layout, base, { grow: next.grow, rows: null, cols: null }, room)
+  const design = dividersOf(page.layout, base, { grow: next.grow, rows: null, cols: null, share }, room)
   const designRows = design.filter((d) => d.id.startsWith('rows:')).map((d) => d.value)
   const rows = next.rows && !near(next.rows, designRows) ? next.rows : null
   const cols = next.cols
@@ -86,23 +92,23 @@ export function withDivider(list: BookPhotoSize[], page: BookPage, room: number,
         return c && !near(c, own) ? c : null
       })
     : null
-  return withPageSize(list, page, { fill, grow: fill ? 0 : next.grow, rows, cols })
+  return withPageSize(list, page, { fill, grow: fill ? 0 : next.grow, rows, cols, empty: rec?.empty })
 }
 
 /** The stored sizes with Fill the page on or off for this page (off: as designed height, dividers kept). */
 export function withFill(list: BookPhotoSize[], page: BookPage, on: boolean): BookPhotoSize[] {
   const rec = findSize(list, page)
-  return withPageSize(list, page, { fill: on, grow: 0, rows: rec?.rows ?? null, cols: rec?.cols ?? null })
+  return withPageSize(list, page, { fill: on, grow: 0, rows: rec?.rows ?? null, cols: rec?.cols ?? null, empty: rec?.empty })
 }
 
-/** The stored sizes without this page's (Reset to design). */
+/** The stored sizes without this page's (Reset to design). Empty slots left empty stay empty: that is the layout's choice, not a size. */
 export function withoutPageSize(list: BookPhotoSize[], page: BookPage): BookPhotoSize[] {
-  return withPageSize(list, page, null)
+  return withPageSize(list, page, findSize(list, page)?.empty === 'blank' ? { empty: 'blank' } : null)
 }
 
 /** Whether this page has stored sizes (for Reset to design). */
 export function hasPageSize(list: BookPhotoSize[], page: BookPage): boolean {
-  return !!findSize(list, page)
+  return hasSizes(findSize(list, page))
 }
 
 /** Whether the photo area of this page can grow at all (its layout allows it). */
@@ -120,4 +126,34 @@ export function valueText(page: BookPage, d: Divider, fill: boolean): string {
   // A row of several photos is named by its place (rows:<k>).
   const row = d.id.startsWith('rows:') && d.before.length > 1 ? Number(d.id.slice(5)) + 1 : null
   return `${row ? `Row ${row}` : `Photo ${d.before[0] + 1}`}: ${inches(r.h)} tall`
+}
+
+/**
+ * Review: Fill the page on (or off) for every page with photos of these
+ * items that can grow. `list` is each item's photo_sizes now. Returns the
+ * items whose list changed, the pages changed and the pages whose photos
+ * cannot grow (Full photo, Split photo and the like).
+ */
+export function planFill(
+  items: { itemId: string; pages: BookPage[]; list: BookPhotoSize[] }[],
+  on: boolean,
+): { changes: { itemId: string; before: BookPhotoSize[]; after: BookPhotoSize[] }[]; pages: number; cannot: number } {
+  let pages = 0
+  let cannot = 0
+  const changes: { itemId: string; before: BookPhotoSize[]; after: BookPhotoSize[] }[] = []
+  for (const it of items) {
+    let list = it.list
+    for (const page of it.pages) {
+      if (page.photos.length === 0 || page.quiet) continue
+      if (!pageCanGrow(page)) {
+        cannot++
+        continue
+      }
+      const next = withFill(list, page, on)
+      if (JSON.stringify(next) !== JSON.stringify(list)) pages++
+      list = next
+    }
+    if (JSON.stringify(list) !== JSON.stringify(it.list)) changes.push({ itemId: it.itemId, before: it.list, after: list })
+  }
+  return { changes, pages, cannot }
 }

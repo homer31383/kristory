@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { LAYOUTS, type LayoutId } from '../catalog'
 import type { CoverData } from '../layouts'
 import type { BookPage } from '../paginate'
-import { clearPaused, pageInSeg, photoPageOptions, reusePaused, type PageLayoutState } from '../pageLayouts'
+import { clearPaused, pageInSeg, reusePaused, type PageLayoutState } from '../pageLayouts'
 import { ScaledPage } from '../ScaledPage'
 import type { BookPageLayout } from '../../types'
 import { Banner, Section, smallButton } from './parts'
@@ -35,6 +35,8 @@ export function PageLayoutPicker({
   cover,
   value,
   onChange,
+  fits,
+  children,
 }: {
   page: BookPage
   auto: BookPage | null
@@ -45,14 +47,20 @@ export function PageLayoutPicker({
   cover: CoverData
   value: string | null
   onChange: (id: LayoutId | null) => void
+  /** Layouts with a slot for every photo on the page (src/book/layoutChoice.ts layoutGroups()). */
+  fits: LayoutId[]
+  /** The rows for layouts with fewer or more slots (LayoutMismatch). */
+  children?: ReactNode
 }) {
-  const options = useMemo(() => photoPageOptions(page), [page])
   const tiles: { id: LayoutId | null; page: BookPage | null }[] = [
     { id: null, page: auto },
-    ...options.map((id) => ({ id, page: { ...page, layout: id } })),
+    ...fits.map((id) => ({ id, page: { ...page, layout: id } })),
   ]
   return (
     <Section name="layout" title={`Layout: page ${index + 1} of ${count} in ${part !== undefined ? `part ${part + 1} of this entry` : 'this entry'}`}>
+      <div className="text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+        Fits these photos
+      </div>
       <div className="flex gap-3 overflow-x-auto pb-1" data-page-layouts>
         {tiles.map(({ id, page: p }) => {
           const active = id === value
@@ -69,9 +77,10 @@ export function PageLayoutPicker({
           )
         })}
       </div>
-      <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-        This layout is for this page only; every layout here holds all its photos. Tap a photo on another page of this entry to choose that page's
-        layout. If the entry's page count changes later, this choice is paused until you check it.
+      {children}
+      <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>
+        This layout is for this page only. Tap a photo on another page of this entry to choose that page's layout. If the entry's page count changes
+        later, this choice is paused until you check it.
       </p>
     </Section>
   )

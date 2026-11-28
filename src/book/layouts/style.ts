@@ -20,6 +20,17 @@ export function slotPx(page: BookPage, i: number, designW: number): { width: num
   return { width: page.sizes ? r.w : designW, height: r.h }
 }
 
+/**
+ * Whether slot `i` prints: a photo, or a space left empty. False for a slot
+ * the page has no photo for when its photos share that space (049 sizes,
+ * `share`): the layout leaves it out and the photo beside it is wider or
+ * taller (src/book/sizes.ts geoOf()).
+ */
+export function hasSlot(page: BookPage, i: number): boolean {
+  const n = page.sizes?.share
+  return n == null || i < n
+}
+
 /** Light pages (white, pale blue-gray) or dark pages (navy, mid blue, photo). */
 export type Tone = 'light' | 'dark' | 'mid'
 

@@ -27,7 +27,7 @@ import { pageOf } from './photoPages'
 import { printedSeg, segCaption, segOf } from './breaks'
 import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
-import { applySizes, unusedSizes, type PageSizes } from './sizes'
+import { applySizes, unusedSizes, type EmptySlots, type PageSizes } from './sizes'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
 
 /**
@@ -118,6 +118,14 @@ export interface BookPage {
    * (applySizes()), so they never change the words on it.
    */
   sizes?: PageSizes | null
+  /**
+   * A layout with more slots than the page has photos: its empty slots
+   * share their space with the photos ('share', the default; sizes.share
+   * holds the photo count) or print empty in the page color ('blank', the
+   * soft flag "Empty photo space"). Null or missing: a photo for every slot.
+   * Set with the sizes (applySizes()).
+   */
+  emptySlots?: EmptySlots | null
 }
 
 /**
@@ -133,7 +141,7 @@ export type FitFn = ((page: BookPage) => number) & {
   room?: (page: BookPage) => number
 }
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -632,11 +640,12 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   if (pages.length % 2 === 1) push(blank())
 
   // Photo sizes (049): applied after the pages are laid out, as crops are, so they never change the words on a page.
+  // A page with fewer photos than its layout's slots gets them too: its photos share the empty slots' space by default.
   const viewById = new Map(included.map((v) => [v.item.id, v]))
   pages.forEach((page, k) => {
     if (page.itemIds.length !== 1 || page.quiet) return
     const list = viewById.get(page.itemIds[0])?.item.photo_sizes
-    if (list && list.length > 0) pages[k] = applySizes(page, list, fit?.room)
+    if ((list && list.length > 0) || page.photos.length < LAYOUTS[page.layout].slots.length) pages[k] = applySizes(page, list, fit?.room)
   })
 
   // An item that was not laid out on its own pages (a shared quiet page) uses none of its picks.
@@ -660,6 +669,12 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
 /** The soft flag for photo sizes that no page of the item uses now (its photos or layout changed). */
 export const SIZES_UNUSED_FLAG: ItemFlag = { kind: 'sizes-unused', severity: 'soft', label: 'Photo sizes not used' }
+
+/** The soft flag for a page that leaves the slots it has no photo for empty (its layout has more slots than photos). */
+export const EMPTY_SLOT_FLAG: ItemFlag = { kind: 'empty-slot', severity: 'soft', label: 'Empty photo space' }
+
+/** Whether any of these pages prints an empty photo space. */
+export const hasEmptySpace = (pages: BookPage[]): boolean => pages.some((p) => p.emptySlots === 'blank')
 
 /** Whether any of the item's stored photo sizes matches none of its pages. */
 export function sizesUnusedOn(list: BookItem['photo_sizes'] | null | undefined, pages: BookPage[]): boolean {
@@ -781,6 +796,7 @@ function flagItems(
     if (v.breaks.lost.length > 0) flags.push({ kind: 'break-lost', severity: 'hard', label: 'Page break lost its place' })
     if (cut.has(v.item.id)) flags.push({ kind: 'caption-cut', severity: 'soft', label: 'Caption shortened' })
     if (v.item.included && sizesUnusedOn(v.item.photo_sizes, pages.filter((p) => p.itemIds.includes(v.item.id)))) flags.push(SIZES_UNUSED_FLAG)
+    if (v.item.included && hasEmptySpace(pages.filter((p) => p.itemIds.includes(v.item.id)))) flags.push(EMPTY_SLOT_FLAG)
     if (v.item.included && (layoutsByItem.get(v.item.id)?.paused.length ?? 0) > 0) {
       flags.push({ kind: 'layouts-paused', severity: 'hard', label: 'Page layouts paused' })
     }

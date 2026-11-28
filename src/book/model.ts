@@ -275,6 +275,21 @@ const CUSTOM_AUTHORS: Record<BookItem['custom_author'], AuthorKey[]> = {
   none: [],
 }
 
+/**
+ * The view with its item replaced by a change not saved yet (a preview):
+ * the photos are looked up again from its photo_ids, in `photoById` or among
+ * the view's own. Text, page breaks and the heading are not rebuilt; a
+ * change to those needs buildItemView().
+ */
+export function withItem(view: ItemView, item: BookItem, photoById?: Map<string, BookPhoto>): ItemView {
+  const own = new Map(view.photos.map((p) => [p.photo.id, p.photo]))
+  const photos = item.photo_ids
+    .filter((slot) => !slot.off)
+    .map((slot) => ({ slot, photo: photoById?.get(slot.photo_id) ?? own.get(slot.photo_id) }))
+    .filter((x): x is { slot: BookPhotoSlot; photo: BookPhoto } => !!x.photo)
+  return { ...view, item, photos, portraitCount: photos.filter((p) => isPortrait(p.photo)).length }
+}
+
 export function buildItemView(
   item: BookItem,
   entry: BookEntry,

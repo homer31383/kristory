@@ -10,21 +10,7 @@ import { writeSteps } from '../itemWrites'
 import { Section } from './parts'
 import type { ItemDraft } from './useItemDraft'
 import type { BookItem } from '../../types'
-
-/** What an Undo is handed when it runs: the preview's draft and panel as they are then. */
-export interface PanelUndoContext {
-  draft: ItemDraft
-  /** The item open in the panel now, if any. */
-  editingId: string | null
-  /** Opens an item in the panel (and turns to its page). */
-  open: (itemId: string) => void
-}
-
-/** An 8 second Undo the preview shows outside the panel, so closing the panel or moving to another item keeps it. */
-export interface PanelUndo {
-  message: string
-  run: (ctx: PanelUndoContext) => void | Promise<void>
-}
+import { undoFields, type PanelUndo } from './panelUndo'
 
 const CHOICES: { dest: RemoveDest; label: string }[] = [
   { dest: 'off', label: 'Keep with this entry' },
@@ -91,14 +77,8 @@ export function RemovePhoto({
     out: `${book ? "Back to the book's photo tray" : "Back with this day's photos in the journal"}; Add photos lists it again. The book never deletes a photo.${emptied ? " It is this page's only photo, so the page is deleted too." : ''}`,
   }
 
-  const undoSlots = (before: BookItem['photo_ids'], message: string): PanelUndo => ({
-    message,
-    run: ({ draft: d, editingId }) => {
-      const patch = { photo_ids: before, hero_photo_id: heroIdFor(before) }
-      if (editingId === itemId && d.current) d.edit((f) => ({ ...f, ...patch }))
-      else d.updateItems.mutate({ ids: [itemId], patch })
-    },
-  })
+  const undoSlots = (before: BookItem['photo_ids'], message: string): PanelUndo =>
+    undoFields(itemId, { photo_ids: before, hero_photo_id: heroIdFor(before) }, message)
 
   const apply = async (dest: RemoveDest) => {
     const r = results.get(dest)

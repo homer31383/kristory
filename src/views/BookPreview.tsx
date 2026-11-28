@@ -10,13 +10,14 @@ import { useTextFitter } from '../book/fit'
 import { applyCrops } from '../book/editing'
 import { applySizes } from '../book/sizes'
 import { cropOf, photoBox, type CropValue, type Size } from '../book/crop'
-import { photoPixels } from '../book/model'
+import { photoPixels, withItem } from '../book/model'
 import { BookThemeContext, bookTheme } from '../book/tokens'
-import type { BookPage } from '../book/paginate'
+import { paginate, type BookPage } from '../book/paginate'
+import type { BookItem } from '../types'
 import { useItemDraft } from '../book/editor/useItemDraft'
 import { usePageEdits } from '../book/editor/usePageEdits'
 import { UndoToast } from '../book/UndoToast'
-import type { PanelUndo } from '../book/editor/RemovePhoto'
+import type { PanelUndo } from '../book/editor/panelUndo'
 import { regionOf, selectorsFor, targetFor, type Attrs, type PanelTarget } from '../book/editor/regions'
 import { lazyRetry } from '../lib/lazyRetry'
 import { SafeLine } from '../book/SafeLine'
@@ -174,9 +175,14 @@ export default function BookPreview() {
   const showPanelUndo = useCallback((u: PanelUndo) => setPanelUndo((prev) => ({ ...u, seq: (prev?.seq ?? 0) + 1 })), [])
   // Reverting the page's edits replaces an older Undo.
   if (edits.undo && panelUndo) setPanelUndo(null)
-  const { book, isLoading, error, items, views, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured } = useBookPagination(
+  const { book, isLoading, error, items, views, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured, bookTrip } = useBookPagination(
     bookId,
     draft.structural,
+  )
+  // The whole book with one item changed (the layout picker's preview of a pick before it is applied).
+  const paginateWith = useCallback(
+    (item: BookItem) => (book && pagination ? paginate(book, views.map((v) => (v.item.id === item.id ? withItem(v, item, photoById) : v)), bookTrip, fit) : null),
+    [book, pagination, views, photoById, bookTrip, fit],
   )
   const updateBook = useUpdateBook()
   const [index, setIndex] = useState(0)
@@ -708,6 +714,7 @@ export default function BookPreview() {
                 sizeHandles={sizeHandles}
                 onSizeHandles={setSizeHandles}
                 onUndoable={showPanelUndo}
+                paginateWith={paginateWith}
               />
             ) : null}
           </Suspense>

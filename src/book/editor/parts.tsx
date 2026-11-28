@@ -4,10 +4,10 @@ import { addDays, endOfMonth, format, parse, startOfMonth } from 'date-fns'
 import { useJournalPhotos, useReplaceWithOriginal, useUploadBookPhotos } from '../../hooks/useBooks'
 import RichTextEditor from '../../components/RichTextEditor'
 import { CopySection } from './TextCopy'
-import { firstPageOptions, setPageLayout } from '../pageLayouts'
+import { setPageLayout } from '../pageLayouts'
 import { photoThumbUrl, sanitizeHtml } from '../../lib/helpers'
 import { sectionRich } from '../text'
-import { ENTRY_LAYOUTS, LAYOUTS, matTone, type LayoutId } from '../catalog'
+import { LAYOUTS, matTone, type LayoutId } from '../catalog'
 import type { CropValue } from '../crop'
 import { CropControl } from '../CropControl'
 import { AuthorBadge } from '../components'
@@ -18,7 +18,6 @@ import { paginate, type BookPage } from '../paginate'
 import { bookPhotoAsPhoto, isBookPhotoId, type BookPhoto, type ItemSectionView, type ItemView } from '../model'
 import { applyCrops, pageSlotInches, sectionHidden, snapToWords } from '../editing'
 import type { Fields } from './useItemDraft'
-import { isPlacedByHand, pageOf, splitFirstPage } from '../photoPages'
 import type { Book, BookCustomAuthor, BookHiddenRange, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 export const NEARBY_DAYS = 3
@@ -513,7 +512,8 @@ export function LayoutPicker({
   cover,
   value,
   onChange,
-  onSplit,
+  fits,
+  children,
   title = 'Layout',
   seg = 0,
 }: {
@@ -527,42 +527,31 @@ export function LayoutPicker({
   cover: CoverData
   value: LayoutId | null
   onChange: (id: LayoutId | null) => void
-  /** A layout with fewer slots than the first page has photos: use it and put the rest on a new page after it. */
-  onSplit: (id: LayoutId, slots: BookPhotoSlot[]) => void
+  /** Layouts with a slot for every photo meant for this page (src/book/layoutChoice.ts layoutGroups()). */
+  fits: LayoutId[]
+  /** The rows for layouts with fewer or more slots (LayoutMismatch). */
+  children?: ReactNode
 }) {
-  const { options, splits } = useMemo(() => {
-    // The photos meant for the first page: page 0 when placed by hand, else all of them.
-    const byHand = isPlacedByHand(view.item.photo_ids)
-    const first = byHand ? view.photos.filter((p) => pageOf(p.slot) === 0) : view.photos
-    const ids = firstPageOptions(view, seg)
-    if (value && !ids.includes(value)) ids.push(value)
-    const pageWith = (id: LayoutId | null, photo_ids: BookPhotoSlot[]) => {
+  const options = useMemo(() => {
+    const pageWith = (id: LayoutId | null) => {
       const item =
         seg === 0
-          ? { ...view.item, included: true, layout_override: id, photo_ids }
-          : { ...view.item, included: true, photo_ids, page_layouts: setPageLayout(view.item.page_layouts ?? [], seg, 0, id, 0) }
+          ? { ...view.item, included: true, layout_override: id }
+          : { ...view.item, included: true, page_layouts: setPageLayout(view.item.page_layouts ?? [], seg, 0, id, 0) }
       const page = paginate(book, [{ ...view, item }], null, fit).pages.find(
         (p) => p.kind === 'entry' && p.itemIds.includes(view.item.id) && (p.seg ?? 0) === seg && (p.segPage ?? 0) === 0,
       )
       return page ? applyCrops(page, crops) : null
     }
-    const options = [null, ...ids].map((id) => ({ id, page: pageWith(id, view.item.photo_ids) }))
-    // Layouts that hold fewer photos than the first page has: offered as "Split into 2 pages".
-    const all = byHand ? view.item.photo_ids : view.item.photo_ids.map((s) => ({ ...s, page: 0 }))
-    // Split into 2 pages works on the entry's first page only (segment 0, without page breaks).
-    const splits = (seg > 0 || (view.item.page_breaks?.length ?? 0) > 0 ? [] : ENTRY_LAYOUTS).filter((id) => {
-      const n = LAYOUTS[id].slots.length
-      return n > 0 && n < first.length && !ids.includes(id) && id !== 'milestone' && (byHand || (id !== 'white-five' && id !== 'white-six'))
-    }).flatMap((id) => {
-      const slots = splitFirstPage(all, LAYOUTS[id].slots.length)
-      return slots ? [{ id, slots, page: pageWith(id, slots) }] : []
-    })
-    return { options, splits }
-  }, [view, book, fit, crops, value, seg])
+    return [null, ...fits].map((id) => ({ id, page: pageWith(id) }))
+  }, [view, book, fit, crops, fits, seg])
 
   return (
     <Section title={title} name="layout">
-      <div className="flex gap-3 overflow-x-auto pb-1">
+      <div className="text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+        Fits these photos
+      </div>
+      <div className="flex gap-3 overflow-x-auto pb-1" data-fits-photos>
         {options.map(({ id, page }) => {
           const active = id === value
           const label = id ? LAYOUTS[id].label : `Auto${page ? ` (${LAYOUTS[page.layout].label})` : ''}`
@@ -583,25 +572,9 @@ export function LayoutPicker({
           )
         })}
       </div>
-      {splits.length > 0 && (
-        <>
-          <div className="text-[11px] font-medium mt-3 mb-1" style={{ color: 'var(--text-secondary)' }}>
-            Split into 2 pages
-          </div>
-          <div className="flex gap-3 overflow-x-auto pb-1">
-            {splits.map(({ id, slots, page }) => (
-              <button key={id} onClick={() => onSplit(id, slots)} className="flex flex-col items-center gap-1 cursor-pointer flex-shrink-0" style={{ width: 120 }}>
-                {page ? <ScaledPage page={page} cover={cover} size={120} /> : <div style={{ width: 120, height: 120 }} />}
-                <span className="text-[11px] text-center leading-tight" style={{ color: 'var(--text-secondary)' }}>
-                  {LAYOUTS[id].label}, rest on a new page
-                </span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-        The first row has a slot for every photo on this page. Split into 2 pages uses a layout with fewer slots and moves the other photos to a new page right after. Text that does not fit continues on the next page.
+      {children}
+      <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>
+        Fits these photos has a slot for every photo on this page and applies at once. Fewer and more slots show what happens to each photo before you apply. Text that does not fit continues on the next page.
       </p>
     </Section>
   )

@@ -1,5 +1,6 @@
 import type { BookPageLayout } from '../types'
-import { LAYOUTS, isEntryLayout, rankLayouts, type LayoutId } from './catalog'
+import { LAYOUTS, MANUAL_ONLY_LAYOUTS, isEntryLayout, rankLayouts, type LayoutId } from './catalog'
+import { isResizable } from './sizes'
 import { isPortrait, type ItemView } from './model'
 import { isPlacedByHand, pageOf } from './photoPages'
 import type { BookPage } from './paginate'
@@ -11,8 +12,9 @@ import type { BookPage } from './paginate'
  * segment's page count at the time (`of`).
  *
  * Only a photo page (photos and no words) takes a layout of its own: text
- * that continues an entry is always set as Text day, and the layouts offered
- * hold every photo on the page, so a pick never changes the page count.
+ * that continues an entry is always set as Text day, and a pick holds every
+ * photo on the page (a layout with more slots shares or leaves empty the
+ * ones it has no photo for), so a pick never changes the page count.
  * When the count differs from `of`, or the page at that position no longer
  * takes the layout, the pick is paused: the page keeps its automatic
  * layout and the item is flagged until "Use them on the same page numbers"
@@ -49,9 +51,15 @@ export function photoPageOptions(page: BookPage): LayoutId[] {
   return out
 }
 
-/** True when `layout` may be used on `page` as a pick by hand. */
+/**
+ * True when `layout` may be used on `page` as a pick by hand: it holds every
+ * photo on the page, with a slot for each or with more slots than photos
+ * (their space shared or left empty, src/book/sizes.ts).
+ */
 export function pageTakes(page: BookPage | undefined, layout: string): boolean {
-  return !!page && isEntryLayout(layout) && photoPageOptions(page).includes(layout as LayoutId)
+  if (!page || !isEntryLayout(layout)) return false
+  if (photoPageOptions(page).includes(layout)) return true
+  return isPhotoOnlyPage(page) && layout !== 'milestone' && !MANUAL_ONLY_LAYOUTS.includes(layout) && LAYOUTS[layout].slots.length > page.photos.length && isResizable(layout)
 }
 
 /**

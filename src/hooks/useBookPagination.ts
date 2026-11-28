@@ -85,6 +85,8 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
     isLoading: bookQ.isLoading || (!!book && (entriesQ.isLoading || itemsQ.isLoading || bookPhotosQ.isLoading)),
     error: (bookQ.error ?? entriesQ.error ?? itemsQ.error) as Error | null,
     measured: !!fit,
+    /** The text fitter (null until the book fonts load), for a preview that paginates the book with a change. */
+    fit,
     ...derived,
   }
 }

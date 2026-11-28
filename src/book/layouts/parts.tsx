@@ -3,7 +3,7 @@ import { MARK_BOLD, MARK_ITALIC, tokenRuns } from '../text'
 import { photoPixels, type AuthorKey } from '../model'
 import type { BookPage, PageBlock, PagePhoto } from '../paginate'
 import { EdgeContext, MeasureContext, PageContext, PhotoSourceContext } from './measure'
-import { lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
+import { hasSlot, lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
 import { FONT, TYPE, alpha, useAuthorMarks, useBookTheme, type BookPalette } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
 import { CAPTION_BAND_PX, CAPTION_FONT_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
@@ -339,9 +339,11 @@ export function Folio({ page, color, align }: { page: BookPage; color: string; a
  * divide differently.
  */
 export function PhotoRows({ page, rows, gap }: { page: BookPage; rows: number[][]; gap: number }) {
+  // Slots whose space the photos share are left out, and so is a row left with none.
+  const shown = rows.map((row) => row.filter((i) => hasSlot(page, i))).filter((row) => row.length > 0)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap }}>
-      {rows.map((row, k) => (
+      {shown.map((row, k) => (
         <div key={k} style={{ display: 'flex', gap }}>
           {row.map((i) => {
             const r = pagePhotoPx(page, i)
@@ -373,10 +375,12 @@ export function Photo({
 }) {
   const { shade: SHADE, color: COLOR } = useBookTheme()
   const measuring = useContext(MeasureContext)
-  const { mat } = useContext(PageContext)
+  const { mat, empty } = useContext(PageContext)
   if (!photo || measuring) {
     if (photo) return <div style={{ width, height, flexShrink: 0, ...style }} />
-    // A slot the entry has no photo for (a layout picked by hand).
+    // A slot the page has no photo for, left empty: the page color (a tap opens Layout, where that is chosen).
+    if (empty === 'blank') return <div data-region="empty-slot" style={{ width, height, flexShrink: 0, ...style }} />
+    // A page shown without its photos (a sample page, or a slot no choice covers): a faint placeholder.
     return <div style={{ width, height, background: SHADE.emptySlot, ...style }} />
   }
   const caption = photo.caption || null

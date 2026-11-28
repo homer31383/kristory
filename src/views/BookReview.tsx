@@ -15,13 +15,15 @@ import {
 } from '../hooks/useBooks'
 import { BookThemeContext, bookTheme } from '../book/tokens'
 import { useBookPagination } from '../hooks/useBookPagination'
-import { bookPhotoAsPhoto, heroIdFor, isBookPhotoId, type BookPhoto, type ItemView } from '../book/model'
+import { bookPhotoAsPhoto, heroIdFor, isBookPhotoId, withItem, type BookPhoto, type ItemView } from '../book/model'
 import type { NewPageType, Placement } from '../book/custom'
-import { photoFlagsByItem, type BookPage, type ItemFlag } from '../book/paginate'
+import { paginate, photoFlagsByItem, type BookPage, type ItemFlag } from '../book/paginate'
+import { planBatch, type BatchPlan, type PickChoice } from '../book/layoutChoice'
+import { planFill } from '../book/sizeEdit'
 import { itemPages } from '../book/editing'
 import { AddPhotosSheet, PhotoSheet, PhotoStrip } from '../book/ReviewPhotos'
 import { BookDefs } from '../book/layouts'
-import type { BookPhotoSlot } from '../types'
+import type { BookItem, BookPhotoSlot } from '../types'
 import { previewEditUrl } from '../book/editor/url'
 import { makeFullPage, materialize } from '../book/photoPages'
 import { UndoToast } from '../book/UndoToast'
@@ -55,7 +57,7 @@ function pageRange(pages: number[] | undefined) {
 export default function BookReview() {
   const { bookId } = useParams<{ bookId: string }>()
   const navigate = useNavigate()
-  const { book, entries, items, isLoading, error: entriesError, views, pagination, bookTrip, measured, coverData, bookPhotos } =
+  const { book, entries, items, isLoading, error: entriesError, views, pagination, bookTrip, measured, coverData, bookPhotos, photoById, fit } =
     useBookPagination(bookId)
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -120,6 +122,22 @@ export default function BookReview() {
   const measuring = usePhotoSizeBackfill(book, entries)
 
   const userName = useMemo(() => new Map(users.map((u) => [u.id, u.name])), [users])
+
+  // Select pages for a layout: the selected items with their pages, and the whole book laid out with some of them changed (a preview).
+  const chosenViews = useMemo(() => views.filter((v) => selected.has(v.item.id)), [views, selected])
+  const batchItems = useMemo(() => chosenViews.map((view) => ({ view, pages: itemPages(pagination ?? null, view.item.id) })), [chosenViews, pagination])
+  const paginateAll = useCallback(
+    (changed: BookItem[]) => {
+      if (!book || !pagination) return null
+      const byId = new Map(changed.map((i) => [i.id, i]))
+      return paginate(book, views.map((v) => (byId.has(v.item.id) ? withItem(v, byId.get(v.item.id)!, photoById) : v)), bookTrip, fit)
+    },
+    [book, pagination, views, photoById, bookTrip, fit],
+  )
+  const planLayout = useCallback(
+    (layout: LayoutId, choice: PickChoice) => (book ? planBatch(book, batchItems, layout, choice, paginateAll) : null),
+    [book, batchItems, paginateAll],
+  )
 
   if (isLoading) {
     return (
@@ -206,6 +224,35 @@ export default function BookReview() {
         const byValue = new Map<string | null, string[]>()
         for (const [id, value] of before) byValue.set(value, [...(byValue.get(value) ?? []), id])
         for (const [value, ids] of byValue) updateItems.mutate({ ids, patch: { layout_override: value } })
+      },
+    })
+  }
+  // A layout with fewer or more slots than some first pages have photos (src/book/layoutChoice.ts): planned for all, then applied per item.
+  const applyPlans = (plans: BatchPlan[], layout: LayoutId) => {
+    const changed = plans.filter((p) => JSON.stringify(p.before) !== JSON.stringify(p.after))
+    for (const p of changed) updateItems.mutate({ ids: [p.itemId], patch: p.after })
+    setUndo({
+      message: `${LAYOUTS[layout].label} on ${plans.length} page${plans.length === 1 ? '' : 's'}.`,
+      restore: () => {
+        for (const p of changed) updateItems.mutate({ ids: [p.itemId], patch: p.before })
+      },
+    })
+  }
+  // Fill the page (049 photo sizes) on or off for every page of the selected items whose photos can grow.
+  const fillAll = (on: boolean) => {
+    const r = planFill(
+      batchItems.map((b) => ({ itemId: b.view.item.id, pages: b.pages, list: b.view.item.photo_sizes ?? [] })),
+      on,
+    )
+    for (const c of r.changes) updateItems.mutate({ ids: [c.itemId], patch: { photo_sizes: c.after } })
+    const cannot = r.cannot ? ` ${r.cannot} page${r.cannot === 1 ? '' : 's'} cannot grow (the layout keeps its photos as designed).` : ''
+    setUndo({
+      message:
+        r.pages === 0
+          ? `No page changed.${cannot}`
+          : `${on ? 'Fill the page' : 'Designed height'} on ${r.pages} page${r.pages === 1 ? '' : 's'}.${cannot}`,
+      restore: () => {
+        for (const c of r.changes) updateItems.mutate({ ids: [c.itemId], patch: { photo_sizes: c.before } })
       },
     })
   }
@@ -591,7 +638,11 @@ export default function BookReview() {
         {undo && <UndoToast message={undo.message} onUndo={undo.restore} onDone={clearUndo} raised={selecting} />}
         {selecting && (
           <LayoutSelectionBar
-            selected={views.filter((v) => selected.has(v.item.id))}
+            selected={chosenViews}
+            items={batchItems}
+            plan={planLayout}
+            onApplyPlans={applyPlans}
+            onFill={fillAll}
             onApply={applyLayout}
             onClear={() => setSelected(new Set())}
             onDone={() => {

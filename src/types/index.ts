@@ -520,7 +520,7 @@ export interface BookPhotoSize {
   rows?: number[]
   /** Divider positions in each row, 0 to 1; null for a row left as designed. */
   cols?: (number[] | null)[]
-  /** For a layout with more slots than photos (a later stage): 'share' or 'blank'. */
+  /** For a layout with more slots than photos: 'blank' prints the slots with no photo empty. Sharing their space is the default and is not stored. */
   empty?: 'share' | 'blank'
 }
 

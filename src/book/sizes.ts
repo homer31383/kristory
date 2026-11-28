@@ -1,5 +1,5 @@
 import type { BookPhotoSize } from '../types'
-import type { LayoutId } from './catalog'
+import { LAYOUTS, type LayoutId } from './catalog'
 
 /**
  * Photo sizes per page (049, book_items.photo_sizes). A page's photo area
@@ -19,6 +19,14 @@ import type { LayoutId } from './catalog'
  * layout's own photo rectangles under the page's Edge safety and side
  * (baseRectPx() in edge.ts). With no sizes the rectangles are exactly those,
  * so a page with no sizes prints as before.
+ *
+ * A layout with more slots than the page has photos (a layout picked by
+ * hand, or a photo taken off the page) fills its first slots. Its empty
+ * slots either share their space with the photos (the default, `share`:
+ * geoOf() merges them, see there) or print empty in the page color
+ * (`blank`, stored as `empty: 'blank'` on the page's sizes). Either way the
+ * photo area's outside stays where the layout puts it, so the words on the
+ * page never change.
  */
 
 /** A rectangle in px on the 672 px page (the same shape as RectPx in edge.ts). */
@@ -39,7 +47,16 @@ export interface PageSizes {
   grow: number
   rows: number[] | null
   cols: (number[] | null)[] | null
+  /**
+   * The page has this many photos, fewer than its layout's slots, and they
+   * share the empty slots' space (geoOf()). Missing or null: every slot as
+   * designed; `rows` and `cols` then divide the layout's own slots.
+   */
+  share?: number | null
 }
+
+/** What a page does with slots it has no photo for: the photos share their space, or they print empty. */
+export type EmptySlots = 'share' | 'blank'
 
 /**
  * How a layout's photo area divides:
@@ -85,8 +102,10 @@ export function isResizable(layout: LayoutId): boolean {
 /** Whether the photo area of this layout can grow into unused space (every resizable layout but Banded text). */
 export function canGrow(layout: LayoutId): boolean {
   const m = MODELS[layout]
-  return !!m && (m.kind !== 'rows' || m.grow)
+  return !!m && canGrowModel(m)
 }
+
+const canGrowModel = (m: Model) => m.kind !== 'rows' || m.grow
 
 const sum = (a: number[]) => a.reduce((n, x) => n + x, 0)
 const diffs = (pos: number[]) => [...pos, 1].map((p, i) => p - (i === 0 ? 0 : pos[i - 1]))
@@ -151,15 +170,90 @@ function rowsGeo(rows: number[][], base: RectPx[]): { rows: RowGeo[]; gaps: numb
   return { rows: geo, gaps }
 }
 
+/** A layout's model and the slot rectangles it divides, one per photo. */
+interface Geo {
+  model: Model
+  base: RectPx[]
+}
+
+/**
+ * The model and rectangles a page divides with: the layout's own, or, on a
+ * page whose `share` photos (fewer than its slots) share the empty slots'
+ * space, the photos' merged ones. The photos fill the first slots, so the
+ * empty ones are the last:
+ *  - rows: each row's photos share the whole row (in their designed
+ *    proportion); a row with no photo gives its height and gap to the rows
+ *    above, in their designed proportion;
+ *  - Photo grid: two photos make one row (the small photo takes the whole
+ *    column), one photo takes the page's width;
+ *  - Navy three photos: fewer, wider columns over the same width, each
+ *    keeping its own top (the middle one its drop).
+ * The photo area's outside never changes, so neither do the words.
+ */
+function geoOf(layout: LayoutId, base: RectPx[], share?: number | null): Geo | null {
+  const m = MODELS[layout]
+  if (!m) return null
+  const n = share ?? base.length
+  if (n >= base.length || n < 1) return { model: m, base }
+  if (m.kind === 'rows') return shareRows(m, base, n)
+  if (m.kind === 'grid') {
+    const [big, a] = base
+    if (!big || !a) return null
+    return n === 2
+      ? { model: { kind: 'rows', rows: [[0, 1]], grow: true }, base: [big, { x: a.x, y: big.y, w: a.w, h: big.h }] }
+      : { model: { kind: 'rows', rows: [[0]], grow: true }, base: [{ ...big, w: a.x + a.w - big.x }] }
+  }
+  const first = base[0]
+  const last = base[base.length - 1]
+  const gap = base.length > 1 ? base[1].x - (first.x + first.w) : 0
+  const kept = base.slice(0, n)
+  const widths = kept.map((r) => r.w)
+  const width = last.x + last.w - first.x - gap * (n - 1)
+  const xs = lay(first.x, widths.map((w) => (w * width) / sum(widths)), kept.slice(1).map(() => gap))
+  return { model: { kind: 'trio' }, base: kept.map((r, i) => ({ x: xs[i].at, y: r.y, w: xs[i].size, h: r.h })) }
+}
+
+function shareRows(m: Extract<Model, { kind: 'rows' }>, base: RectPx[], n: number): Geo {
+  const rows = m.rows.filter((r) => r.every((i) => base[i]))
+  const g = rowsGeo(rows, base)
+  // Rows run in slot order, so the rows with photos are the first ones (the last of them may have lost photos).
+  const kept = rows.map((r) => r.filter((i) => i < n)).filter((r) => r.length > 0)
+  const end = g.rows[g.rows.length - 1]
+  const gaps = g.gaps.slice(0, kept.length - 1)
+  const avail = end.y + end.h - g.rows[0].y - sum(gaps)
+  const designed = kept.map((_, k) => g.rows[k].h)
+  const ys = lay(g.rows[0].y, designed.map((h) => (h * avail) / sum(designed)), gaps)
+  const out: RectPx[] = []
+  kept.forEach((r, k) => {
+    const row = g.rows[k]
+    const width = sum(row.widths) + sum(row.gaps)
+    const inRow = row.gaps.slice(0, r.length - 1)
+    const widths = r.map((_, j) => row.widths[j])
+    const xs = lay(row.x, widths.map((w) => (w * (width - sum(inRow))) / sum(widths)), inRow)
+    r.forEach((i, j) => {
+      out[i] = { x: xs[j].at, y: ys[k].at, w: xs[j].size, h: ys[k].size }
+    })
+  })
+  return { model: { kind: 'rows', rows: kept, grow: m.grow }, base: out }
+}
+
 /**
  * Where each photo of a resizable layout prints with these sizes, by slot
  * index, from the layout's own rectangles (`base`, every slot). Null for a
  * layout that does not resize.
  */
 export function sizedRects(layout: LayoutId, base: RectPx[], s: PageSizes | null | undefined): RectPx[] | null {
-  const m = MODELS[layout]
-  if (!m || !s) return null
-  const grow = canGrow(layout) ? Math.max(0, s.grow) : 0
+  if (!s) return null
+  const g = geoOf(layout, base, s.share)
+  if (!g) return null
+  const inner = sizedIn(g.model, g.base, s)
+  // A slot whose space the photos share prints nothing.
+  return inner ? base.map((_, i) => inner[i] ?? { x: 0, y: 0, w: 0, h: 0 }) : null
+}
+
+/** sizedRects() on a model and its own rectangles (geoOf()). */
+function sizedIn(m: Model, base: RectPx[], s: PageSizes): RectPx[] | null {
+  const grow = canGrowModel(m) ? Math.max(0, s.grow) : 0
   const out = base.map((r) => ({ ...r }))
 
   if (m.kind === 'rows') {
@@ -200,15 +294,16 @@ export function sizedRects(layout: LayoutId, base: RectPx[], s: PageSizes | null
     return out
   }
 
-  // trio
-  const [p, q, r] = base
-  if (!p || !q || !r) return null
-  const gap = q.x - (p.x + p.w)
-  const width = r.x + r.w - p.x
-  const widths = split(s.cols?.[0], 3, width - 2 * gap) ?? [p.w, q.w, r.w]
-  const xs = lay(p.x, widths, [gap, gap])
+  // trio: columns side by side, each at its own top (three, or fewer sharing the space)
+  const p = base[0]
+  const last = base[base.length - 1]
+  if (!p) return null
+  const gaps = base.slice(1).map((o, i) => o.x - (base[i].x + base[i].w))
+  const width = last.x + last.w - p.x
+  const widths = split(s.cols?.[0], base.length, width - sum(gaps)) ?? base.map((o) => o.w)
+  const xs = lay(p.x, widths, gaps)
   const h = Math.round(p.h + grow)
-  ;[p, q, r].forEach((o, i) => {
+  base.forEach((o, i) => {
     out[i] = { x: xs[i].at, y: o.y, w: xs[i].size, h }
   })
   return out
@@ -236,13 +331,18 @@ export interface Divider {
   line: { x: number; y: number; length: number }
 }
 
-const names = (slots: number[]) => (slots.length === 1 ? `photo ${slots[0] + 1}` : `photos ${slots.map((i) => i + 1).join(' and ')}`)
+/** Slots in words: "photo 2", "photos 2 and 3"; with `filled`, a slot past the page's photos is "the empty space". */
+const names = (slots: number[], filled?: number | null) => {
+  const photos = slots.filter((i) => filled == null || i < filled)
+  const list = photos.length === 0 ? [] : [photos.length === 1 ? `photo ${photos[0] + 1}` : `photos ${photos.map((i) => i + 1).join(' and ')}`]
+  if (photos.length < slots.length) list.push('the empty space')
+  return list.join(' and ')
+}
 
 /** The sizes now in force on a page as full positions (the layout's own split where none is set). */
-function positions(layout: LayoutId, base: RectPx[], s: PageSizes): { rows: number[]; cols: number[][] } {
-  const rects = sizedRects(layout, base, s) ?? base
-  const m = MODELS[layout]
-  if (!m) return { rows: [], cols: [] }
+function positions(g: Geo, s: PageSizes): { rows: number[]; cols: number[][] } {
+  const { model: m, base } = g
+  const rects = sizedIn(m, base, s) ?? base
   if (m.kind === 'rows') {
     const rows = m.rows.filter((r) => r.every((i) => base[i]))
     return {
@@ -251,22 +351,26 @@ function positions(layout: LayoutId, base: RectPx[], s: PageSizes): { rows: numb
     }
   }
   if (m.kind === 'grid') return { rows: positionsOf([rects[1].h, rects[2].h]), cols: [positionsOf([rects[0].w, rects[1].w])] }
-  return { rows: [], cols: [positionsOf([rects[0].w, rects[1].w, rects[2].w])] }
+  return { rows: [], cols: [positionsOf(rects.map((r) => r.w))] }
 }
 
 /**
  * The dividers of a resizable page with these sizes (null: as designed),
  * and its photo area's height when it can grow. `room` is the px the text
- * leaves (measureRoom()); without it the height cannot grow.
+ * leaves (measureRoom()); without it the height cannot grow. With
+ * `sizes.share` the dividers are those between the photos as they share the
+ * empty slots' space. `filled` (the page's photo count) names a slot past
+ * the photos "the empty space" (a page that leaves its empty slots empty).
  */
-export function dividersOf(layout: LayoutId, base: RectPx[], sizes: PageSizes | null, room: number): Divider[] {
-  const m = MODELS[layout]
-  if (!m) return []
+export function dividersOf(layout: LayoutId, designBase: RectPx[], sizes: PageSizes | null, room: number, filled?: number | null): Divider[] {
   const s: PageSizes = sizes ?? { grow: 0, rows: null, cols: null }
-  const rects = sizedRects(layout, base, s) ?? base
-  const pos = positions(layout, base, s)
+  const g0 = geoOf(layout, designBase, s.share)
+  if (!g0) return []
+  const { model: m, base } = g0
+  const rects = sizedIn(m, base, s) ?? base
+  const pos = positions(g0, s)
   const out: Divider[] = []
-  const grow = canGrow(layout) ? Math.max(0, Math.min(s.grow, room)) : 0
+  const grow = canGrowModel(m) ? Math.max(0, Math.min(s.grow, room)) : 0
   const range = (p: number[], k: number, span: number) => ({
     min: (k === 0 ? 0 : p[k - 1]) + MIN_CELL_PX / span,
     max: (k === p.length - 1 ? 1 : p[k + 1]) - MIN_CELL_PX / span,
@@ -285,7 +389,7 @@ export function dividersOf(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
         id: `rows:${k}`,
         axis: 'y',
         // Rows of one photo each are named by their photos; rows of several by their place.
-        label: rows[k].length === 1 && r.length === 1 ? `Height: ${names(rows[k])} and ${names(r)}` : `Height: row ${k + 1} and row ${k + 2}`,
+        label: rows[k].length === 1 && r.length === 1 ? `Height: ${names(rows[k], filled)} and ${names(r, filled)}` : `Height: row ${k + 1} and row ${k + 2}`,
         before: rows[k],
         after: r,
         value: pos.rows[k],
@@ -303,7 +407,7 @@ export function dividersOf(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
         out.push({
           id: `cols:${row}:${k}`,
           axis: 'x',
-          label: `Width: photo ${r[k] + 1} and photo ${i + 1}`,
+          label: `Width: ${names([r[k]], filled)} and ${names([i], filled)}`,
           before: [r[k]],
           after: [i],
           value: pos.cols[row][k],
@@ -321,7 +425,7 @@ export function dividersOf(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
     out.push({
       id: 'cols:0:0',
       axis: 'x',
-      label: 'Width: photo 1 and photos 2 and 3',
+      label: `Width: ${names([0], filled)} and ${names([1, 2], filled)}`,
       before: [0],
       after: [1, 2],
       value: pos.cols[0][0],
@@ -332,7 +436,7 @@ export function dividersOf(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
     out.push({
       id: 'rows:0',
       axis: 'y',
-      label: 'Height: photo 2 and photo 3',
+      label: `Height: ${names([1], filled)} and ${names([2], filled)}`,
       before: [1],
       after: [2],
       value: pos.rows[0],
@@ -341,15 +445,15 @@ export function dividersOf(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
       line: { x: rects[1].x, y: (rects[1].y + rects[1].h + rects[2].y) / 2, length: rects[1].w },
     })
   } else {
-    const gap = base[1].x - (base[0].x + base[0].w)
-    const span = base[2].x + base[2].w - base[0].x - 2 * gap
-    ;[0, 1].forEach((k) => {
+    const gaps = base.slice(1).map((o, i) => o.x - (base[i].x + base[i].w))
+    const span = base[base.length - 1].x + base[base.length - 1].w - base[0].x - sum(gaps)
+    base.slice(1).forEach((_, k) => {
       const a = rects[k]
       const b = rects[k + 1]
       out.push({
         id: `cols:0:${k}`,
         axis: 'x',
-        label: `Width: photo ${k + 1} and photo ${k + 2}`,
+        label: `Width: ${names([k], filled)} and ${names([k + 1], filled)}`,
         before: [k],
         after: [k + 1],
         value: pos.cols[0][k],
@@ -360,7 +464,7 @@ export function dividersOf(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
     })
   }
 
-  if (canGrow(layout)) {
+  if (canGrowModel(m)) {
     const all = rects.filter((_, i) => base[i])
     const left = Math.min(...all.map((r) => r.x))
     const right = Math.max(...all.map((r) => r.x + r.w))
@@ -388,7 +492,9 @@ export function setDivider(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
   if (!d) return s
   const v = Math.max(d.min, Math.min(d.max, value))
   if (id === 'grow') return { ...s, grow: Math.round(v) }
-  const pos = positions(layout, base, s)
+  const g = geoOf(layout, base, s.share)
+  if (!g) return s
+  const pos = positions(g, s)
   const [kind, a, b] = id.split(':')
   if (kind === 'rows') {
     const rows = [...pos.rows]
@@ -421,12 +527,14 @@ export interface SnapPoint {
  * slot the photo's own shape). For the height: as designed, uncropped, and
  * Fill (all the room). Only points within the divider's range.
  */
-export function snapPoints(layout: LayoutId, base: RectPx[], sizes: PageSizes | null, room: number, id: string, photos: SnapPhoto[]): SnapPoint[] {
+export function snapPoints(layout: LayoutId, designBase: RectPx[], sizes: PageSizes | null, room: number, id: string, photos: SnapPhoto[]): SnapPoint[] {
   const s: PageSizes = sizes ?? { grow: 0, rows: null, cols: null }
-  const d = dividersOf(layout, base, s, room).find((x) => x.id === id)
-  if (!d) return []
-  const rects = sizedRects(layout, base, s) ?? base
-  const design = dividersOf(layout, base, { grow: 0, rows: null, cols: null }, room).find((x) => x.id === id)
+  const d = dividersOf(layout, designBase, s, room).find((x) => x.id === id)
+  const g = geoOf(layout, designBase, s.share)
+  if (!d || !g) return []
+  const base = g.base
+  const rects = sizedIn(g.model, base, s) ?? base
+  const design = dividersOf(layout, designBase, { grow: 0, rows: null, cols: null, share: s.share }, room).find((x) => x.id === id)
   const out: SnapPoint[] = []
   const add = (value: number, label: string) => {
     if (!Number.isFinite(value) || value < d.min - 1e-9 || value > d.max + 1e-9) return
@@ -438,8 +546,8 @@ export function snapPoints(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
 
   if (id === 'grow') {
     add(0, 'As designed')
-    const m = MODELS[layout]
-    const g = canGrow(layout) ? Math.max(0, Math.min(s.grow, room)) : 0
+    const m = g.model
+    const grown = canGrowModel(m) ? Math.max(0, Math.min(s.grow, room)) : 0
     // Uncropped: the growth at which a photo's slot takes its shape, with the other dividers as they are.
     base.forEach((_, i) => {
       const a = shape(i)
@@ -449,14 +557,14 @@ export function snapPoints(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
       if (m?.kind === 'rows') {
         const rows = m.rows.filter((r) => r.every((k) => base[k]))
         const avail = sum(rowsGeo(rows, base).rows.map((r) => r.h))
-        const f = rects[i].h / (avail + g)
+        const f = rects[i].h / (avail + grown)
         grow = want / f - avail
       } else if (m?.kind === 'trio') grow = want - base[0].h
       else if (m?.kind === 'grid') {
         const gs = base[2].y - (base[1].y + base[1].h)
         if (i === 0) grow = want - base[0].h
         else {
-          const f = rects[i].h / (base[0].h + g - gs)
+          const f = rects[i].h / (base[0].h + grown - gs)
           grow = want / f + gs - base[0].h
         }
       }
@@ -469,7 +577,7 @@ export function snapPoints(layout: LayoutId, base: RectPx[], sizes: PageSizes | 
   if (design) add(design.value, 'As designed')
   const [kind, a] = id.split(':')
   const k = Number(id.split(':').pop())
-  const pos = positions(layout, base, s)
+  const pos = positions(g, s)
   const list = kind === 'rows' ? pos.rows : pos.cols[Number(a)]
   const lo = k === 0 ? 0 : list[k - 1]
   const hi = k === list.length - 1 ? 1 : list[k + 1]
@@ -515,14 +623,32 @@ export function findSize(list: BookPhotoSize[] | null | undefined, page: SizedPa
   return (list ?? []).find((r) => r.layout === page.layout && Array.isArray(r.photos) && samePhotos(r.photos, page.photoIds)) ?? null
 }
 
-/** Stored sizes as they resolve on a page: growth within `room`, positions as stored (checked in sizedRects()). Null when they change nothing. */
-export function resolveSizes(rec: BookPhotoSize | null | undefined, layout: LayoutId, room: number): PageSizes | null {
-  if (!rec || !isResizable(layout)) return null
+/**
+ * Stored sizes as they resolve on a page: growth within `room`, positions as
+ * stored (checked in sizedRects()), and `share` (the page's photo count when
+ * they share the empty slots' space). Null when they change nothing.
+ */
+export function resolveSizes(rec: BookPhotoSize | null | undefined, layout: LayoutId, room: number, share?: number | null): PageSizes | null {
+  if (!isResizable(layout)) return null
+  const shared = share != null ? { share } : {}
+  if (!rec) return share != null ? { grow: 0, rows: null, cols: null, ...shared } : null
   const grow = canGrow(layout) ? Math.max(0, rec.fill ? room : Math.min(Number(rec.grow) || 0, room)) : 0
   const rows = Array.isArray(rec.rows) && rec.rows.length > 0 ? rec.rows.map(Number) : null
   const cols = Array.isArray(rec.cols) && rec.cols.some((c) => Array.isArray(c) && c.length > 0) ? rec.cols.map((c) => (Array.isArray(c) ? c.map(Number) : null)) : null
-  if (grow === 0 && !rows && !cols) return null
-  return { grow, rows, cols }
+  if (grow === 0 && !rows && !cols && share == null) return null
+  return { grow, rows, cols, ...shared }
+}
+
+/**
+ * What a page does with slots it has no photo for: null when it has a photo
+ * for every slot (or no photo at all, or its layout keeps its own sizes);
+ * else what its stored sizes say, sharing the space by default.
+ */
+export function emptyMode(page: SizedPage, rec: BookPhotoSize | null | undefined): EmptySlots | null {
+  const n = page.photoIds.length
+  const slots = LAYOUTS[page.layout]?.slots.length ?? 0
+  if (n === 0 || n >= slots || !isResizable(page.layout)) return null
+  return rec?.empty === 'blank' ? 'blank' : 'share'
 }
 
 /**
@@ -531,16 +657,20 @@ export function resolveSizes(rec: BookPhotoSize | null | undefined, layout: Layo
  * designed); without it the photo area cannot grow. Pages are never
  * repaginated for sizes: this runs on laid-out pages, as crops do.
  */
-export function applySizes<P extends SizedPage & { sizes?: PageSizes | null }>(
+export function applySizes<P extends SizedPage & { sizes?: PageSizes | null; emptySlots?: EmptySlots | null }>(
   page: P,
   list: BookPhotoSize[] | null | undefined,
   room: ((page: P) => number) | null | undefined,
 ): P {
   const rec = findSize(list, page)
-  const plain = page.sizes ? { ...page, sizes: null } : page
-  if (!rec) return plain
-  const s = resolveSizes(rec, page.layout, wantsRoom(rec) && room ? room(plain) : 0)
-  return s ? { ...page, sizes: s } : plain
+  // The page as designed: every slot, no sizes (what the room is measured on).
+  const plain = page.sizes || page.emptySlots ? { ...page, sizes: null, emptySlots: null } : page
+  const mode = emptyMode(page, rec)
+  const share = mode === 'share' ? page.photoIds.length : null
+  if (!rec && share == null) return mode ? { ...plain, emptySlots: mode } : plain
+  const s = resolveSizes(rec, page.layout, rec && wantsRoom(rec) && room ? room(plain) : 0, share)
+  if (!s && !mode) return plain
+  return { ...plain, sizes: s, emptySlots: mode }
 }
 
 /** True when the stored sizes ask for growth (so the page's room has to be measured). */
@@ -558,7 +688,7 @@ const round4 = (v: number) => Math.round(v * 10000) / 10000
 export function withPageSize(
   list: BookPhotoSize[] | null | undefined,
   page: SizedPage,
-  next: { fill?: boolean; grow?: number; rows?: number[] | null; cols?: (number[] | null)[] | null } | null,
+  next: { fill?: boolean; grow?: number; rows?: number[] | null; cols?: (number[] | null)[] | null; empty?: EmptySlots | null } | null,
 ): BookPhotoSize[] {
   const rest = (list ?? []).filter((r) => !(r.layout === page.layout && Array.isArray(r.photos) && samePhotos(r.photos, page.photoIds)))
   if (!next) return rest
@@ -567,8 +697,32 @@ export function withPageSize(
   else if ((next.grow ?? 0) > 0) rec.grow = Math.round(next.grow!)
   if (next.rows && next.rows.length > 0) rec.rows = next.rows.map(round4)
   if (next.cols && next.cols.some((c) => c && c.length > 0)) rec.cols = next.cols.map((c) => (c && c.length > 0 ? c.map(round4) : null))
-  if (!rec.fill && !rec.grow && !rec.rows && !rec.cols) return rest
+  // Sharing the empty slots' space is the default, so only "leave them empty" is stored.
+  if (next.empty === 'blank') rec.empty = 'blank'
+  if (!rec.fill && !rec.grow && !rec.rows && !rec.cols && !rec.empty) return rest
   return [...rest, rec]
+}
+
+/**
+ * The list with this page's empty slots set to share their space or print
+ * empty. Growth and Fill stay; the dividers go back to the layout's when the
+ * choice changes, since they divide different photos.
+ */
+export function withEmpty(list: BookPhotoSize[] | null | undefined, page: SizedPage, mode: EmptySlots): BookPhotoSize[] {
+  const rec = findSize(list, page)
+  const same = (rec?.empty === 'blank' ? 'blank' : 'share') === mode
+  return withPageSize(list, page, {
+    fill: rec?.fill,
+    grow: rec?.grow,
+    rows: same ? rec?.rows ?? null : null,
+    cols: same ? rec?.cols ?? null : null,
+    empty: mode,
+  })
+}
+
+/** True when a stored size holds more than the empty slots' choice (growth or dividers). */
+export function hasSizes(rec: BookPhotoSize | null | undefined): boolean {
+  return !!rec && (!!rec.fill || (Number(rec.grow) || 0) > 0 || (rec.rows?.length ?? 0) > 0 || (rec.cols ?? []).some((c) => (c?.length ?? 0) > 0))
 }
 
 /** The stored sizes no page of the item uses (its photos or layout changed). */

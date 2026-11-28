@@ -7,8 +7,9 @@ import type { BookPage } from '../paginate'
  * each author's text (the author section's id), `data-region="heading"` on
  * a header, title or date line, `data-region="page-caption"` on a page
  * caption or arch quote, `data-photo-id` on a photo, `data-caption-of` on a
- * photo's caption, `data-folio` on the page number, and `data-item` around
- * each half of a shared page. regionOf() reads them from the tapped element
+ * photo's caption, `data-folio` on the page number, `data-region="empty-slot"`
+ * on a photo space a page leaves empty (to Layout, its empty slots choice),
+ * and `data-item` around each half of a shared page. regionOf() reads them from the tapped element
  * up to the page; anything unmarked (space, decoration, a milestone title,
  * tag rows) is "space". targetFor() picks what the panel shows, and
  * selectorsFor() the panel element to scroll to (data-panel-section,
@@ -16,7 +17,7 @@ import type { BookPage } from '../paginate'
  * Pure: the preview walks the DOM, the tests walk rendered markup.
  */
 
-export type RegionKind = 'photo-caption' | 'photo' | 'text' | 'heading' | 'page-caption' | 'folio' | 'space'
+export type RegionKind = 'photo-caption' | 'photo' | 'text' | 'heading' | 'page-caption' | 'folio' | 'empty-slot' | 'space'
 
 export interface Region {
   kind: RegionKind
@@ -46,7 +47,7 @@ export function regionOf(chain: Attrs[]): Region {
       if (caption) found = { kind: 'photo-caption', photoId: caption }
       else if (photo) found = { kind: 'photo', photoId: photo }
       else if (section) found = { kind: 'text', sectionId: section }
-      else if (region === 'heading' || region === 'page-caption') found = { kind: region }
+      else if (region === 'heading' || region === 'page-caption' || region === 'empty-slot') found = { kind: region }
       else if (el.get('data-folio') !== null) found = { kind: 'folio' }
     }
     if (!itemId) itemId = el.get('data-item')
@@ -59,6 +60,7 @@ export type ItemSection =
   | 'crop'
   | 'photo-caption'
   | 'layout'
+  | 'empty-slots'
   | 'page-caption'
   | 'position'
   | 'heading'
@@ -134,6 +136,8 @@ export function targetFor(
       return it.chapter ? to('custom') : to('page-caption', { photoId: here })
     case 'folio':
       return to('position')
+    case 'empty-slot':
+      return to('empty-slots', { photoId: here })
     default:
       return it.chapter ? to('custom') : to('layout', { photoId: here })
   }
@@ -152,6 +156,8 @@ export function selectorsFor(t: PanelTarget): string[] {
     case 'custom-title':
     case 'custom-body':
       return [`[data-panel-field=${quote(t.section)}]`, section('custom')]
+    case 'empty-slots':
+      return ['[data-panel-field="empty-slots"]', section('layout')]
     default:
       return [section(t.section)]
   }

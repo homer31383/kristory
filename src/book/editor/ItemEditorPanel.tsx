@@ -24,7 +24,11 @@ import { isPhotoOnlyPage, pageLayoutAt, setPageLayout } from '../pageLayouts'
 import { paginate } from '../paginate'
 import { isPlacedByHand, onSlots, pageOf } from '../photoPages'
 import { putBack } from '../removePhoto'
-import { RemovePhoto, type PanelUndo } from './RemovePhoto'
+import { RemovePhoto } from './RemovePhoto'
+import { LayoutMismatch } from './LayoutChoice'
+import { layoutGroups, pickFieldsOf, targetPhotos, type PickTarget } from '../layoutChoice'
+import type { BookItem } from '../../types'
+import { undoFields, type PanelUndo } from './panelUndo'
 import { addBreak, reanchorBreaks, removeBreak, segCaption, segOf, setSegCaption, sortBySeg } from '../breaks'
 import { sectionRich } from '../text'
 import { PageBreaks } from './PageBreaks'
@@ -34,7 +38,7 @@ export { PageEditsBar } from './PageEdits'
 export { BookWordingPanel, PageNote } from './BookWording'
 export { SizeHandles } from './SizeHandles'
 import { PhotoSizes } from './PhotoSizes'
-import { applySizes } from '../sizes'
+import { applySizes, withEmpty } from '../sizes'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
 /**
@@ -73,6 +77,7 @@ export function ItemEditorPanel({
   sizeHandles,
   onSizeHandles,
   onUndoable,
+  paginateWith,
 }: {
   bookId: string
   book: Book
@@ -102,8 +107,10 @@ export function ItemEditorPanel({
   /** Photo sizes (049): the preview's handles on the page, on or off. */
   sizeHandles: boolean
   onSizeHandles: (on: boolean) => void
-  /** An Undo the preview shows outside the panel (Remove from this page). */
+  /** An Undo the preview shows outside the panel (Remove from this page, the x on a photo, a layout pick). */
   onUndoable: (undo: PanelUndo) => void
+  /** The whole book with this item changed (a layout pick's preview before it is applied). */
+  paginateWith: (item: BookItem) => Pagination | null
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -169,6 +176,41 @@ export function ItemEditorPanel({
     return own[pageIndex] ? applyCrops(own[pageIndex], crops) : null
   })()
   const firstPick = selSeg === 0 ? (isEntryLayout(current.layout_override) ? current.layout_override : null) : pageLayoutAt(layoutState, selSeg, 0)?.layout ?? null
+  // Layouts that do not match the page's photo count (src/book/layoutChoice.ts): the picker's three groups for the selected photo's page.
+  const target: PickTarget = { seg: selSeg, page: laterPage ? pageIndex : 0 }
+  const partWords = view?.segments.find((s) => s.seg === selSeg)?.words ?? view?.words ?? 0
+  const targetPage = laterPage ?? segPages[0]
+  const targetIds = targetPhotos(slots, pages, target, partWords)
+  const groups = view ? layoutGroups(view, target, targetPage, targetIds.length) : { fits: [], fewer: [], more: [] }
+  const pickValue = laterPage ? laterPick : firstPick
+  // A layout picked earlier that no group lists now (say, a milestone's) still shows, so it can be seen and changed.
+  const fitsShown =
+    pickValue && isEntryLayout(pickValue) && ![...groups.fits, ...groups.fewer, ...groups.more].includes(pickValue) ? [...groups.fits, pickValue] : groups.fits
+  const mismatch = view && pages.length > 0 && (
+    <LayoutMismatch
+      itemId={itemId}
+      view={view}
+      book={book}
+      fit={fit}
+      cover={cover}
+      target={target}
+      pages={pages}
+      page={targetPage}
+      ids={targetIds}
+      fields={pickFieldsOf(current)}
+      fewer={groups.fewer}
+      more={groups.more}
+      value={pickValue}
+      paginateWith={paginateWith}
+      onApply={(next, select, message) => {
+        const before = pickFieldsOf(current)
+        edit((f) => ({ ...f, ...next }))
+        if (select) onSelect(select)
+        onUndoable(undoFields(itemId, before, message))
+      }}
+      onEmpty={(mode) => targetPage && edit((f) => ({ ...f, photo_sizes: withEmpty(f.photo_sizes, targetPage, mode) }))}
+    />
+  )
   const sectionTexts = (view?.sections ?? []).map((s) => ({ id: s.section.id, text: s.text }))
 
   // A custom page's date also moves it to that day (saved at once; Revert page edits puts the order back too).
@@ -272,7 +314,17 @@ export function ItemEditorPanel({
           selectedId={selected}
           onSelect={onSelect}
           onMove={move}
-          onRemove={(i) => setSlots(slots.filter((_, k) => k !== i))}
+          onRemove={(i) => {
+            // The same 8 second Undo as Remove from this page's Out of the book.
+            const before = slots
+            const id = slots[i]?.photo_id
+            setSlots(slots.filter((_, k) => k !== i))
+            if (id) {
+              onUndoable(
+                undoFields(itemId, { photo_ids: before, hero_photo_id: heroIdFor(before) }, isBookPhotoId(id) ? 'Photo back in the photo tray.' : 'Photo taken out of the book.'),
+              )
+            }
+          }}
           onPutBack={(id) => {
             setSlots(putBack(slots, id))
             onSelect(id)
@@ -342,7 +394,10 @@ export function ItemEditorPanel({
             cover={cover}
             value={laterPick}
             onChange={(id) => edit((f) => ({ ...f, page_layouts: setPageLayout(f.page_layouts, selSeg, pageIndex, id, segPages.length) }))}
-          />
+            fits={fitsShown}
+          >
+            {mismatch}
+          </PageLayoutPicker>
         ) : (
           <LayoutPicker
             title={
@@ -364,8 +419,10 @@ export function ItemEditorPanel({
                 selSeg === 0 ? { ...f, layout_override: id } : { ...f, page_layouts: setPageLayout(f.page_layouts, selSeg, 0, id, segPages.length) },
               )
             }
-            onSplit={(id, next) => edit((f) => ({ ...f, layout_override: id, photo_ids: next, hero_photo_id: heroIdFor(next) }))}
-          />
+            fits={fitsShown}
+          >
+            {mismatch}
+          </LayoutPicker>
         )
       )}
 

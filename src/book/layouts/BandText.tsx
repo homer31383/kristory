@@ -1,6 +1,7 @@
 import { Decor, EntryHeader, Folio, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
 import { useBookTheme } from '../tokens'
 import { fitFrame, pagePhotoPx } from '../edge'
+import { hasSlot } from './style'
 
 /** BandText.dc.html: white with pale bands, two portrait photos bleeding off the right edge. */
 export default function BandText({ page }: LayoutProps) {
@@ -32,7 +33,7 @@ export default function BandText({ page }: LayoutProps) {
         <Folio page={page} color={COLOR.slate} />
       </div>
       {photo(0)}
-      {photo(1)}
+      {hasSlot(page, 1) && photo(1)}
     </PageFrame>
   )
 }
