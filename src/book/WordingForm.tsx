@@ -57,6 +57,8 @@ export function WordingFields({
       <div>
         <Label>Cover title</Label>
         <input
+          spellCheck
+          lang="en-US"
           type="text"
           value={value.cover_title ?? ''}
           onChange={(e) => onChange({ cover_title: e.target.value || null })}
@@ -71,6 +73,8 @@ export function WordingFields({
       <div>
         <Label>Subtitle</Label>
         <input
+          spellCheck
+          lang="en-US"
           type="text"
           value={value.subtitle ?? ''}
           onChange={(e) => onChange({ subtitle: e.target.value })}
@@ -82,6 +86,8 @@ export function WordingFields({
       <div>
         <Label>Byline</Label>
         <input
+          spellCheck
+          lang="en-US"
           type="text"
           value={value.byline ?? ''}
           onChange={(e) => onChange({ byline: e.target.value })}
@@ -116,6 +122,8 @@ export function WordingFields({
         )}
         {mode === 'custom' && (
           <input
+            spellCheck
+            lang="en-US"
             type="text"
             value={value.cover_date_line ?? ''}
             onChange={(e) => onChange({ cover_date_line: e.target.value })}
@@ -155,6 +163,8 @@ export function WordingFields({
       <div>
         <Label>Dedication</Label>
         <textarea
+          spellCheck
+          lang="en-US"
           value={value.dedication ?? ''}
           onChange={(e) => onChange({ dedication: e.target.value })}
           rows={3}

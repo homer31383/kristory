@@ -91,6 +91,8 @@ export function CustomFields({
       </p>
       <div className="space-y-2">
         <input
+          spellCheck
+          lang="en-US"
           type="text"
           value={value.custom_title ?? ''}
           onChange={(e) => onTitle(e.target.value || null)}

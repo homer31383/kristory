@@ -68,6 +68,7 @@ async function fetchData(onProgress: ProgressCallback) {
     books,
     bookItems,
     bookPhotos,
+    bookDictionary,
   ] = await Promise.all([
     fetchAll('users', '*', 'name'),
     fetchAll('journal_entries', '*', 'entry_date'),
@@ -104,6 +105,7 @@ async function fetchData(onProgress: ProgressCallback) {
     fetchAllOptional('book_books', '*', 'created_at'),
     fetchAllOptional('book_items', '*', 'sort_key'),
     fetchAllOptional('book_photos', '*', 'created_at'),
+    fetchAllOptional('book_dictionary', '*', 'word'),
   ])
 
   return {
@@ -114,7 +116,7 @@ async function fetchData(onProgress: ProgressCallback) {
     familyPosts, familyPostPhotos, nameSuggestions, appSettings,
     showerEvent, showerGuests, showerTasks, showerSchedule, showerHelpers, showerPhotos, showerMenu,
     journalMedia,
-    books, bookItems, bookPhotos,
+    books, bookItems, bookPhotos, bookDictionary,
   }
 }
 
@@ -441,7 +443,11 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
           caption_override: i.caption_override,
           pin_side: i.pin_side,
         })),
+      // 047: words Proofread ignores in this book only.
+      ignored_words: raw.bookDictionary.filter((w: any) => w.book_id === b.id).map((w: any) => w.word),
     })),
+    // 047: the household spelling dictionary ("Add to dictionary" in Proofread, every book).
+    spelling_dictionary: raw.bookDictionary.filter((w: any) => !w.book_id).map((w: any) => w.word),
     app_settings: settingsObj,
   }
 }
@@ -1186,6 +1192,24 @@ revoke truncate, references, trigger on public.book_items from authenticated, an
 ALTER TABLE book_items REPLICA IDENTITY FULL;
 ALTER PUBLICATION supabase_realtime ADD TABLE book_items;
 
+-- Proofread's spelling words (047): book_id null is the household
+-- dictionary, a book id is "Ignore" in that book. Stored lowercase.
+CREATE TABLE IF NOT EXISTS book_dictionary (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  word text NOT NULL CHECK (word = lower(word) AND char_length(word) BETWEEN 1 AND 64),
+  book_id uuid REFERENCES book_books(id) ON DELETE CASCADE,
+  added_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE NULLS NOT DISTINCT (word, book_id)
+);
+ALTER TABLE book_dictionary ENABLE ROW LEVEL SECURITY;
+CREATE POLICY household_only ON book_dictionary FOR ALL TO authenticated
+  USING (public.is_household()) WITH CHECK (public.is_household());
+revoke all on public.book_dictionary from anon, public;
+revoke truncate, references, trigger on public.book_dictionary from authenticated, anon, public;
+grant select, insert, delete on public.book_dictionary to authenticated;
+grant select on public.book_dictionary to service_role;
+
 -- ============================================
 -- STORAGE BUCKET
 -- ============================================
@@ -1315,6 +1339,8 @@ a) MANUAL SQL APPROACH:
     26. book_books, then book_items (data.json "books": match entries by
         entry_date and photos by storage_path; print copies under print/
         are not in this ZIP and can be made again from the originals)
+    27. book_dictionary (data.json "spelling_dictionary": book_id null;
+        each book's "ignored_words": that book's id)
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

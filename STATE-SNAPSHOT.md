@@ -66,6 +66,7 @@ Every other hostname gets the full route table below. `vercel.json` has no domai
 | `/book/:bookId/print` | `BookPrint` (7 x 7 in sheets for Save as PDF, no Layout) | ✅ | ✅ |
 | `/book/:bookId/entry/:itemId` | `EntryRedirect` (old links: redirects to `/book/:bookId/preview?edit=<item id>`; the standalone editor was removed) | ✅ | ✅ |
 | `/book/:bookId/add-entries` | `BookAddEntries` (pick journal days into the book, any book including blank ones; inside Layout) | ✅ | ✅ |
+| `/book/:bookId/proofread` | `BookProofread` (spelling in everything the book prints, suggestions saved to the book only, Ignore and Add to dictionary; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/import` | `BookImport` (batch photo import from the device: EXIF dates, pages per day, Photos per page (Auto, 1, 2, 3, 4, 6), Undated pile, duplicate flags, storage estimate; inside Layout) | ✅ | ✅ |
 | `/book/:bookId/crops` | `BookCrops` (every placed photo, flagged first; tap opens the preview panel with that photo; no Layout) | ✅ | ✅ |
 | `/book/:bookId/settings` | `BookSettings` (name, range, authors, page limit, printed wording with live preview, delete) | ✅ | ✅ |
@@ -260,6 +261,7 @@ All app tables run with **RLS disabled** (no Supabase Auth; the client is truste
   - REPLICA IDENTITY FULL; added to `supabase_realtime`.
 - **`book_photos`** (037): `id PK`, `book_id NOT NULL → book_books CASCADE`, `path text NOT NULL`, `print_path text`, `width int`, `height int`, `print_width int`, `print_height int`, `taken_at timestamp` (no time zone), `original_name text`, `original_size bigint`, `content_hash text`, `created_by → users`, `created_at`, `thumb_path text` (040). Indexes on `(book_id, taken_at)`, `path`, `content_hash`. Files in `kristory-photos` at `book/{book_id}/` and `print/book/{book_id}/`.
 - `book_books.entry_source text NOT NULL DEFAULT 'journal' CHECK IN ('journal','none')` (037).
+- **`book_dictionary`** (047, 2026-11-28): `id uuid PK`, `word text NOT NULL CHECK (word = lower(word) AND length 1 to 64)`, `book_id → book_books CASCADE` (null: the household dictionary; set: ignored in that book), `added_by → users SET NULL`, `created_at`, `UNIQUE NULLS NOT DISTINCT (word, book_id)`. Household RLS (`household_only`); authenticated select, insert, delete; service_role select; truncate, references, trigger revoked from authenticated, anon, public. Seeded with the household's names. Backup: `spelling_dictionary` and each book's `ignored_words`.
 - `book_books.author_marks text NOT NULL DEFAULT 'colors' CHECK IN ('badge_colors','colors','none')` (038, constraint `book_books_author_marks_check`).
 - All three tables: RLS on, `household_only` policy, anon revoked, `select, insert, update, delete` to `authenticated, service_role`; truncate, references, trigger revoked.
 - **`035_book_revoke_extra.sql`** (2026-10-30): revokes truncate, references, trigger on both tables from authenticated, anon, public. Applied by hand on the live database first; idempotent.

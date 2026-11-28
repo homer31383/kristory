@@ -34,6 +34,9 @@ export default function RichTextEditor({ content, onChange, placeholder = 'Write
     editorProps: {
       attributes: {
         class: 'tiptap',
+        // Native browser spelling, in US English (the book's Proofread uses the same language).
+        spellcheck: 'true',
+        lang: 'en-US',
       },
     },
   })

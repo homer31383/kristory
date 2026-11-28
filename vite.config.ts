@@ -1,9 +1,18 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      // The English spelling dictionary's word files for Proofread, imported
+      // as text (?raw) from src/book/spellDict.ts; the dictionary-en package
+      // itself only exports an entry that reads them with node:fs.
+      'dictionary-en-files': fileURLToPath(new URL('./node_modules/dictionary-en', import.meta.url)),
+    },
+  },
   build: {
     rollupOptions: {
       output: {
@@ -38,6 +47,9 @@ export default defineConfig({
       workbox: {
         skipWaiting: true,
         clientsClaim: true,
+        // The spelling dictionary (about 560 KB) downloads only when Proofread
+        // opens, not with every app install or update.
+        globIgnores: ['**/spellDict-*.js'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com/,

@@ -368,6 +368,19 @@ export interface Book {
   updated_at: string
 }
 
+/**
+ * A word Proofread accepts (047, book_dictionary): book_id null is the
+ * household dictionary ("Add to dictionary", every book); a book id is
+ * "Ignore" in that book only. Stored lowercase.
+ */
+export interface BookDictionaryWord {
+  id: string
+  word: string
+  book_id: string | null
+  added_by: string | null
+  created_at: string
+}
+
 /** A photo that belongs to a book, not a journal entry (migration 037). */
 export interface BookPhotoRow {
   id: string

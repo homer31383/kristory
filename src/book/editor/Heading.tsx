@@ -76,6 +76,8 @@ export function HeadingEditor({
             Title
           </label>
           <input
+            spellCheck
+            lang="en-US"
             id="book-heading-title"
             value={value.heading_title ?? ''}
             onChange={(e) => {
@@ -103,6 +105,8 @@ export function HeadingEditor({
             Date line
           </label>
           <input
+            spellCheck
+            lang="en-US"
             id="book-heading-date"
             value={value.heading_date ?? seed}
             onChange={(e) => {

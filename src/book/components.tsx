@@ -5,6 +5,18 @@ import type { AuthorKey } from './model'
 import type { BookPage, ItemFlag } from './paginate'
 import { alpha, useBookTheme, type BookTheme } from './tokens'
 
+/** The tag on a section (and its item) that prints a book-only text copy (042). */
+export function EditedTag() {
+  return (
+    <span
+      className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded"
+      style={{ backgroundColor: 'rgba(107,92,165,0.12)', color: 'var(--accent)' }}
+    >
+      Edited for book
+    </span>
+  )
+}
+
 export function AuthorBadge({ author, size = 20 }: { author: AuthorKey; size?: number }) {
   const { color: COLOR } = useBookTheme()
   return (

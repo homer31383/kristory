@@ -3,6 +3,7 @@ import RichTextEditor from '../../components/RichTextEditor'
 import { sanitizeHtml } from '../../lib/helpers'
 import type { ItemSectionView } from '../model'
 import { cleanCopyHtml, tokensToHtml } from '../textCopy'
+import { EditedTag } from '../components'
 import { smallButton } from './parts'
 
 /**
@@ -11,17 +12,11 @@ import { smallButton } from './parts'
  * book_items alone. The journal is never written.
  */
 
-const tag = { backgroundColor: 'rgba(107,92,165,0.12)', color: 'var(--accent)' }
 const proseClass = 'text-sm leading-relaxed [&_p]:mb-2 [&_p:last-child]:mb-0'
 const prose = { fontFamily: 'Lora, Georgia, serif', color: 'var(--text-primary)' }
 
-export function EditedTag() {
-  return (
-    <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded" style={tag}>
-      Edited for book
-    </span>
-  )
-}
+// Lives in ../components so screens without the editor (Proofread) can show it.
+export { EditedTag }
 
 /** The rich text editor for one section, seeded with the text as the book prints it now. */
 export function CopyEditor({

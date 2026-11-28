@@ -232,6 +232,16 @@ export function useDuplicateBook() {
           const { error: e } = await supabase.from('book_items').insert(part)
           if (e) throw e
         }
+
+        // Proofread's ignored words for this book (047); the household dictionary is shared, not copied.
+        const ignored = await fetchPaged<{ word: string; added_by: string | null }>(
+          (from, to) => supabase.from('book_dictionary').select('word, added_by').eq('book_id', sourceId).order('word').range(from, to),
+          1000,
+        )
+        for (const part of chunk(ignored.map((w) => ({ ...w, book_id: copy.id })), 200)) {
+          const { error: e } = await supabase.from('book_dictionary').insert(part)
+          if (e) throw e
+        }
       } catch (err) {
         await supabase.from('book_books').delete().eq('id', copy.id)
         throw err

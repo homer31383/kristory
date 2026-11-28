@@ -335,6 +335,13 @@ export default function BookReview() {
             >
               Import photos
             </button>
+            <button
+              onClick={() => navigate(`/book/${book.id}/proofread`)}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+              style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+            >
+              Proofread
+            </button>
           </div>
         </div>
 
