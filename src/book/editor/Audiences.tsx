@@ -30,6 +30,8 @@ import type { BookPhoto } from '../model'
 import type { Book, BookAudience, BookItem, BookPhotoRow } from '../../types'
 import type { PanelUndo } from './panelUndo'
 import { AudienceWording } from './VersionWording'
+import { SnapshotFirst } from './Snapshots'
+import { useSnapshotFirst, useSnapshotWrites } from '../../hooks/useBookSnapshots'
 import { hasOwnWording } from '../versions'
 
 /**
@@ -49,6 +51,16 @@ const card = { background: 'var(--bg-card)', border: '1px solid var(--border-car
 const button = 'px-3 rounded-lg border text-sm font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default'
 const buttonStyle = { minHeight: TAP, borderColor: 'var(--border-card)', color: 'var(--text-primary)', background: 'var(--bg-card)' }
 const primary = { minHeight: TAP, borderColor: 'var(--accent)', color: '#fff', background: 'var(--accent)' }
+
+/** Takes the snapshot; when that fails, nothing else is written and the message says how to go ahead. */
+async function snapshotOrStop(take: () => Promise<unknown>) {
+  try {
+    await take()
+  } catch (e) {
+    const msg = (e as { message?: string })?.message ?? 'unknown error'
+    throw new Error(`Could not take a snapshot first (${msg}), so nothing was changed. Untick "Take a snapshot first" to go ahead without one.`)
+  }
+}
 
 /** A photo's audiences as small coloured dots (none: nothing, it is for everyone). */
 export function AudienceDots({ audiences, size = 9 }: { audiences: BookAudience[]; size?: number }) {
@@ -85,6 +97,8 @@ export function AudiencesPanel({ book, onTagPhotos, onUndoable }: { book: Book; 
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<string | null>(null)
+  const snaps = useSnapshotWrites(book.id)
+  const [snapFirst, setSnapFirst] = useSnapshotFirst()
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true)
@@ -107,6 +121,7 @@ export function AudiencesPanel({ book, onTagPhotos, onUndoable }: { book: Book; 
   }
   const remove = (a: BookAudience) =>
     run(async () => {
+      if (snapFirst) await snapshotOrStop(() => snaps.take(`Before deleting the audience ${a.name}`, 'auto'))
       const snap = await writes.deleteAudience(a)
       setConfirm(null)
       onUndoable({ message: `Deleted "${a.name}".`, run: () => writes.restoreAudience(snap) })
@@ -143,6 +158,8 @@ export function AudiencesPanel({ book, onTagPhotos, onUndoable }: { book: Book; 
           confirming={confirm === a.id}
           onConfirm={(on) => setConfirm(on ? a.id : null)}
           onDelete={() => void remove(a)}
+          snapFirst={snapFirst}
+          onSnapFirst={setSnapFirst}
           onSave={(patch) => run(() => writes.updateAudiences([{ id: a.id, ...patch }]))}
           onMove={(dir) => run(() => writes.updateAudiences(moveAudience(list, a.id, dir)))}
           onProblem={setProblem}
@@ -195,6 +212,8 @@ function AudienceRow({
   onSave,
   onMove,
   onProblem,
+  snapFirst,
+  onSnapFirst,
 }: {
   book?: Book
   audience: BookAudience
@@ -209,6 +228,8 @@ function AudienceRow({
   onSave: (patch: { name?: string; color?: string }) => Promise<void>
   onMove: (dir: -1 | 1) => void
   onProblem: (p: string | null) => void
+  snapFirst: boolean
+  onSnapFirst: (v: boolean) => void
 }) {
   const [text, setText] = useState(audience.name)
   const [colors, setColors] = useState(false)
@@ -311,6 +332,7 @@ function AudienceRow({
               ? `${used.replace(/^On/, 'Its tag comes off')}. They stay in the book; any left with no tag are for everyone.`
               : 'Nothing is tagged for it.'}
           </p>
+          <SnapshotFirst checked={snapFirst} onChange={onSnapFirst} />
           <div className="flex gap-2">
             <button onClick={onDelete} disabled={busy} className={button} style={{ ...primary, background: '#B3261E', borderColor: '#B3261E' }} data-audience-delete-yes>
               Delete
@@ -344,6 +366,8 @@ export function TaggingPanel({
 }) {
   const { audiences, photoTags, loading, error } = useBookAudiences(book.id)
   const writes = useAudienceWrites(book.id)
+  const snaps = useSnapshotWrites(book.id)
+  const [snapFirst, setSnapFirst] = useSnapshotFirst()
   const list = useMemo(() => sortAudiences(audiences), [audiences])
   const tags = useMemo(() => tagsByPhoto(photoTags), [photoTags])
   // Every photo the book uses or holds (its pages' photos, kept off a page or not, and its photo tray), once each.
@@ -439,11 +463,13 @@ export function TaggingPanel({
       if (kind === 'add') {
         const rows = tagRowsToAdd(book.id, audience.id, picked, tags, writes.userId)
         if (rows.length === 0) return setNote(`Every selected photo is already tagged for ${audience.name}.`)
+        if (snapFirst) await snapshotOrStop(() => snaps.take(`Before tagging ${plural(rows.length, 'photo')} for ${audience.name}`, 'auto'))
         await writes.addTags(rows)
         onUndoable({ message: `Tagged ${plural(rows.length, 'photo')} for ${audience.name}.`, run: () => writes.removeTags(rows) })
       } else {
         const rows = tagRowsToRemove(audience.id, picked, photoTags)
         if (rows.length === 0) return setNote(`No selected photo is tagged for ${audience.name}.`)
+        if (snapFirst) await snapshotOrStop(() => snaps.take(`Before taking ${audience.name} off ${plural(rows.length, 'photo')}`, 'auto'))
         await writes.removeTags(rows)
         onUndoable({ message: `Took ${audience.name} off ${plural(rows.length, 'photo')}.`, run: () => writes.addTags(rows) })
       }
@@ -631,6 +657,7 @@ export function TaggingPanel({
                 Take off
               </button>
             </div>
+            <SnapshotFirst checked={snapFirst} onChange={setSnapFirst} />
             {audience && picked.length > 0 && (
               <p className="text-[11px] mt-1" style={muted} data-tag-has>
                 {has === 0 ? `None of them is tagged for ${audience.name}.` : has === picked.length ? `All of them are tagged for ${audience.name}.` : `${has} of them ${has === 1 ? 'is' : 'are'} tagged for ${audience.name}.`}

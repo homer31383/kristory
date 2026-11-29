@@ -25,7 +25,8 @@ import { lazyRetry } from '../lib/lazyRetry'
 import { SafeLine } from '../book/SafeLine'
 import { leftOutCount } from '../book/leaveOut'
 import { useBookAudiences } from '../hooks/useBookAudiences'
-import { buildVersion, EVERYONE, knownVersion, MASTER, versionChoices, type AudienceData } from '../book/versions'
+import { buildVersion, EVERYONE, knownVersion, MASTER, versionChoices, type AudienceData, type MasterParts } from '../book/versions'
+import { usePanelPresence } from '../hooks/useBookSnapshots'
 
 // The edit panel (photo selector, crop, layout, caption, text) loads only when a page is edited.
 const ItemEditorPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.ItemEditorPanel })))
@@ -40,6 +41,9 @@ const TaggingPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').th
 // Previewing a version (Stage 4): the panel with layout and photo edits blocked.
 const VersionPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.VersionPanel })))
 const SizeHandles = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.SizeHandles })))
+// Book check and Snapshots (Stage 5): counts, cost and the review list; snapshots of the book layer.
+const BookCheckPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.BookCheckPanel })))
+const SnapshotsPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.SnapshotsPanel })))
 // The Left out area (050): loads only when it is shown.
 const LeftOutArea = lazyRetry(() => import('../book/LeftOutArea').then((m) => ({ default: m.LeftOutArea })))
 
@@ -205,13 +209,13 @@ export default function BookPreview() {
   )
   const as = knownVersion(asParam, aud.audiences)
   const setAs = (id: string) => setAsParam(id === MASTER ? null : id)
-  const version = useMemo(
-    () =>
-      as !== MASTER && book && items && pagination
-        ? buildVersion({ book, items, views, pagination, entryById, photoById, milestoneByEntry, bookTrip, fit }, as, audData)
-        : null,
-    [as, book, items, views, pagination, entryById, photoById, milestoneByEntry, bookTrip, fit, audData],
+  // The master's parts every version is built from (the Book check builds the others from them too).
+  const masterParts = useMemo<MasterParts | null>(
+    () => (book && items && pagination ? { book, items, views, pagination, entryById, photoById, milestoneByEntry, bookTrip, fit } : null),
+    [book, items, views, pagination, entryById, photoById, milestoneByEntry, bookTrip, fit],
   )
+  const version = useMemo(() => (as !== MASTER && masterParts ? buildVersion(masterParts, as, audData) : null), [as, masterParts, audData])
+  const choices = useMemo(() => versionChoices(aud.audiences), [aud.audiences])
   const shown = version?.pagination ?? pagination
   const shownCover = version?.cover ?? coverData
   // The whole book with items changed (the layout picker's preview of a pick before it is applied, combined days' preview).
@@ -334,12 +338,20 @@ export default function BookPreview() {
     setEditingId(null)
     setSelected(null)
   }
-  /** Opens the Audiences or Tag photos view in the panel (053); pending edits of an open item save as on any close. */
-  const openView = (view: 'audiences' | 'tagging') => {
+  /** Opens a view of the whole book in the panel (Audiences, Tag photos, Book check, Snapshots); pending edits of an open item save as on any close. */
+  const openView = (view: 'audiences' | 'tagging' | 'check' | 'snapshots') => {
     setEditingId(null)
     setSelected(null)
     setSpecial({ view })
   }
+  // While the panel is open, the other person can see so (055): Restore warns them off.
+  usePanelPresence(bookId, !!editingId || !!special, editingId, special?.view ?? (editingId ? 'item' : null))
+  /** Turns to the spread with page N of the version shown. */
+  const goToPage = (n: number) => {
+    const i = spreadOf(n)
+    if (i >= 0) setIndex(i)
+  }
+  const printUrl = (v: string) => `/book/${bookId}/print${v !== MASTER ? `?as=${encodeURIComponent(v)}` : ''}`
 
   // A section the page asked for: wait for the panel (and its lazy code) to show it, then scroll and highlight.
   useEffect(() => {
@@ -518,7 +530,18 @@ export default function BookPreview() {
   ))
 
   // Preview as (Stage 4): Master, Everyone only, or one audience; shown once the book has audiences.
-  const choices = versionChoices(aud.audiences)
+  // Left out (N): in the toolbar from 768 px, on the row under it on a phone (44 px there, as Preview as).
+  const leftOutToggle = areaAt >= 0 && (
+    <button
+      onClick={() => setIndex(inArea ? Math.max(0, spreads.length - 1) : areaAt)}
+      style={wide ? chip(inArea) : { ...chip(inArea), minHeight: 44 }}
+      aria-pressed={inArea}
+      title="Entries and pages left out of the printed book"
+      data-leftout-toggle
+    >
+      Left out ({leftCount})
+    </button>
+  )
   const versionSelect = choices.length > 1 && (
     <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, flexShrink: 0 }}>
       <span style={{ opacity: 0.75, whiteSpace: 'nowrap' }}>Preview as</span>
@@ -581,6 +604,21 @@ export default function BookPreview() {
             </svg>
           </button>
           <button
+            onClick={() => (special?.view === 'check' ? close() : openView('check'))}
+            style={chip(special?.view === 'check' || special?.view === 'snapshots')}
+            aria-pressed={special?.view === 'check'}
+            aria-label="Book check"
+            title="Pages, photos and cost per version, and what to look at before printing"
+            data-check-toggle
+          >
+            <span className="hidden md:inline">Check</span>
+            {/* A phone shows a tick in a circle: the word does not fit beside Cover A B. */}
+            <svg className="block md:hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <path d="M4.4 7.2l1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          <button
             onClick={() => (special?.view === 'tagging' ? close() : openView('tagging'))}
             style={chip(special?.view === 'tagging' || special?.view === 'audiences')}
             aria-pressed={special?.view === 'tagging'}
@@ -595,30 +633,25 @@ export default function BookPreview() {
               <circle cx="4.5" cy="4.5" r="1.1" fill="currentColor" />
             </svg>
           </button>
-          {/* A phone keeps one toolbar row: the word Cover gives way to Left out. */}
-          <span className={areaAt >= 0 ? 'hidden md:inline' : undefined} style={{ fontSize: 12, opacity: 0.7 }}>
+          {/* A phone keeps one toolbar row with the page count: the word Cover shows from 768 px. */}
+          <span className="hidden md:inline" style={{ fontSize: 12, opacity: 0.7 }}>
             Cover
           </span>
-          <button onClick={() => setStyle('a')} style={chip(style === 'a')}>A</button>
-          <button onClick={() => setStyle('b')} style={chip(style === 'b')}>B</button>
-          {areaAt >= 0 && (
-            <button
-              onClick={() => setIndex(inArea ? Math.max(0, spreads.length - 1) : areaAt)}
-              style={chip(inArea)}
-              aria-pressed={inArea}
-              title="Entries and pages left out of the printed book"
-              data-leftout-toggle
-            >
-              Left out ({leftCount})
-            </button>
-          )}
-          <button onClick={() => navigate(`/book/${book.id}/print`)} className="hidden md:inline-block" style={chip(false)}>
+          <button onClick={() => setStyle('a')} style={chip(style === 'a')} aria-label="Cover style A" title="Cover style A">A</button>
+          <button onClick={() => setStyle('b')} style={chip(style === 'b')} aria-label="Cover style B" title="Cover style B">B</button>
+          {wide && leftOutToggle}
+          <button onClick={() => navigate(printUrl(as))} className="hidden md:inline-block" style={chip(false)} data-print-link>
             Print
           </button>
         </div>
       </div>
-      {/* A phone keeps the toolbar to one row: Preview as gets a row of its own, only when the book has audiences. */}
-      {!wide && !mini && versionSelect && <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 16px 8px' }}>{versionSelect}</div>}
+      {/* A phone keeps the toolbar to one row: Left out and Preview as get a row of their own, only when there is one. */}
+      {!wide && !mini && (versionSelect || leftOutToggle) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 16px 8px' }}>
+          {leftOutToggle}
+          <div style={{ marginLeft: 'auto' }}>{versionSelect}</div>
+        </div>
+      )}
 
       <div
         ref={stageRef}
@@ -797,7 +830,11 @@ export default function BookPreview() {
                   ? 'Audiences'
                   : special.view === 'tagging'
                     ? 'Tag photos'
-                    : special.kind === 'trip'
+                    : special.view === 'check'
+                      ? 'Book check'
+                      : special.view === 'snapshots'
+                        ? 'Snapshots'
+                        : special.kind === 'trip'
                       ? 'Trip chapter page'
                       : 'Blank page'}
             </div>
@@ -808,7 +845,11 @@ export default function BookPreview() {
                   ? 'Who the versions of this book are for'
                   : special.view === 'tagging'
                     ? 'Choose photos, then add or take off an audience'
-                    : `Page ${special.page}`}
+                    : special.view === 'check'
+                      ? 'Counts, cost and what to look at before printing'
+                      : special.view === 'snapshots'
+                        ? 'Save the book as it is, or go back to one'
+                        : `Page ${special.page}`}
             </div>
           </div>
         ) : (
@@ -863,7 +904,7 @@ export default function BookPreview() {
       {version && (
         <div className="px-4 py-1.5 text-[11px] border-b" style={{ borderColor: 'var(--border-card)', background: 'var(--bg-card)' }} data-version-label>
           Previewing as <strong>{version.name}</strong>
-          {special?.view === 'wording' || special?.view === 'audiences' || special?.view === 'tagging' ? '' : ' · layout and photo edits blocked'}
+          {special && special.view !== 'note' ? '' : ' · layout and photo edits blocked'}
         </div>
       )}
       {!special && siblings.length > 2 && (
@@ -895,6 +936,23 @@ export default function BookPreview() {
                   onManage={() => openView('audiences')}
                   onUndoable={showPanelUndo}
                 />
+              ) : special.view === 'check' ? (
+                <BookCheckPanel
+                  book={book}
+                  master={masterParts}
+                  audData={audData}
+                  shown={{ as, name: version?.name ?? 'Master', version }}
+                  choices={choices}
+                  measured={measured}
+                  shownPages={spread.map((s) => s?.page?.number).filter((n): n is number => !!n)}
+                  onPick={setAs}
+                  onGo={goToPage}
+                  onPrint={(v) => navigate(printUrl(v))}
+                  onSettings={() => navigate(`/book/${book.id}/settings`)}
+                  onSnapshots={() => openView('snapshots')}
+                />
+              ) : special.view === 'snapshots' ? (
+                <SnapshotsPanel book={book} onUndoable={showPanelUndo} />
               ) : (
                 <PageNote kind={special.kind} title={special.title} page={special.page} />
               )

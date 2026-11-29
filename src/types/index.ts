@@ -394,6 +394,13 @@ export interface Book {
    */
   page_multiple: number
   page_min: number | null
+  /**
+   * Print prices (055), filled in by hand in book settings; null: not set.
+   * The estimate is pages x price_per_page + cover_price, in whatever
+   * currency they are in. Nothing in the app has a price of its own.
+   */
+  price_per_page: number | null
+  cover_price: number | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -480,6 +487,22 @@ export interface BookItemAudience {
 }
 
 /** A custom page's own title and text in one audience's version (054). Null: the master's; empty text prints nothing. */
+/**
+ * A named snapshot of a book's whole book layer (055): the book row, its
+ * items, audiences, photo tags, page restrictions and custom page texts.
+ * The list reads these columns only; `data` stays on the server.
+ */
+export interface BookSnapshot {
+  id: string
+  book_id: string
+  name: string
+  /** 'auto': taken by the app (before bulk tagging, before a restore), the last 10 kept; 'manual': kept until deleted. */
+  kind: 'manual' | 'auto'
+  summary: { items?: number; audiences?: number; photo_tags?: number; item_audiences?: number; item_texts?: number; bytes?: number }
+  created_by: string | null
+  created_at: string
+}
+
 export interface BookItemAudienceText {
   id: string
   book_id: string

@@ -16,6 +16,7 @@ import { bookPhotoKeys } from '../book/faceCrop'
 import { edgeSafety, type EdgeSafety } from '../book/edge'
 import { switchesToInclude } from '../book/newBookPlan'
 import { pageTarget } from '../book/paginate'
+import { money, parsePrice, printCost } from '../book/checks'
 import type { Book, BookAuthors } from '../types'
 
 const inputStyle = {
@@ -73,6 +74,10 @@ function SettingsForm({
   const savedMin = book.page_min ?? null
   const [pageMultiple, setPageMultiple] = useState(savedMultiple)
   const [pageMin, setPageMin] = useState<number | null>(savedMin)
+  // Print prices (055): typed by hand, empty for none; nothing in the app has a price of its own.
+  const priceText = (v: number | null | undefined) => (v == null ? '' : money(Number(v)))
+  const [perPageText, setPerPageText] = useState(() => priceText(book.price_per_page))
+  const [coverText, setCoverText] = useState(() => priceText(book.cover_price))
   const [wording, setWording] = useState<BookWording>(() => wordingOf(book))
   const [photoTimes, setPhotoTimes] = useState(!!book.show_photo_times)
   // Edge safety (048): saved with the form; the previews show it as chosen.
@@ -145,6 +150,11 @@ function SettingsForm({
   const multipleOk = Number.isInteger(pageMultiple) && pageMultiple >= 1 && pageMultiple <= 24
   const minOk = pageMin === null || (Number.isInteger(pageMin) && pageMin >= 1 && pageMin <= 2000)
   const ruled = pageTarget(content, multipleOk ? pageMultiple : savedMultiple, minOk ? pageMin : savedMin)
+  const perPage = parsePrice(perPageText)
+  const coverPrice = parsePrice(coverText)
+  const savedPerPage = book.price_per_page == null ? null : Number(book.price_per_page)
+  const savedCover = book.cover_price == null ? null : Number(book.cover_price)
+  const estimate = printCost(ruled, { price_per_page: perPage ?? null, cover_price: coverPrice ?? null })
   const preview = useMemo(() => {
     if (!coverData) return null
     const drawn = buildCoverData({ ...book, cover_choice: withCoverPhotos(book.cover_choice, coverPick) }, views, allPhotos, laidOut ?? undefined)
@@ -164,6 +174,9 @@ function SettingsForm({
           // Sent only when changed, so a save works before 054 runs while the rule is untouched.
           ...(multipleOk && pageMultiple !== savedMultiple ? { page_multiple: pageMultiple } : {}),
           ...(minOk && pageMin !== savedMin ? { page_min: pageMin } : {}),
+          // Sent only when changed, so a save works before 055 runs while the prices are untouched.
+          ...(perPage !== undefined && perPage !== savedPerPage ? { price_per_page: perPage } : {}),
+          ...(coverPrice !== undefined && coverPrice !== savedCover ? { cover_price: coverPrice } : {}),
           ...(book.trip_id || !rangeOk ? {} : { date_from: dateFrom, date_to: dateTo }),
           ...(entrySource !== book.entry_source ? { entry_source: entrySource } : {}),
           cover_title: wording.cover_title?.trim() || null,
@@ -315,6 +328,45 @@ function SettingsForm({
             <p className="text-[11px]" style={{ color: ruled > pageLimit ? '#B23A35' : 'var(--text-muted)' }} data-page-rule-line>
               {`${content} pages of content, ${ruled} with the rule (${ruled - content === 0 ? 'no blank pages added' : `${ruled - content} blank ${ruled - content === 1 ? 'page' : 'pages'} at the end`}).`}
               {ruled > pageLimit ? ` That is ${ruled - pageLimit} over the page limit.` : ''}
+            </p>
+          )}
+        </div>
+        <div className="rounded-lg border p-3 space-y-2" style={{ borderColor: 'var(--border-card)' }} data-print-prices>
+          <div className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Print prices</div>
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            From your printer, in your currency. The Book check in the Preview shows each version's estimated cost: its pages, blank pages included,
+            times the price per page, plus the cover. Leave them empty for no estimate.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs" style={{ color: 'var(--text-secondary)' }} htmlFor="price-page">Price per page</label>
+            <input
+              id="price-page"
+              inputMode="decimal"
+              value={perPageText}
+              placeholder="none"
+              onChange={(e) => setPerPageText(e.target.value)}
+              className="w-24 rounded-lg border p-2 text-sm"
+              style={inputStyle}
+              data-price-page
+            />
+            <label className="text-xs ml-2" style={{ color: 'var(--text-secondary)' }} htmlFor="price-cover">Cover price</label>
+            <input
+              id="price-cover"
+              inputMode="decimal"
+              value={coverText}
+              placeholder="none"
+              onChange={(e) => setCoverText(e.target.value)}
+              className="w-24 rounded-lg border p-2 text-sm"
+              style={inputStyle}
+              data-price-cover
+            />
+          </div>
+          {(perPage === undefined || coverPrice === undefined) && (
+            <p className="text-[11px]" style={{ color: '#B23A35' }}>A price is a number of 0 or more with up to 2 decimals, like 0.45, or empty.</p>
+          )}
+          {laidOut && estimate.total !== null && (
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }} data-price-line>
+              {`This book: ${ruled} pages x ${money(estimate.perPage ?? 0)} + ${money(estimate.cover ?? 0)} = ${money(estimate.total)}.`}
             </p>
           )}
         </div>

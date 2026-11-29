@@ -1,9 +1,11 @@
 import JSZip from 'jszip'
-import type { BookAudience, BookItem, BookItemAudience, BookItemAudienceText, BookLeftOut, BookPageBreak, BookPhotoAudience, BookPhotoSize } from '../types'
+import type { BookAudience, BookItem, BookItemAudience, BookItemAudienceText, BookLeftOut, BookPageBreak, BookPhotoAudience, BookPhotoSize, BookSnapshot } from '../types'
 import { supabase } from './supabase'
 import { getStorageUrl } from './helpers'
 import { getMediaUrl } from './media'
 import { format } from 'date-fns'
+// 055 (snapshots, the restore, panel presence, print prices) goes into the rebuild SQL as written, so they never differ.
+import sql055 from '../../supabase/migrations/055_book_snapshots.sql?raw'
 
 export type BackupProgress = {
   phase: string
@@ -75,6 +77,7 @@ async function fetchData(onProgress: ProgressCallback) {
     bookPhotoAudiences,
     bookItemAudiences,
     bookItemAudienceText,
+    bookSnapshots,
   ] = await Promise.all([
     fetchAll('users', '*', 'name'),
     fetchAll('journal_entries', '*', 'entry_date'),
@@ -117,6 +120,8 @@ async function fetchData(onProgress: ProgressCallback) {
     fetchAllOptional('book_photo_audiences', '*', 'created_at'),
     fetchAllOptional('book_item_audiences', '*', 'created_at'),
     fetchAllOptional('book_item_audience_text', '*', 'updated_at'),
+    // 055: the list of snapshots only (what each holds is a copy of the book layer, already in data.json).
+    fetchAllOptional('book_snapshots', 'id, book_id, name, kind, summary, created_by, created_at', 'created_at'),
   ])
 
   return {
@@ -129,6 +134,7 @@ async function fetchData(onProgress: ProgressCallback) {
     journalMedia,
     books, bookItems, bookPhotos, bookDictionary, bookPhotoFaces,
     bookAudiences, bookPhotoAudiences, bookItemAudiences, bookItemAudienceText,
+    bookSnapshots,
   }
 }
 
@@ -384,6 +390,13 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       // 054: the printer's page rule (blank pages at the end up to a multiple of page_multiple, at least page_min).
       page_multiple: b.page_multiple ?? 2,
       page_min: b.page_min ?? null,
+      // 055: print prices typed in book settings (null: not set).
+      price_per_page: b.price_per_page ?? null,
+      cover_price: b.cover_price ?? null,
+      // 055: the book's snapshots, newest last (names and counts only; restore needs the database rows, not this list).
+      snapshots: (raw.bookSnapshots as BookSnapshot[])
+        .filter((s) => s.book_id === b.id)
+        .map((s) => ({ name: s.name, kind: s.kind, created_at: s.created_at, summary: s.summary })),
       // Photos that belong to the book, not the journal (037). Files are in
       // photos/ at their path, like journal photos.
       book_photos: raw.bookPhotos
@@ -1459,6 +1472,9 @@ revoke all on public.book_item_audience_text from anon, public;
 revoke truncate, references, trigger on public.book_item_audience_text from authenticated, anon, public;
 grant select, insert, update, delete on public.book_item_audience_text to authenticated;
 
+-- 055: print prices, snapshots and their restore, who has the editing panel open. As in the migration.
+${sql055.replace(/\r\n/g, '\n').split('\n-- Rollback:')[0].trim()}
+
 -- ============================================
 -- STORAGE BUCKET
 -- ============================================
@@ -1602,6 +1618,10 @@ a) MANUAL SQL APPROACH:
         own_body are its text in that audience's version). Each audience's
         cover_title, subtitle, byline, cover_date_line and dedication go on
         its book_audiences row in step 29
+    31. book_books.price_per_page and cover_price (data.json each book's
+        "price_per_page" and "cover_price"). Snapshots are not restored
+        from this ZIP: each book's "snapshots" only lists them; take new
+        ones after the rebuild
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

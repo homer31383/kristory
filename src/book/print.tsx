@@ -42,11 +42,19 @@ export function PrintStyles() {
   return null
 }
 
-export function PrintSheets({ sheets }: { sheets: { key: string; node: ReactNode }[] }) {
+/** The sheets; a page's sheet carries its number and layout (`data-sheet-page`, `data-sheet-layout`) and an id to scroll to. */
+export function PrintSheets({ sheets }: { sheets: { key: string; node: ReactNode; page?: number; layout?: string }[] }) {
   return (
     <div className="book-sheets" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 24, padding: '24px 0' }}>
       {sheets.map((s) => (
-        <div key={s.key} className="book-sheet" style={{ width: PAGE_PX, height: PAGE_PX, boxShadow: '0 1px 6px rgba(0,0,0,0.18)' }}>
+        <div
+          key={s.key}
+          id={`sheet-${s.key}`}
+          className="book-sheet"
+          data-sheet-page={s.page}
+          data-sheet-layout={s.layout}
+          style={{ width: PAGE_PX, height: PAGE_PX, boxShadow: '0 1px 6px rgba(0,0,0,0.18)' }}
+        >
           {s.node}
         </div>
       ))}

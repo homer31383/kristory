@@ -81,6 +81,10 @@ export type PanelTarget =
   | { view: 'audiences' }
   /** Tag photos for audiences (053): every photo of the book, by day. */
   | { view: 'tagging' }
+  /** Book check (Stage 5): counts and cost per version, the review list with Go to page. */
+  | { view: 'check' }
+  /** Snapshots of the book layer (055): take, restore, delete. */
+  | { view: 'snapshots' }
 
 export interface ItemInfo {
   custom: boolean
@@ -160,6 +164,8 @@ export function selectorsFor(t: PanelTarget): string[] {
   if (t.view === 'note') return ['[data-panel-note]']
   if (t.view === 'audiences') return ['[data-panel-audiences]']
   if (t.view === 'tagging') return ['[data-panel-tagging]']
+  if (t.view === 'check') return ['[data-panel-check]']
+  if (t.view === 'snapshots') return ['[data-panel-snapshots]']
   const section = (id: string) => `[data-panel-section=${quote(id)}]`
   switch (t.section) {
     case 'text':

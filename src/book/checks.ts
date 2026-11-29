@@ -1,0 +1,438 @@
+import { format, parse } from 'date-fns'
+import type { Book, BookAudience, BookItemAudience, BookPhotoAudience } from '../types'
+import { DPI_SOFT, LAYOUTS, MIN_PHOTO_PX, PAGE_WIDTH_PX } from './catalog'
+import { FULL_PAGE_LAYOUTS, SAFE_PX, edgeSafety, pagePhotoPx } from './edge'
+import type { ItemView } from './model'
+import { cropFlag, cropLimit, cutCaptions, dpiFlag, photoReadings, printedShortPx, type BookPage, type FlagKind, type Pagination } from './paginate'
+import { EVERYONE, MASTER, type VersionGap, type VersionId } from './versions'
+
+/**
+ * The book check (Stage 5): what to look at before printing one version of
+ * the book, each with the page to go to, and the counts and print cost per
+ * version. Pure: reads a laid-out version (or the master), never writes.
+ *
+ * Levels: 'fix' prints badly or not as meant (a photo under 150 DPI, the
+ * page limit passed, a hard item flag); 'check' is worth a look (a small
+ * photo, a photo printed twice, a photo to the trim under Safe margins, text
+ * that runs on); 'note' is how the book is made (blank pages the book adds).
+ */
+
+export type CheckLevel = 'fix' | 'check' | 'note'
+export type CheckKind =
+  | 'over-limit'
+  | 'estimating'
+  | 'small-photo'
+  | 'low-dpi'
+  | 'crop-loss'
+  | 'used-twice'
+  | 'edge'
+  | 'edge-off'
+  | 'no-photos'
+  | 'overflow'
+  | 'caption-cut'
+  | 'locked-gap'
+  | 'empty-space'
+  | 'audience-untagged'
+  | 'blank'
+  | 'page-rule'
+  | 'item-flag'
+
+export interface CheckItem {
+  /** Stable within one list (kind, page, item, photo). */
+  key: string
+  level: CheckLevel
+  kind: CheckKind
+  label: string
+  detail?: string
+  /** The page to go to; null for the whole book. */
+  page: number | null
+  itemId: string | null
+  photoId: string | null
+}
+
+export interface CheckInput {
+  /** The version's book (its wording and settings). */
+  book: Book
+  pagination: Pagination
+  views: ItemView[]
+  /** The fitter has measured the text (else word estimates). */
+  measured: boolean
+  as: VersionId
+  audiences: BookAudience[]
+  photoTags: BookPhotoAudience[]
+  itemAudiences: BookItemAudience[]
+  /** The master's items, for "no photos in this version" (a version only). */
+  masterViews?: ItemView[]
+  /** Locked pages whose photos share the space (a version only). */
+  gaps?: Map<number, VersionGap>
+}
+
+const RANK: Record<CheckLevel, number> = { fix: 0, check: 1, note: 2 }
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+/** An item as people know it: a custom page by its title, an entry by its date ("Jul 4"). */
+export function itemName(v: ItemView | undefined): string {
+  if (!v) return 'A page'
+  if (v.item.kind === 'custom') {
+    const t = v.item.custom_title?.trim()
+    if (t) return t
+    if (v.item.custom_date) return `Page of ${shortDate(v.item.custom_date)}`
+    return 'Custom page'
+  }
+  return shortDate(v.entry.entry_date)
+}
+const shortDate = (d: string) => {
+  const date = parse(d, 'yyyy-MM-dd', new Date())
+  return Number.isNaN(date.getTime()) ? d : format(date, 'MMM d')
+}
+
+/** Item flags the check lists as they are (hard ones to fix, these soft ones to check); the rest it reads per page. */
+const PER_PAGE: FlagKind[] = ['low-dpi', 'crop-loss', 'small-photo', 'duplicate-photo', 'caption-cut', 'empty-slot', 'combine-overflow']
+const SOFT_LISTED: FlagKind[] = ['empty-page', 'combine-apart', 'text-changed']
+
+/** Does this photo print within 0.25 in of the trim on any side? */
+function nearTrim(page: BookPage, i: number): boolean {
+  const r = pagePhotoPx(page, i)
+  if (r.w <= 0 || r.h <= 0) return false
+  const t = SAFE_PX - 0.5
+  return r.x < t || r.y < t || PAGE_WIDTH_PX - (r.x + r.w) < t || PAGE_WIDTH_PX - (r.y + r.h) < t
+}
+
+/** Why the book put a blank page here: what comes after it. */
+function blankReason(next: BookPage | undefined): string {
+  if (next?.kind === 'dedication') return 'so the dedication prints on a right page'
+  if (next?.kind === 'chapter') return 'so the chapter page prints on a right page'
+  return 'so the next page prints on the side picked for it'
+}
+
+/** Everything to look at in one version (or the master), book-wide first, then in page order. */
+export function bookChecks(input: CheckInput): CheckItem[] {
+  const { book, pagination, views, measured, as } = input
+  const pages = pagination.pages
+  const viewById = new Map(views.map((v) => [v.item.id, v]))
+  const out: CheckItem[] = []
+  const add = (c: Omit<CheckItem, 'key'>) =>
+    out.push({ ...c, key: `${c.kind}|${c.page ?? ''}|${c.itemId ?? ''}|${c.photoId ?? ''}|${out.length}` })
+  const ownerOf = (page: BookPage, photoId: string | null): string | null => {
+    if (photoId) for (const id of page.itemIds) if (viewById.get(id)?.photos.some((p) => p.photo.id === photoId)) return id
+    return page.itemIds[0] ?? null
+  }
+
+  // ── The whole book ──
+  const limit = book.page_limit
+  if (limit > 0 && pages.length > limit)
+    add({
+      level: 'fix',
+      kind: 'over-limit',
+      label: `${pages.length} pages: ${pages.length - limit} over the page limit of ${limit}`,
+      detail: 'Leave out pages or entries, or raise the page limit in book settings.',
+      page: limit + 1,
+      itemId: null,
+      photoId: null,
+    })
+  if (!measured)
+    add({ level: 'note', kind: 'estimating', label: 'The text is still being measured', detail: 'Page counts may change a little once it is.', page: null, itemId: null, photoId: null })
+
+  // Audiences with no tagged photos: their version has no photos of its own.
+  const tagged = new Set(input.photoTags.map((t) => t.audience_id))
+  const restricted = new Map<string, number>()
+  for (const r of input.itemAudiences) restricted.set(r.audience_id, (restricted.get(r.audience_id) ?? 0) + 1)
+  for (const a of input.audiences) {
+    if (as !== MASTER && as !== a.id) continue
+    if (tagged.has(a.id)) continue
+    const own = restricted.get(a.id) ?? 0
+    add({
+      level: 'check',
+      kind: 'audience-untagged',
+      label: `${a.name} has no tagged photos`,
+      detail: own
+        ? `Its version is Everyone only plus ${plural(own, 'page')} kept for it. Tag photos to give it its own.`
+        : 'Its version is the same as Everyone only. Tag photos to give it its own.',
+      page: null,
+      itemId: null,
+      photoId: null,
+    })
+  }
+
+  // Photos to the trim: one line for the book when Edge safety is off (as designed, many do).
+  const edge = edgeSafety(book.edge_safety)
+  if (edge === 'off') {
+    let photos = 0
+    const onPages: number[] = []
+    for (const page of pages) {
+      const n = page.photos.filter((_, i) => nearTrim(page, i)).length
+      if (n) {
+        photos += n
+        onPages.push(page.number)
+      }
+    }
+    if (photos)
+      add({
+        level: 'check',
+        kind: 'edge-off',
+        label: `Edge safety is off: ${plural(photos, 'photo')} on ${plural(onPages.length, 'page')} run within 0.25 in of the trim`,
+        detail: 'The printer may cut up to 0.125 in. Safe margins in book settings keeps photos, text and page numbers inside.',
+        page: onPages[0],
+        itemId: null,
+        photoId: null,
+      })
+  }
+
+  // ── Page by page ──
+  const uses = new Map<string, number[]>()
+  for (const page of pages) for (const id of page.photoIds) uses.set(id, [...(uses.get(id) ?? []), page.number])
+  const seen = new Map<string, number>()
+
+  for (const page of pages) {
+    const readings = photoReadings(book, page)
+    page.photos.forEach((p, i) => {
+      const id = p.photo.id
+      const owner = ownerOf(page, id)
+      const px = printedShortPx(page, i)
+      if (px !== null && px < MIN_PHOTO_PX - 0.5)
+        add({
+          level: 'check',
+          kind: 'small-photo',
+          label: `Small photo: ${(px / 96).toFixed(1)} in on its short side`,
+          detail: '1.5 in is the smallest the layouts offer now. Pick another layout or fewer photos for this page.',
+          page: page.number,
+          itemId: owner,
+          photoId: id,
+        })
+      const r = readings[i]
+      const dpi = r?.dpi != null ? dpiFlag(r.dpi) : null
+      if (dpi && r?.dpi != null)
+        add({
+          level: dpi.severity === 'hard' ? 'fix' : 'check',
+          kind: 'low-dpi',
+          label: `Low resolution: ${Math.round(r.dpi)} DPI (${DPI_SOFT} is the target)`,
+          detail: dpi.severity === 'hard' ? 'It will look soft in print. Use a larger copy, zoom out, or give it a smaller slot.' : 'It may look a little soft in print.',
+          page: page.number,
+          itemId: owner,
+          photoId: id,
+        })
+      const crop = r?.crop ? cropFlag(r.crop, cropLimit(page)) : null
+      if (crop?.severity === 'hard')
+        add({ level: 'fix', kind: 'crop-loss', label: `Cropped hard: ${crop.label}`, detail: 'Most of the photo is cut off. Zoom out or pick a layout closer to its shape.', page: page.number, itemId: owner, photoId: id })
+      // Listed once, at its second print.
+      const at = uses.get(id) ?? []
+      seen.set(id, (seen.get(id) ?? 0) + 1)
+      if (seen.get(id) === 2)
+        add({
+          level: 'check',
+          kind: 'used-twice',
+          label: `Photo printed twice (pages ${[...new Set(at)].join(' and ')})`,
+          detail: at[0] === at[1] ? 'It is on this page twice.' : 'Take it off one of the pages if that is not on purpose.',
+          page: at[1],
+          itemId: owner,
+          photoId: id,
+        })
+      if (edge === 'safe' && nearTrim(page, i))
+        add({
+          level: 'check',
+          kind: 'edge',
+          label: `Photo runs to the trim (${FULL_PAGE_LAYOUTS.includes(page.layout) ? LAYOUTS[page.layout].label : 'Bleed on purpose'})`,
+          detail: 'Keep faces and anything important out of the outer 0.25 in; the printer may cut up to 0.125 in.',
+          page: page.number,
+          itemId: owner,
+          photoId: id,
+        })
+    })
+    for (const i of measured ? cutCaptions(page, true) : [])
+      add({
+        level: 'check',
+        kind: 'caption-cut',
+        label: 'Caption shortened to fit',
+        detail: 'It prints cut with an ellipsis. Shorten it, or give the photo a wider slot.',
+        page: page.number,
+        itemId: ownerOf(page, page.photos[i].photo.id),
+        photoId: page.photos[i].photo.id,
+      })
+    const gap = input.gaps?.get(page.number)
+    if (gap)
+      add({
+        level: 'check',
+        kind: 'locked-gap',
+        label: `Locked page: ${plural(gap.missing, 'photo')} not in this version`,
+        detail: 'The layout stays as picked and the other photos share the space. Unlock it in the master to let the page re-flow.',
+        page: page.number,
+        itemId: page.itemIds[0] ?? null,
+        photoId: null,
+      })
+    if (page.emptySlots === 'blank')
+      add({
+        level: 'check',
+        kind: 'empty-space',
+        label: 'Photo space left empty',
+        detail: 'The layout has more slots than photos and Leave them empty is chosen.',
+        page: page.number,
+        itemId: page.itemIds[0] ?? null,
+        photoId: null,
+      })
+  }
+
+  // Blank pages: the ones at the end come from the printer's page rule, the others put a page on its side.
+  let content = pages.length
+  while (content > 0 && pages[content - 1].kind === 'blank') content--
+  pages.forEach((page, k) => {
+    if (page.kind !== 'blank' || k >= content) return
+    add({ level: 'note', kind: 'blank', label: `Blank page, ${blankReason(pages[k + 1])}`, page: page.number, itemId: null, photoId: null })
+  })
+  const padded = pages.length - content
+  if (padded > 0) {
+    const rule = [
+      (book.page_multiple ?? 2) > 1 ? `pages in multiples of ${book.page_multiple ?? 2}` : null,
+      book.page_min ? `at least ${book.page_min} pages` : null,
+    ].filter(Boolean)
+    add({
+      level: 'note',
+      kind: 'page-rule',
+      label: `${plural(padded, 'blank page')} at the end for the printer's page rule`,
+      detail: rule.length ? `The rule: ${rule.join(', ')}.` : undefined,
+      page: content + 1,
+      itemId: null,
+      photoId: null,
+    })
+  }
+
+  // ── Item by item ──
+  for (const v of views) {
+    const id = v.item.id
+    const first = pagination.pagesByItem.get(id)?.[0] ?? null
+    if (first === null) continue
+    for (const f of pagination.flagsByItem.get(id) ?? []) {
+      if (f.kind === 'combine-overflow')
+        add({
+          level: 'check',
+          kind: 'overflow',
+          label: `${itemName(v)}: ${f.label}`,
+          detail: 'The days do not fit on one page. Keep the pages, split the days or separate them (Days on this page).',
+          page: first,
+          itemId: id,
+          photoId: null,
+        })
+      else if (PER_PAGE.includes(f.kind)) continue
+      else if (f.severity === 'hard' || SOFT_LISTED.includes(f.kind))
+        add({ level: f.severity === 'hard' ? 'fix' : 'check', kind: 'item-flag', label: `${itemName(v)}: ${f.label}`, page: first, itemId: id, photoId: null })
+    }
+    // A page with no photos in this version, where the master has some.
+    if (input.masterViews && as !== MASTER) {
+      const m = input.masterViews.find((x) => x.item.id === id)
+      if (m && m.photos.length > 0 && v.photos.length === 0)
+        add({
+          level: 'check',
+          kind: 'no-photos',
+          label: `${itemName(v)} has no photos in this version`,
+          detail: `${plural(m.photos.length, 'photo')} in the master, all tagged for ${as === EVERYONE ? 'audiences' : 'other audiences'}. It prints as text only.`,
+          page: first,
+          itemId: id,
+          photoId: null,
+        })
+    }
+  }
+
+  return out.sort((a, b) => {
+    if ((a.page === null) !== (b.page === null)) return a.page === null ? -1 : 1
+    if (a.page !== null && b.page !== null && a.page !== b.page) return a.page - b.page
+    return RANK[a.level] - RANK[b.level]
+  })
+}
+
+/** How many of each level a list has. */
+export function checkCounts(list: CheckItem[]): Record<CheckLevel, number> {
+  const out: Record<CheckLevel, number> = { fix: 0, check: 0, note: 0 }
+  for (const c of list) out[c.level]++
+  return out
+}
+
+/**
+ * The next thing to look at (Next problem): notes are left out. After the
+ * current one while its page is on screen, else the first on or after the
+ * pages on screen; after the last, the first again. Null when there is none.
+ */
+export function nextProblem(list: CheckItem[], current: string | null, shownPages: number[]): CheckItem | null {
+  const todo = list.filter((c) => c.page !== null && c.level !== 'note')
+  if (todo.length === 0) return null
+  const k = current ? todo.findIndex((c) => c.key === current) : -1
+  if (k >= 0 && shownPages.includes(todo[k].page!)) return todo[(k + 1) % todo.length]
+  const from = shownPages.length ? Math.min(...shownPages) : 0
+  return todo.find((c) => c.page! >= from) ?? todo[0]
+}
+
+export const LEVEL_LOOK: Record<CheckLevel, { label: string; bg: string; fg: string }> = {
+  fix: { label: 'Fix', bg: '#FCE8E6', fg: '#B3261E' },
+  check: { label: 'Check', bg: '#FFF4E5', fg: '#8A5300' },
+  note: { label: 'Note', bg: 'var(--bg-page)', fg: 'var(--text-secondary)' },
+}
+
+/** "2 to fix, 5 to check, 3 notes", or "Nothing to fix or check". */
+export function checkLine(list: CheckItem[]): string {
+  const c = checkCounts(list)
+  const parts = [c.fix ? `${c.fix} to fix` : null, c.check ? `${c.check} to check` : null, c.note ? plural(c.note, 'note') : null].filter(Boolean)
+  if (!c.fix && !c.check) return c.note ? `Nothing to fix or check (${plural(c.note, 'note')})` : 'Nothing to fix or check'
+  return parts.join(', ')
+}
+
+/** The print page's title, which Chrome offers as the PDF's file name: "Summer 2026 (Krista's family)"; the master is the title alone. */
+export const printTitle = (title: string, version: string | null) => (version ? `${title} (${version})` : title)
+
+// ── Counts and the print estimate ──
+
+export interface PrintCost {
+  /** pages x price_per_page + cover_price; null when neither price is set. */
+  total: number | null
+  perPage: number | null
+  cover: number | null
+}
+
+const priceOf = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/** The print estimate from the book's own prices (055); no price is built in. */
+export function printCost(pages: number, book: Pick<Book, 'price_per_page' | 'cover_price'>): PrintCost {
+  const perPage = priceOf(book.price_per_page)
+  const cover = priceOf(book.cover_price)
+  if (perPage === null && cover === null) return { total: null, perPage, cover }
+  return { total: Math.round(((perPage ?? 0) * pages + (cover ?? 0)) * 100) / 100, perPage, cover }
+}
+
+/** A price as it is typed: two decimals, no currency (the prices say what it is in). */
+export const money = (n: number) => n.toFixed(2)
+
+/** What a price field holds: a number of 0 or more with up to 2 decimals, '' for none, else undefined (not valid). */
+export function parsePrice(text: string): number | null | undefined {
+  const t = text.trim().replace(',', '.')
+  if (t === '') return null
+  if (!/^\d{1,8}(\.\d{0,2})?$/.test(t)) return undefined
+  return Math.round(Number(t) * 100) / 100
+}
+
+export interface VersionCount {
+  as: VersionId
+  name: string
+  pages: number
+  /** Photos that print (each once). */
+  photos: number
+  cost: PrintCost
+  fix: number
+  check: number
+}
+
+/** One row of the counts table. */
+export function versionCount(input: CheckInput, name: string): VersionCount {
+  const list = bookChecks(input)
+  const c = checkCounts(list)
+  const pages = input.pagination.pages.length
+  return {
+    as: input.as,
+    name,
+    pages,
+    photos: new Set(input.pagination.pages.flatMap((p) => p.photoIds)).size,
+    cost: printCost(pages, input.book),
+    fix: c.fix,
+    check: c.check,
+  }
+}
