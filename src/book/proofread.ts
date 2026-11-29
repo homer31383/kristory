@@ -1,4 +1,4 @@
-import type { Book, BookItem, BookLeftOut, BookPageBreak } from '../types'
+import type { Book, BookAudience, BookItem, BookItemAudienceText, BookLeftOut, BookPageBreak } from '../types'
 import type { ItemSectionView, ItemView } from './model'
 import type { BookPage } from './paginate'
 import type { BookItemPatch } from './itemWrites'
@@ -584,6 +584,57 @@ const headingFields = (item: BookItem) => ({
   heading_hide_date: item.heading_hide_date,
   heading_source_hash: item.heading_source_hash,
 })
+
+/** A fix while proofreading a version (Stage 4): also an audience's own wording, or its own text for a custom page (054). */
+export type VersionFixResult =
+  | FixResult
+  | { target: 'audience'; audienceId: string; patch: Partial<Record<(typeof BOOK_COLUMNS)[keyof typeof BOOK_COLUMNS], string>> }
+  | { target: 'item-text'; audienceId: string; itemId: string; next: { custom_title: string | null; custom_body: string | null } }
+
+/**
+ * The change a fix makes while proofreading a version of the book. Text the
+ * version has of its own (an audience's cover wording or dedication, its own
+ * title or text for a custom page) is changed there; everything else is the
+ * master's and is changed in the master, read from the master's book and item
+ * (so a version's hidden photos or cover choices never go into the master).
+ */
+export function versionFix(
+  source: ProofSource,
+  issue: Pick<ProofIssue, 'word' | 'start' | 'end' | 'nth'>,
+  repl: string,
+  ctx: {
+    master: Book
+    version: Book
+    masterView: ItemView | undefined
+    versionView: ItemView | undefined
+    audience: BookAudience | null
+    text: BookItemAudienceText | null
+    userId: string | null
+    now: string
+  },
+): VersionFixResult {
+  const base = { userId: ctx.userId, now: ctx.now }
+  if (source.kind === 'book') {
+    const col = source.field === 'backQuote' ? null : BOOK_COLUMNS[source.field]
+    if (col && ctx.audience && ctx.audience[col] != null) {
+      const r = fixFor(source, issue, repl, { ...base, book: ctx.version, view: undefined })
+      return r.target === 'book' ? { target: 'audience', audienceId: ctx.audience.id, patch: r.patch as Record<string, string> } : r
+    }
+    return fixFor(source, issue, repl, { ...base, book: ctx.master, view: undefined })
+  }
+  if ((source.kind === 'custom-title' || source.kind === 'body') && ctx.audience && ctx.text) {
+    const own = source.kind === 'custom-title' ? ctx.text.custom_title : ctx.text.custom_body
+    if (own != null) {
+      const r = fixFor(source, issue, repl, { ...base, book: ctx.version, view: ctx.versionView })
+      if (r.target !== 'item') return r
+      const next = { custom_title: ctx.text.custom_title, custom_body: ctx.text.custom_body }
+      if (source.kind === 'custom-title') next.custom_title = (r.patch.custom_title as string | undefined) ?? own
+      else next.custom_body = (r.patch.custom_body as string | undefined) ?? own
+      return { target: 'item-text', audienceId: ctx.audience.id, itemId: source.itemId, next }
+    }
+  }
+  return fixFor(source, issue, repl, { ...base, book: ctx.master, view: ctx.masterView })
+}
 
 /** The item's values for the columns a patch changes (to undo it). */
 export function undoPatch(item: BookItem, patch: BookItemPatch): BookItemPatch {

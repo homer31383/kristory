@@ -29,14 +29,17 @@ import { bookPhotoKeys } from '../faceCrop'
 import type { BookPhoto } from '../model'
 import type { Book, BookAudience, BookItem, BookPhotoRow } from '../../types'
 import type { PanelUndo } from './panelUndo'
+import { AudienceWording } from './VersionWording'
+import { hasOwnWording } from '../versions'
 
 /**
  * Audiences and photo tags in the Preview panel (053, Stage 3): the
  * Audiences view (add, rename, colour, order, delete), the Tag photos view
  * (every photo the book uses or holds, by day: select, filter, add or remove
  * an audience in one write) and "Who gets this page" in an item's In the
- * book section. Writes only the three book_*audiences tables; nothing here
- * changes what prints (Stage 4 builds the versions).
+ * book section. Writes only the book_*audience* tables. Preview as (Stage 4,
+ * src/book/versions.ts) shows each version; the master always prints
+ * everything.
  */
 
 const TAP = 44
@@ -111,9 +114,10 @@ export function AudiencesPanel({ book, onTagPhotos, onUndoable }: { book: Book; 
 
   return (
     <div data-panel-audiences>
-      <p className="text-xs mb-3" style={muted}>
-        Each audience gets its own version of this book. Tag photos for the audiences that should see them; a photo with no tag is for everyone. A
-        page can also be kept for some audiences only (In the book, in the page's editor).
+      <p className="text-xs mb-3" style={muted} data-audiences-help>
+        Each audience gets its own version of this book; Preview as in the toolbar shows it. A photo with no tag is for everyone and prints in every
+        version. A photo with tags prints in the master and only in the audiences it is tagged for, not in Everyone only or in other audiences. A
+        page can also be kept for some audiences only (Who gets this page, in the page's In the book).
       </p>
       <LoadProblem error={error} />
       <div className="rounded-xl p-3 mb-2 flex items-center gap-3" style={card} data-audience-row="everyone">
@@ -121,7 +125,7 @@ export function AudiencesPanel({ book, onTagPhotos, onUndoable }: { book: Book; 
         <div className="min-w-0">
           <div className="text-sm font-medium">Everyone</div>
           <div className="text-[11px]" style={muted}>
-            Every photo and page with no tag. Every version has them.
+            Every photo and page with no tag. Every version has them, and Everyone only has nothing else.
           </div>
         </div>
       </div>
@@ -129,6 +133,7 @@ export function AudiencesPanel({ book, onTagPhotos, onUndoable }: { book: Book; 
       {list.map((a, k) => (
         <AudienceRow
           key={a.id}
+          book={book}
           audience={a}
           list={list}
           first={k === 0}
@@ -177,6 +182,7 @@ export function AudiencesPanel({ book, onTagPhotos, onUndoable }: { book: Book; 
 }
 
 function AudienceRow({
+  book,
   audience,
   list,
   first,
@@ -190,6 +196,7 @@ function AudienceRow({
   onMove,
   onProblem,
 }: {
+  book?: Book
   audience: BookAudience
   list: BookAudience[]
   first: boolean
@@ -205,6 +212,7 @@ function AudienceRow({
 }) {
   const [text, setText] = useState(audience.name)
   const [colors, setColors] = useState(false)
+  const [wording, setWording] = useState(false)
   // A rename that arrives (a save, a refetch) replaces what the field shows.
   const [shownName, setShownName] = useState(audience.name)
   if (shownName !== audience.name) {
@@ -276,16 +284,25 @@ function AudienceRow({
           ))}
         </div>
       )}
-      <div className="flex items-center gap-2 mt-1 pl-1">
-        <span className="text-[11px] flex-1" style={muted} data-audience-use>
+      <div className="flex flex-wrap items-center gap-2 mt-1 pl-1">
+        <span className="text-[11px] flex-1 min-w-[8rem]" style={muted} data-audience-use>
           {used}
+          {hasOwnWording(audience) ? ' · own cover wording' : ''}
         </span>
+        <button onClick={() => setWording(!wording)} className={button} style={buttonStyle} aria-expanded={wording} data-audience-wording-toggle>
+          Cover and dedication
+        </button>
         {!confirming && (
           <button onClick={() => onConfirm(true)} disabled={busy} className={button} style={buttonStyle} data-audience-delete>
             Delete
           </button>
         )}
       </div>
+      {wording && book && (
+        <div className="mt-2 p-2 rounded-lg" style={{ background: 'var(--bg-page)' }}>
+          <AudienceWording book={book} audience={audience} />
+        </div>
+      )}
       {confirming && (
         <div className="mt-2 p-2 rounded-lg" style={{ background: 'var(--bg-page)' }} data-audience-delete-confirm>
           <p className="text-xs mb-2">

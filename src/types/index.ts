@@ -387,6 +387,13 @@ export interface Book {
    * the column is missing).
    */
   arrange_photos: boolean
+  /**
+   * The printer's page rule (054): blank pages are added at the end until the
+   * page count is a multiple of this (default 2, an even count, as before) and
+   * at least `page_min` (null: none). `page_limit` is the most pages.
+   */
+  page_multiple: number
+  page_min: number | null
   created_by: string | null
   created_at: string
   updated_at: string
@@ -440,6 +447,15 @@ export interface BookAudience {
   sort_order: number
   created_by: string | null
   created_at: string
+  /**
+   * This audience's own cover wording and dedication (054). Null or missing:
+   * the master's (book_books); empty text: this version prints nothing there.
+   */
+  cover_title?: string | null
+  subtitle?: string | null
+  byline?: string | null
+  cover_date_line?: string | null
+  dedication?: string | null
 }
 
 /** A photo tagged for an audience in one book (053): a journal photo or a book photo, never both. */
@@ -461,6 +477,18 @@ export interface BookItemAudience {
   item_id: string
   created_by: string | null
   created_at?: string
+}
+
+/** A custom page's own title and text in one audience's version (054). Null: the master's; empty text prints nothing. */
+export interface BookItemAudienceText {
+  id: string
+  book_id: string
+  audience_id: string
+  item_id: string
+  custom_title: string | null
+  custom_body: string | null
+  updated_by: string | null
+  updated_at?: string
 }
 
 /** One photo placed in a book item. Focal point is 0..1 on each axis. */

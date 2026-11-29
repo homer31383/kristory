@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import type { BookAudience, BookItem, BookItemAudience, BookLeftOut, BookPageBreak, BookPhotoAudience, BookPhotoSize } from '../types'
+import type { BookAudience, BookItem, BookItemAudience, BookItemAudienceText, BookLeftOut, BookPageBreak, BookPhotoAudience, BookPhotoSize } from '../types'
 import { supabase } from './supabase'
 import { getStorageUrl } from './helpers'
 import { getMediaUrl } from './media'
@@ -74,6 +74,7 @@ async function fetchData(onProgress: ProgressCallback) {
     bookAudiences,
     bookPhotoAudiences,
     bookItemAudiences,
+    bookItemAudienceText,
   ] = await Promise.all([
     fetchAll('users', '*', 'name'),
     fetchAll('journal_entries', '*', 'entry_date'),
@@ -115,6 +116,7 @@ async function fetchData(onProgress: ProgressCallback) {
     fetchAllOptional('book_audiences', '*', 'created_at'),
     fetchAllOptional('book_photo_audiences', '*', 'created_at'),
     fetchAllOptional('book_item_audiences', '*', 'created_at'),
+    fetchAllOptional('book_item_audience_text', '*', 'updated_at'),
   ])
 
   return {
@@ -126,7 +128,7 @@ async function fetchData(onProgress: ProgressCallback) {
     showerEvent, showerGuests, showerTasks, showerSchedule, showerHelpers, showerPhotos, showerMenu,
     journalMedia,
     books, bookItems, bookPhotos, bookDictionary, bookPhotoFaces,
-    bookAudiences, bookPhotoAudiences, bookItemAudiences,
+    bookAudiences, bookPhotoAudiences, bookItemAudiences, bookItemAudienceText,
   }
 }
 
@@ -379,6 +381,9 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       face_crops: b.face_crops ?? false,
       // 053: "Arrange photos to fit".
       arrange_photos: b.arrange_photos ?? false,
+      // 054: the printer's page rule (blank pages at the end up to a multiple of page_multiple, at least page_min).
+      page_multiple: b.page_multiple ?? 2,
+      page_min: b.page_min ?? null,
       // Photos that belong to the book, not the journal (037). Files are in
       // photos/ at their path, like journal photos.
       book_photos: raw.bookPhotos
@@ -522,6 +527,20 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
           name: a.name,
           color: a.color,
           sort_order: a.sort_order,
+          // 054: this audience's own cover wording and dedication (null: the master's; '' prints nothing).
+          cover_title: a.cover_title ?? null,
+          subtitle: a.subtitle ?? null,
+          byline: a.byline ?? null,
+          cover_date_line: a.cover_date_line ?? null,
+          dedication: a.dedication ?? null,
+          // 054: custom pages' own title and text in this audience's version, each page by its place in the book.
+          page_text: (raw.bookItemAudienceText as BookItemAudienceText[])
+            .filter((t) => t.audience_id === a.id)
+            .map((t) => {
+              const it = (raw.bookItems as BookItem[]).find((x) => x.id === t.item_id)
+              return it ? { sort_key: it.sort_key, custom_title: it.custom_title ?? null, own_title: t.custom_title, own_body: t.custom_body } : null
+            })
+            .filter(Boolean),
           photos: (raw.bookPhotoAudiences as BookPhotoAudience[])
             .filter((t) => t.audience_id === a.id)
             .map((t) => ({
@@ -1213,6 +1232,8 @@ CREATE TABLE IF NOT EXISTS book_books (
   auto_templates boolean NOT NULL DEFAULT false,
   face_crops boolean NOT NULL DEFAULT false,
   arrange_photos boolean NOT NULL DEFAULT false,
+  page_multiple integer NOT NULL DEFAULT 2 CONSTRAINT book_books_page_multiple CHECK (page_multiple BETWEEN 1 AND 24),
+  page_min integer CONSTRAINT book_books_page_min CHECK (page_min IS NULL OR page_min BETWEEN 1 AND 2000),
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -1350,6 +1371,16 @@ CREATE TABLE IF NOT EXISTS book_audiences (
   sort_order integer NOT NULL DEFAULT 0,
   created_by uuid REFERENCES users(id) ON DELETE SET NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
+  cover_title text,
+  subtitle text,
+  byline text,
+  cover_date_line text,
+  dedication text,
+  CONSTRAINT book_audiences_wording_length CHECK (
+    coalesce(char_length(cover_title), 0) <= 200 AND coalesce(char_length(subtitle), 0) <= 300
+    AND coalesce(char_length(byline), 0) <= 200 AND coalesce(char_length(cover_date_line), 0) <= 200
+    AND coalesce(char_length(dedication), 0) <= 2000
+  ),
   CONSTRAINT book_audiences_id_book_key UNIQUE (id, book_id),
   CONSTRAINT book_audiences_name CHECK (char_length(btrim(name)) BETWEEN 1 AND 60),
   CONSTRAINT book_audiences_color CHECK (color ~ '^#[0-9A-Fa-f]{6}$')
@@ -1403,6 +1434,30 @@ revoke truncate, references, trigger on public.book_item_audiences from authenti
 grant select, insert, update, delete on public.book_audiences to authenticated;
 grant select, insert, delete on public.book_photo_audiences to authenticated;
 grant select, insert, delete on public.book_item_audiences to authenticated;
+-- A custom page's own title and text in one audience's version (054). Null: the master's.
+CREATE TABLE IF NOT EXISTS book_item_audience_text (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  book_id uuid NOT NULL REFERENCES book_books(id) ON DELETE CASCADE,
+  audience_id uuid NOT NULL,
+  item_id uuid NOT NULL,
+  custom_title text,
+  custom_body text,
+  updated_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT book_item_audience_text_audience FOREIGN KEY (audience_id, book_id) REFERENCES book_audiences (id, book_id) ON DELETE CASCADE,
+  CONSTRAINT book_item_audience_text_item FOREIGN KEY (item_id, book_id) REFERENCES book_items (id, book_id) ON DELETE CASCADE,
+  CONSTRAINT book_item_audience_text_key UNIQUE (audience_id, item_id),
+  CONSTRAINT book_item_audience_text_some CHECK (custom_title IS NOT NULL OR custom_body IS NOT NULL),
+  CONSTRAINT book_item_audience_text_length CHECK (coalesce(char_length(custom_title), 0) <= 200 AND coalesce(char_length(custom_body), 0) <= 20000)
+);
+CREATE INDEX IF NOT EXISTS book_item_audience_text_book ON book_item_audience_text (book_id);
+CREATE INDEX IF NOT EXISTS book_item_audience_text_item ON book_item_audience_text (item_id);
+ALTER TABLE book_item_audience_text ENABLE ROW LEVEL SECURITY;
+CREATE POLICY household_only ON book_item_audience_text FOR ALL TO authenticated
+  USING (public.is_household()) WITH CHECK (public.is_household());
+revoke all on public.book_item_audience_text from anon, public;
+revoke truncate, references, trigger on public.book_item_audience_text from authenticated, anon, public;
+grant select, insert, update, delete on public.book_item_audience_text to authenticated;
 
 -- ============================================
 -- STORAGE BUCKET
@@ -1542,6 +1597,11 @@ a) MANUAL SQL APPROACH:
         (data.json each book's "audiences": photos by storage_path, book_photo
         true means a book_photos row; pages by sort_key, entry_date and
         custom_title)
+    30. book_item_audience_text (data.json each audience's "page_text":
+        the custom page by sort_key and custom_title; own_title and
+        own_body are its text in that audience's version). Each audience's
+        cover_title, subtitle, byline, cover_date_line and dedication go on
+        its book_audiences row in step 29
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

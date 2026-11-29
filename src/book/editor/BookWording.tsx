@@ -5,7 +5,8 @@ import { WordingFields } from '../WordingForm'
 import { wordingOf } from '../cover'
 import { bookDateLine } from '../layouts/cover'
 import { Section } from './parts'
-import type { Book } from '../../types'
+import type { Book, BookAudience } from '../../types'
+import { AudienceWording } from './VersionWording'
 
 const SAVE_MS = 700
 
@@ -27,9 +28,28 @@ function cleanWording(patch: Partial<BookWording>): Partial<BookWording> {
  * title, subtitle, byline, date line, author marks, dedication), saved to
  * book_books 700 ms after the last change and when the panel closes (last
  * save wins). It belongs to the whole book, not a page, so Revert page
- * edits does not cover it.
+ * edits does not cover it. Previewing as an audience (Stage 4), it edits
+ * that audience's own wording (054) instead; previewing as Everyone only, it
+ * edits the master's, and says so.
  */
-export function BookWordingPanel({ book }: { book: Book }) {
+export function BookWordingPanel({ book, audience, version }: { book: Book; audience?: BookAudience | null; version?: string | null }) {
+  if (audience) {
+    return (
+      <div className="space-y-4 min-w-0" data-panel-wording data-wording-audience={audience.id}>
+        <Section title={`Wording for ${audience.name}`} name="wording">
+          <p className="text-[11px] mb-3" style={{ color: 'var(--text-muted)' }}>
+            Previewing as {audience.name}. These replace the master's cover wording and dedication in {audience.name}'s version only. The author
+            marks and cover photos are the master's.
+          </p>
+          <AudienceWording key={audience.id} book={book} audience={audience} />
+        </Section>
+      </div>
+    )
+  }
+  return <MasterWording book={book} version={version ?? null} />
+}
+
+function MasterWording({ book, version }: { book: Book; version: string | null }) {
   const update = useUpdateBook()
   const [value, setValue] = useState<BookWording>(() => wordingOf(book))
   const pending = useRef<Partial<BookWording> | null>(null)
@@ -54,6 +74,12 @@ export function BookWordingPanel({ book }: { book: Book }) {
   return (
     <div className="space-y-4 min-w-0" data-panel-wording>
       <Section title="Book wording" name="wording">
+        {version && (
+          <p className="text-xs mb-2 rounded-lg px-3 py-2" style={{ background: 'var(--bg-card)', border: '1px solid var(--border-card)' }} data-wording-master-note>
+            Previewing as {version}, which uses the master's wording. A change here changes the master and every version without wording of its
+            own.
+          </p>
+        )}
         <p className="text-[11px] mb-3" style={{ color: 'var(--text-muted)' }}>
           Prints on the front and back cover, the title page and the dedication page. It belongs to the whole book, so Revert page edits does not
           change it.

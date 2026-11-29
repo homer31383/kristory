@@ -1,5 +1,5 @@
 import { format, parse } from 'date-fns'
-import type { BookAudience, BookItemAudience, BookPhotoAudience } from '../types'
+import type { BookAudience, BookItemAudience, BookItemAudienceText, BookPhotoAudience } from '../types'
 import { BOOK_PHOTO_PREFIX, bookPhotoKey, isBookPhotoId } from './model'
 
 /**
@@ -227,9 +227,22 @@ export function duplicateAudiences(
   itemId: (id: string) => string | null,
   userId: string | null,
   newId: () => string = () => crypto.randomUUID(),
-): { audiences: Omit<BookAudience, 'created_at'>[]; photos: BookPhotoAudience[]; items: BookItemAudience[] } {
+): { audiences: Omit<BookAudience, 'created_at'>[]; photos: BookPhotoAudience[]; items: BookItemAudience[]; ids: Map<string, string> } {
   const ids = new Map(audiences.map((a) => [a.id, newId()]))
-  const outAudiences = audiences.map((a) => ({ id: ids.get(a.id)!, book_id: copyId, name: a.name, color: a.color, sort_order: a.sort_order, created_by: userId }))
+  // The audience's own wording (054) comes along; before 054 the keys are missing and stay out of the insert.
+  const outAudiences = audiences.map((a) => ({
+    id: ids.get(a.id)!,
+    book_id: copyId,
+    name: a.name,
+    color: a.color,
+    sort_order: a.sort_order,
+    created_by: userId,
+    ...(a.cover_title !== undefined ? { cover_title: a.cover_title } : {}),
+    ...(a.subtitle !== undefined ? { subtitle: a.subtitle } : {}),
+    ...(a.byline !== undefined ? { byline: a.byline } : {}),
+    ...(a.cover_date_line !== undefined ? { cover_date_line: a.cover_date_line } : {}),
+    ...(a.dedication !== undefined ? { dedication: a.dedication } : {}),
+  }))
   const photos: BookPhotoAudience[] = []
   for (const r of photoRows) {
     const audience = ids.get(r.audience_id)
@@ -245,5 +258,24 @@ export function duplicateAudiences(
     if (!audience || !item) continue
     items.push({ id: newId(), book_id: copyId, audience_id: audience, item_id: item, created_by: userId })
   }
-  return { audiences: outAudiences, photos, items }
+  return { audiences: outAudiences, photos, items, ids }
+}
+
+/** Custom page text per audience (054) for a book's copy: the copy's audiences (`ids`) and items; rows with neither are left out. */
+export function duplicateItemTexts(
+  copyId: string,
+  rows: BookItemAudienceText[],
+  ids: Map<string, string>,
+  itemId: (id: string) => string | null,
+  userId: string | null,
+  newId: () => string = () => crypto.randomUUID(),
+): BookItemAudienceText[] {
+  const out: BookItemAudienceText[] = []
+  for (const r of rows) {
+    const audience = ids.get(r.audience_id)
+    const item = itemId(r.item_id)
+    if (!audience || !item || (r.custom_title == null && r.custom_body == null)) continue
+    out.push({ id: newId(), book_id: copyId, audience_id: audience, item_id: item, custom_title: r.custom_title, custom_body: r.custom_body, updated_by: userId })
+  }
+  return out
 }

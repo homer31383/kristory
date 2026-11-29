@@ -1,5 +1,5 @@
 import { format, parse } from 'date-fns'
-import type { Book, BookCombine, BookItem, BookPhotoSlot } from '../types'
+import type { Book, BookCombine, BookItem, BookPageLayout, BookPhotoSlot } from '../types'
 import {
   DPI_HARD,
   DPI_SOFT,
@@ -95,6 +95,11 @@ export interface QuietHalf {
 }
 
 export interface BookPage {
+  /**
+   * A version of the book (Stage 4) only: this page's layout was picked by hand in the master (locked), so it
+   * keeps it when photos drop out (they share the space). Never set on the master's pages.
+   */
+  locked?: boolean
   number: number
   side: 'left' | 'right'
   kind: PageKind
@@ -221,6 +226,36 @@ export interface Pagination {
   leftOutPhotos: Map<string, Set<string>>
   /** Combined days (051, src/book/combine.ts), by the group's lead: the days that print together, pages, overflow. */
   combined: Map<string, CombinedGroup>
+  /**
+   * The layouts chosen automatically with the page before in mind (chooseLayout), by page signature (the item,
+   * its part and the page's photos and words). A version of the book (Stage 4, src/book/versions.ts) gives a
+   * page with the same signature the same layout, so removing a page never changes the pages after it.
+   */
+  autoLayouts: Map<string, LayoutId>
+}
+
+/**
+ * Hints for laying out a version of the book (Stage 4, src/book/versions.ts) from the master's pages. With
+ * them, a page whose photos and words are the master's keeps the master's automatic layout, a page placed by
+ * hand keeps its layout while it can (photos that drop out share the space), and the master's later-page picks
+ * follow their photos to the page that holds them now, so a version never shows "Page layouts paused".
+ */
+export interface VersionHints {
+  keep: Map<string, LayoutId>
+  /** The master's later-page picks in force (043), by item: each with the photos of the page it is on. */
+  picks: Map<string, VersionPick[]>
+}
+export interface VersionPick {
+  seg: number
+  layout: string
+  photos: string[]
+}
+
+/** The page count the printer's page rule (054) asks for: at least `count` and `min`, a multiple of `multiple` (2 when unset). */
+export function pageTarget(count: number, multiple: number | null | undefined, min: number | null | undefined): number {
+  const m = Number.isFinite(multiple) && (multiple as number) >= 1 ? Math.min(24, Math.floor(multiple as number)) : 2
+  const base = Math.max(count, Number.isFinite(min) && (min as number) > 0 ? Math.floor(min as number) : 0)
+  return Math.ceil(base / m) * m
 }
 
 const LONG_TEXT_WORDS = 180
@@ -390,8 +425,15 @@ function badgesOf(blocks: PageBlock[], fallback: AuthorKey[]): AuthorKey[] {
   return set.length ? set : fallback
 }
 
-export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | null, fit?: FitFn | null): Pagination {
+export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | null, fit?: FitFn | null, version?: VersionHints | null): Pagination {
   const fitWords: FitFn = fit ?? estimateFit
+  // Automatic layouts chosen with the page before in mind, by page signature (a version keeps the master's).
+  const autoLayouts = new Map<string, LayoutId>()
+  const auto = (sig: string, choose: () => LayoutId): LayoutId => {
+    const layout = version?.keep.get(sig) ?? choose()
+    autoLayouts.set(sig, layout)
+    return layout
+  }
   // Edge safety (048) changes where things print, so the fitter measures every page with it.
   const edge = edgeSafety(book.edge_safety)
   // "Show time on all photos" (046); a photo's own show_time overrides it.
@@ -527,9 +569,11 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
           ? 'full-bleed'
           : pick
             ? pick.layout
-            : chooseLayout(
-                { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false, grids, fresh },
-                lastLayout(),
+            : auto(`${v.item.id}|photos|${chunk.map((p) => p.id).join(',')}`, () =>
+                chooseLayout(
+                  { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false, grids, fresh },
+                  lastLayout(),
+                ),
               )
       const n = LAYOUTS[next].slots.length
       const more = inOrder(rest.slice(0, n), pick?.order ?? null)
@@ -612,7 +656,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         wi: 0,
       }
       const words = remainingCount(cursor)
-      const override = k === 0 && isEntryLayout(firstPick) ? (firstPick as LayoutId) : null
+      // A version (Stage 4): a layout picked by hand is kept unless the page has no photo left for its photo slots.
+      const lostAll = !!version && part.photos.length === 0 && isEntryLayout(firstPick) && LAYOUTS[firstPick as LayoutId].slots.length > 0
+      const override = k === 0 && isEntryLayout(firstPick) && !lostAll ? (firstPick as LayoutId) : null
       const fullFirst = k === 0 && !!firstGroup?.full && part.photos.length === 1 && words === 0
       // With the photo templates on (052): a page of 2 or more photos and no words gets the template that crops them least.
       const shaped = !override && !fullFirst && fresh && words === 0 && part.photos.length >= 2 && !(first && k === 0 && v.milestone)
@@ -623,16 +669,18 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
           ? 'full-bleed'
           : pick
             ? pick.layout
-            : chooseLayout(
-                {
-                  photoCount: part.photos.length,
-                  portraitCount: part.photos.filter(isPortrait).length,
-                  words,
-                  milestone: first && k === 0 && !!v.milestone,
-                  grids: byHand,
-                  fresh,
-                },
-                lastLayout(),
+            : auto(`${v.item.id}|${S.seg}|${k}|${first ? 1 : 0}|${words}|${part.photos.map((p) => p.id).join(',')}`, () =>
+                chooseLayout(
+                  {
+                    photoCount: part.photos.length,
+                    portraitCount: part.photos.filter(isPortrait).length,
+                    words,
+                    milestone: first && k === 0 && !!v.milestone,
+                    grids: byHand,
+                    fresh,
+                  },
+                  lastLayout(),
+                ),
               ))
       const def = LAYOUTS[layout]
       const placed = inOrder(part.photos.slice(0, def.slots.length), pick?.order ?? null)
@@ -656,6 +704,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         milestone: first && k === 0 && v.milestone ? { title: v.milestone.title } : null,
         ...(shaped ? { autoTemplate: true } : {}),
         ...(pick?.arrange ? { arrange: pick.arrange } : {}),
+        ...(version && override ? { locked: true } : {}),
       })
       const firstStart = posOf(cursor)
       if (def.text === 'body' && firstPage.blocks.length) fillBody(firstPage, cursor, false, capOf(cursor))
@@ -719,13 +768,16 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         Object.assign(p, storedPage(p, order))
         delete p.arrange
         delete p.autoTemplate
+        if (version) p.locked = true
       }
-      const r = applyPageLayouts(v.item.page_layouts, segPages, S.seg, byHand)
+      // A version (Stage 4): the master's picks in force, each on the page that holds its photos now.
+      const list = version ? followPicks(version.picks.get(v.item.id) ?? [], v.item.page_layouts, segPages, S.seg) : v.item.page_layouts
+      const r = applyPageLayouts(list, segPages, S.seg, byHand)
       state.applied.push(...r.applied)
       state.paused.push(...r.paused)
     })
     const inForce = new Set(v.segments.map((S) => S.seg))
-    for (const pl of v.item.page_layouts ?? []) if (!inForce.has(pl.seg)) state.paused.push(pl)
+    if (!version) for (const pl of v.item.page_layouts ?? []) if (!inForce.has(pl.seg)) state.paused.push(pl)
     state.count = state.counts[0] ?? 0
     layoutsByItem.set(v.item.id, state)
   }
@@ -1152,7 +1204,10 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     placeEntry(v)
   }
 
-  if (pages.length % 2 === 1) push(blank())
+  // The printer's page rule (054): blank pages at the end up to a multiple of page_multiple (an even count by
+  // default, as before) and at least page_min.
+  const target = pageTarget(pages.length, book.page_multiple, book.page_min)
+  while (pages.length < target) push(blank())
 
   // Groups whose lead does not print, or prints inside another group: their days print on their own.
   for (const v of views) {
@@ -1194,7 +1249,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
   // An item that was not laid out on its own pages (a shared quiet page) uses none of its picks.
   for (const v of included) {
-    if (!layoutsByItem.has(v.item.id) && (v.item.page_layouts?.length ?? 0) > 0) {
+    if (!version && !layoutsByItem.has(v.item.id) && (v.item.page_layouts?.length ?? 0) > 0) {
       const count = pagesByItem.get(v.item.id)?.length ?? 0
       layoutsByItem.set(v.item.id, { count, counts: { 0: count }, applied: [], paused: [...v.item.page_layouts] })
     }
@@ -1213,7 +1268,27 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     leftOutWords,
     leftOutPhotos,
     combined,
+    autoLayouts,
   }
+}
+
+/**
+ * A version's later-page picks (Stage 4): each of the master's picks in force goes on the first later page of
+ * the segment that holds one of its photos now, counted against the segment's pages now; a pick whose photos
+ * are all gone is dropped (never paused). A later segment's first-page pick is kept as it is.
+ */
+export function followPicks(master: VersionPick[], own: BookPageLayout[] | null | undefined, segPages: BookPage[], seg: number): BookPageLayout[] {
+  const out: BookPageLayout[] = (own ?? []).filter((pl) => pl.seg === seg && pl.page === 0 && seg > 0)
+  const taken = new Set<number>()
+  for (const pick of master) {
+    if (pick.seg !== seg) continue
+    const want = new Set(pick.photos)
+    const j = segPages.findIndex((p, k) => k >= 1 && !taken.has(k) && p.photoIds.some((id) => want.has(id)))
+    if (j < 0) continue
+    taken.add(j)
+    out.push({ seg, page: j, layout: pick.layout, of: segPages.length })
+  }
+  return out
 }
 
 /** The soft flag for combined days whose text runs past one page (051), until Keep 2 pages. */

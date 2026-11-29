@@ -25,6 +25,7 @@ import { paginate, storedPage } from '../paginate'
 import { isPlacedByHand, onSlots, pageOf, withKeepOrder } from '../photoPages'
 import { ArrangeToFit } from './ArrangeToFit'
 import { WhoGetsThisPage } from './Audiences'
+import { useBookAudiences } from '../../hooks/useBookAudiences'
 import { dayLabel } from '../audiences'
 import { cleanText } from '../str'
 import { putBack } from '../removePhoto'
@@ -43,6 +44,8 @@ export { PageEditsBar } from './PageEdits'
 export { BookWordingPanel, PageNote } from './BookWording'
 export { SizeHandles } from './SizeHandles'
 export { AudiencesPanel, TaggingPanel } from './Audiences'
+export { VersionPanel } from './VersionPanel'
+import { LockToggle } from './VersionPanel'
 import { PhotoSizes } from './PhotoSizes'
 import { itemAllPages, leftOutNote, leftOutPhotoIds, reanchorLeftOut } from '../leaveOut'
 import { LeavePages } from './LeavePages'
@@ -153,6 +156,8 @@ export function ItemEditorPanel({
   const [textEdit, setTextEdit] = useState<{ itemId: string; sectionId: string; wasExpanded: boolean } | null>(null)
   // All templates: open for one page (item, part and page); a tap on another page closes it.
   const [templatesFor, setTemplatesFor] = useState<string | null>(null)
+  // Lock (Stage 4) only matters once the book has audiences, so versions to keep a layout in.
+  const { audiences } = useBookAudiences(book.id)
   if (!saved || !current) return null
   const flags = itemFlags(book, pagination, itemId, pages, current?.photo_sizes ?? [])
 
@@ -226,6 +231,8 @@ export function ItemEditorPanel({
     if (select) onSelect(select)
     onUndoable(undoFields(itemId, before, message))
   }
+  // Lock (Stage 4): the selected photo's page keeps its layout in every version of the book.
+  const lockRow = audiences.length > 0 && selPage && <LockToggle page={selPage} item={{ ...saved, ...current }} state={layoutState} draft={draft} onUndoable={onUndoable} />
   // "Arranged to fit" (053) and its "Keep my order" switch, for the selected photo's page.
   const arrangeRow = (
     <ArrangeToFit page={selPage} onKeep={(on) => selPage && setSlots(withKeepOrder(slots, selPage.photoIds, on))} />
@@ -496,7 +503,7 @@ export function ItemEditorPanel({
             value={laterPick}
             onChange={(id) => edit((f) => ({ ...f, page_layouts: setPageLayout(f.page_layouts, selSeg, pageIndex, id, segPages.length) }))}
             fits={fitsShown}
-            templates={<>{arrangeRow}{templatesButton}</>}
+            templates={<>{lockRow}{arrangeRow}{templatesButton}</>}
             gallery={gallery || undefined}
           >
             {mismatch}
@@ -523,7 +530,7 @@ export function ItemEditorPanel({
               )
             }
             fits={fitsShown}
-            templates={<>{arrangeRow}{templatesButton}</>}
+            templates={<>{lockRow}{arrangeRow}{templatesButton}</>}
             gallery={gallery || undefined}
           >
             {mismatch}

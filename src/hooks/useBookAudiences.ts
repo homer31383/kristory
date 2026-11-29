@@ -2,7 +2,7 @@ import { useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
 import { useUser } from './useUser'
-import type { BookAudience, BookItemAudience, BookPhotoAudience } from '../types'
+import type { BookAudience, BookItemAudience, BookItemAudienceText, BookPhotoAudience } from '../types'
 
 /**
  * Audiences, photo tags and page restrictions of one book (053, Stage 3).
@@ -13,7 +13,7 @@ import type { BookAudience, BookItemAudience, BookPhotoAudience } from '../types
 const PAGE = 1000
 const CHUNK = 200
 
-type Table = 'book_audiences' | 'book_photo_audiences' | 'book_item_audiences'
+type Table = 'book_audiences' | 'book_photo_audiences' | 'book_item_audiences' | 'book_item_audience_text'
 
 /** Every row of the table for the book, past PostgREST's row cap. */
 async function fetchForBook<T extends { book_id: string }>(table: Table, bookId: string): Promise<T[]> {
@@ -30,10 +30,12 @@ async function fetchForBook<T extends { book_id: string }>(table: Table, bookId:
 export const audiencesKey = (bookId: string) => ['book-audiences', bookId] as const
 export const photoTagsKey = (bookId: string) => ['book-photo-audiences', bookId] as const
 export const itemAudiencesKey = (bookId: string) => ['book-item-audiences', bookId] as const
+export const itemTextsKey = (bookId: string) => ['book-item-audience-text', bookId] as const
 
 export const fetchAudiences = (bookId: string) => fetchForBook<BookAudience>('book_audiences', bookId)
 export const fetchPhotoTags = (bookId: string) => fetchForBook<BookPhotoAudience>('book_photo_audiences', bookId)
 export const fetchItemAudiences = (bookId: string) => fetchForBook<BookItemAudience>('book_item_audiences', bookId)
+export const fetchItemTexts = (bookId: string) => fetchForBook<BookItemAudienceText>('book_item_audience_text', bookId)
 
 /** The book's audiences, photo tags and page restrictions. Before 053 the tables are missing: `error` says so and the lists are empty. */
 export function useBookAudiences(bookId: string | undefined) {
@@ -41,12 +43,17 @@ export function useBookAudiences(bookId: string | undefined) {
   const a = useQuery({ queryKey: audiencesKey(bookId ?? ''), queryFn: () => fetchAudiences(bookId!), ...opts })
   const p = useQuery({ queryKey: photoTagsKey(bookId ?? ''), queryFn: () => fetchPhotoTags(bookId!), ...opts })
   const i = useQuery({ queryKey: itemAudiencesKey(bookId ?? ''), queryFn: () => fetchItemAudiences(bookId!), ...opts })
+  // Custom page text per audience (054): missing before 054 runs, which leaves every version on the master's text.
+  const t = useQuery({ queryKey: itemTextsKey(bookId ?? ''), queryFn: () => fetchItemTexts(bookId!), ...opts })
   return {
     audiences: a.data ?? [],
     photoTags: p.data ?? [],
     itemAudiences: i.data ?? [],
+    itemTexts: t.data ?? [],
     loading: a.isLoading || p.isLoading || i.isLoading,
     error: (a.error ?? p.error ?? i.error) as { message?: string } | null,
+    /** The per-audience custom page text could not be read (before 054). */
+    textsError: t.error as { message?: string } | null,
   }
 }
 
@@ -92,6 +99,8 @@ export interface AudienceSnapshot {
   audience: BookAudience
   photos: BookPhotoAudience[]
   items: BookItemAudience[]
+  /** Its custom page text (054); empty before 054. */
+  texts: BookItemAudienceText[]
 }
 
 /** The writes behind the Audiences and Tag photos views. Each updates the cached lists at once, then reads them again. */
@@ -104,6 +113,7 @@ export function useAudienceWrites(bookId: string) {
     void qc.invalidateQueries({ queryKey: audiencesKey(bookId) })
     void qc.invalidateQueries({ queryKey: photoTagsKey(bookId) })
     void qc.invalidateQueries({ queryKey: itemAudiencesKey(bookId) })
+    void qc.invalidateQueries({ queryKey: itemTextsKey(bookId) })
   }, [qc, bookId])
   const patchCache = useCallback(<T,>(key: readonly unknown[], fn: (rows: T[]) => T[]) => qc.setQueryData<T[]>(key, (rows) => fn(rows ?? [])), [qc])
 
@@ -120,7 +130,7 @@ export function useAudienceWrites(bookId: string) {
   )
 
   const updateAudiences = useCallback(
-    async (patches: { id: string; name?: string; color?: string; sort_order?: number }[]) => {
+    async (patches: AudiencePatch[]) => {
       for (const { id, ...patch } of patches) {
         const { error } = await supabase.from('book_audiences').update(patch).eq('id', id)
         if (error) throw error
@@ -134,13 +144,19 @@ export function useAudienceWrites(bookId: string) {
   /** Deletes an audience (its tags and restrictions go with it, by cascade) and returns what it had, read fresh, for Undo. */
   const deleteAudience = useCallback(
     async (audience: BookAudience): Promise<AudienceSnapshot> => {
-      const [photos, items] = await Promise.all([fetchPhotoTags(bookId), fetchItemAudiences(bookId)])
-      const snap = { audience, photos: photos.filter((r) => r.audience_id === audience.id), items: items.filter((r) => r.audience_id === audience.id) }
+      const [photos, items, texts] = await Promise.all([fetchPhotoTags(bookId), fetchItemAudiences(bookId), fetchItemTexts(bookId).catch(() => [])])
+      const snap = {
+        audience,
+        photos: photos.filter((r) => r.audience_id === audience.id),
+        items: items.filter((r) => r.audience_id === audience.id),
+        texts: texts.filter((r) => r.audience_id === audience.id),
+      }
       const { error } = await supabase.from('book_audiences').delete().eq('id', audience.id)
       if (error) throw error
       patchCache<BookAudience>(audiencesKey(bookId), (rows) => rows.filter((r) => r.id !== audience.id))
       patchCache<BookPhotoAudience>(photoTagsKey(bookId), (rows) => rows.filter((r) => r.audience_id !== audience.id))
       patchCache<BookItemAudience>(itemAudiencesKey(bookId), (rows) => rows.filter((r) => r.audience_id !== audience.id))
+      patchCache<BookItemAudienceText>(itemTextsKey(bookId), (rows) => rows.filter((r) => r.audience_id !== audience.id))
       refresh()
       return snap
     },
@@ -160,6 +176,8 @@ export function useAudienceWrites(bookId: string) {
         for (const r of snap.photos) await insertPhotoTags([r]).catch(() => {})
         for (const r of snap.items) await insertItemAudiences([r]).catch(() => {})
       }
+      // Its custom page text, skipping any whose page has gone meanwhile.
+      for (const r of snap.texts ?? []) await supabase.from('book_item_audience_text').upsert(r, { onConflict: 'audience_id,item_id', ignoreDuplicates: true })
       refresh()
     },
     [refresh],
@@ -195,5 +213,51 @@ export function useAudienceWrites(bookId: string) {
     [bookId, patchCache, refresh],
   )
 
-  return { userId, createAudience, updateAudiences, deleteAudience, restoreAudience, addTags, removeTags, changeItemAudiences }
+  /**
+   * A custom page's own title and text for one audience (054): null fields are the master's. A row with both
+   * null is deleted. Returns the row as it was before (null: none), for Undo.
+   */
+  const setItemText = useCallback(
+    async (audienceId: string, itemId: string, next: { custom_title: string | null; custom_body: string | null }): Promise<BookItemAudienceText | null> => {
+      const rows = qc.getQueryData<BookItemAudienceText[]>(itemTextsKey(bookId)) ?? []
+      const before = rows.find((r) => r.audience_id === audienceId && r.item_id === itemId) ?? null
+      if (next.custom_title === null && next.custom_body === null) {
+        const { error } = await supabase.from('book_item_audience_text').delete().eq('audience_id', audienceId).eq('item_id', itemId)
+        if (error) throw error
+        patchCache<BookItemAudienceText>(itemTextsKey(bookId), (old) => old.filter((r) => !(r.audience_id === audienceId && r.item_id === itemId)))
+      } else {
+        const row = {
+          id: before?.id ?? crypto.randomUUID(),
+          book_id: bookId,
+          audience_id: audienceId,
+          item_id: itemId,
+          custom_title: next.custom_title,
+          custom_body: next.custom_body,
+          updated_by: userId,
+          updated_at: new Date().toISOString(),
+        }
+        const { error } = await supabase.from('book_item_audience_text').upsert(row, { onConflict: 'audience_id,item_id' })
+        if (error) throw error
+        patchCache<BookItemAudienceText>(itemTextsKey(bookId), (old) => [...old.filter((r) => !(r.audience_id === audienceId && r.item_id === itemId)), row])
+      }
+      refresh()
+      return before
+    },
+    [qc, bookId, userId, patchCache, refresh],
+  )
+
+  return { userId, createAudience, updateAudiences, deleteAudience, restoreAudience, addTags, removeTags, changeItemAudiences, setItemText }
+}
+
+/** What an audience row can be updated with: its name, colour and order (053), its wording overrides (054). */
+export interface AudiencePatch {
+  id: string
+  name?: string
+  color?: string
+  sort_order?: number
+  cover_title?: string | null
+  subtitle?: string | null
+  byline?: string | null
+  cover_date_line?: string | null
+  dedication?: string | null
 }

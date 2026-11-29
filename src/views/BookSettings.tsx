@@ -15,6 +15,7 @@ import { FaceFinder } from '../book/FaceFinder'
 import { bookPhotoKeys } from '../book/faceCrop'
 import { edgeSafety, type EdgeSafety } from '../book/edge'
 import { switchesToInclude } from '../book/newBookPlan'
+import { pageTarget } from '../book/paginate'
 import type { Book, BookAuthors } from '../types'
 
 const inputStyle = {
@@ -67,6 +68,11 @@ function SettingsForm({
   const [entryPick, setEntryPick] = useState<Book['entry_source'] | null>(null)
   const [authors, setAuthors] = useState<BookAuthors>(book.include_authors)
   const [pageLimit, setPageLimit] = useState(book.page_limit)
+  // The printer's page rule (054): a multiple and a minimum; blank pages are added at the end to meet them.
+  const savedMultiple = book.page_multiple ?? 2
+  const savedMin = book.page_min ?? null
+  const [pageMultiple, setPageMultiple] = useState(savedMultiple)
+  const [pageMin, setPageMin] = useState<number | null>(savedMin)
   const [wording, setWording] = useState<BookWording>(() => wordingOf(book))
   const [photoTimes, setPhotoTimes] = useState(!!book.show_photo_times)
   // Edge safety (048): saved with the form; the previews show it as chosen.
@@ -129,6 +135,16 @@ function SettingsForm({
   const showEntries = rangeOk || !!(book.date_from && book.date_to)
 
   const laidOut = pagination.pagination
+  // Pages before the rule's blanks (the blanks the book adds at the end), and what the rule as typed would make.
+  const content = useMemo(() => {
+    const list = laidOut?.pages ?? []
+    let n = list.length
+    while (n > 0 && list[n - 1].kind === 'blank') n--
+    return n
+  }, [laidOut])
+  const multipleOk = Number.isInteger(pageMultiple) && pageMultiple >= 1 && pageMultiple <= 24
+  const minOk = pageMin === null || (Number.isInteger(pageMin) && pageMin >= 1 && pageMin <= 2000)
+  const ruled = pageTarget(content, multipleOk ? pageMultiple : savedMultiple, minOk ? pageMin : savedMin)
   const preview = useMemo(() => {
     if (!coverData) return null
     const drawn = buildCoverData({ ...book, cover_choice: withCoverPhotos(book.cover_choice, coverPick) }, views, allPhotos, laidOut ?? undefined)
@@ -145,6 +161,9 @@ function SettingsForm({
           title: title.trim() || book.title,
           include_authors: authors,
           page_limit: pageLimit > 0 ? pageLimit : book.page_limit,
+          // Sent only when changed, so a save works before 054 runs while the rule is untouched.
+          ...(multipleOk && pageMultiple !== savedMultiple ? { page_multiple: pageMultiple } : {}),
+          ...(minOk && pageMin !== savedMin ? { page_min: pageMin } : {}),
           ...(book.trip_id || !rangeOk ? {} : { date_from: dateFrom, date_to: dateTo }),
           ...(entrySource !== book.entry_source ? { entry_source: entrySource } : {}),
           cover_title: wording.cover_title?.trim() || null,
@@ -255,6 +274,49 @@ function SettingsForm({
           <label className="text-xs" style={{ color: 'var(--text-secondary)' }}>Page limit</label>
           <input type="number" min={2} step={2} value={pageLimit} onChange={(e) => setPageLimit(Number(e.target.value) || 0)} className="w-24 rounded-lg border p-2 text-sm" style={inputStyle} />
           <span className="text-xs ml-auto" style={{ color: 'var(--text-muted)' }}>{book.trim_size.replace('x', ' x ')} in</span>
+        </div>
+        <div className="rounded-lg border p-3 space-y-2" style={{ borderColor: 'var(--border-card)' }} data-page-rule>
+          <div className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>Printer's page rule</div>
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            The page counts your printer accepts. Blank pages are added at the end of the book (and of every version) to meet it. The page limit above
+            is the most pages.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs" style={{ color: 'var(--text-secondary)' }} htmlFor="page-multiple">Pages in multiples of</label>
+            <input
+              id="page-multiple"
+              type="number"
+              min={1}
+              max={24}
+              value={pageMultiple}
+              onChange={(e) => setPageMultiple(Math.floor(Number(e.target.value)) || 0)}
+              className="w-20 rounded-lg border p-2 text-sm"
+              style={inputStyle}
+              data-page-multiple
+            />
+            <label className="text-xs ml-2" style={{ color: 'var(--text-secondary)' }} htmlFor="page-min">At least</label>
+            <input
+              id="page-min"
+              type="number"
+              min={1}
+              max={2000}
+              value={pageMin ?? ''}
+              placeholder="none"
+              onChange={(e) => setPageMin(e.target.value === '' ? null : Math.floor(Number(e.target.value)) || null)}
+              className="w-20 rounded-lg border p-2 text-sm"
+              style={inputStyle}
+              data-page-min
+            />
+            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>pages</span>
+          </div>
+          {!multipleOk && <p className="text-[11px]" style={{ color: '#B23A35' }}>The multiple is a whole number from 1 to 24.</p>}
+          {!minOk && <p className="text-[11px]" style={{ color: '#B23A35' }}>The minimum is a whole number from 1 to 2000, or empty for none.</p>}
+          {laidOut && (
+            <p className="text-[11px]" style={{ color: ruled > pageLimit ? '#B23A35' : 'var(--text-muted)' }} data-page-rule-line>
+              {`${content} pages of content, ${ruled} with the rule (${ruled - content === 0 ? 'no blank pages added' : `${ruled - content} blank ${ruled - content === 1 ? 'page' : 'pages'} at the end`}).`}
+              {ruled > pageLimit ? ` That is ${ruled - pageLimit} over the page limit.` : ''}
+            </p>
+          )}
         </div>
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           A wider range adds the new days to the book. A narrower one hides days outside it but keeps their choices.

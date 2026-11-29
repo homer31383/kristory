@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
-import { fetchAudiences, fetchItemAudiences, fetchPhotoTags } from './useBookAudiences'
-import { duplicateAudiences } from '../book/audiences'
+import { fetchAudiences, fetchItemAudiences, fetchItemTexts, fetchPhotoTags } from './useBookAudiences'
+import { duplicateAudiences, duplicateItemTexts } from '../book/audiences'
 import { getStorageUrl, preparePhotoUpload, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY, resizeImageSized, thumbPathFor } from '../lib/helpers'
 import { useUser } from './useUser'
 import { duplicateItemRow, writeItemPatch, type BookItemPatch } from '../book/itemWrites'
@@ -343,6 +343,13 @@ export function useDuplicateBook() {
         }
         for (const part of chunk(copied.items, 200)) {
           const { error: e } = await supabase.from('book_item_audiences').insert(part)
+          if (e) throw e
+        }
+        // Each audience's own custom page text (054); before 054 the table is missing and there is none to copy.
+        const texts = await fetchItemTexts(sourceId).catch(() => [])
+        const copiedTexts = duplicateItemTexts(copy.id, texts, copied.ids, (id) => newIds.get(id) ?? null, user?.id ?? null)
+        for (const part of chunk(copiedTexts, 200)) {
+          const { error: e } = await supabase.from('book_item_audience_text').insert(part)
           if (e) throw e
         }
       } catch (err) {

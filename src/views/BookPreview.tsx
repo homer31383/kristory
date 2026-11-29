@@ -24,6 +24,8 @@ import { regionOf, selectorsFor, targetFor, type Attrs, type PanelTarget } from 
 import { lazyRetry } from '../lib/lazyRetry'
 import { SafeLine } from '../book/SafeLine'
 import { leftOutCount } from '../book/leaveOut'
+import { useBookAudiences } from '../hooks/useBookAudiences'
+import { buildVersion, EVERYONE, knownVersion, MASTER, versionChoices, type AudienceData } from '../book/versions'
 
 // The edit panel (photo selector, crop, layout, caption, text) loads only when a page is edited.
 const ItemEditorPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.ItemEditorPanel })))
@@ -35,6 +37,8 @@ const PageNote = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((
 // Audiences and Tag photos (053): the panel's views for the book's audiences and photo tags.
 const AudiencesPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.AudiencesPanel })))
 const TaggingPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.TaggingPanel })))
+// Previewing a version (Stage 4): the panel with layout and photo edits blocked.
+const VersionPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.VersionPanel })))
 const SizeHandles = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.SizeHandles })))
 // The Left out area (050): loads only when it is shown.
 const LeftOutArea = lazyRetry(() => import('../book/LeftOutArea').then((m) => ({ default: m.LeftOutArea })))
@@ -137,6 +141,10 @@ interface Drag {
  * Accept page edits and Revert page edits (usePageEdits) sit in a bar at the
  * bottom of the panel when docked or expanded, and in the header on the
  * phone's half sheet; "Edited since opened" shows under the panel's title.
+ * Preview as (Stage 4, ?as=everyone or an audience id; session only, never
+ * written) shows a version of the book (src/book/versions.ts): its own pages,
+ * numbers and cover. In a version layout and photo edits are blocked (the
+ * panel is VersionPanel), and a locked page missing photos shows a marker.
  */
 export default function BookPreview() {
   const { bookId = '' } = useParams<{ bookId: string }>()
@@ -151,6 +159,8 @@ export default function BookPreview() {
   const [selected, setSelected] = useState<string | null>(() => params.get('photo'))
   // Review's "Combine these days" (051): ?combine=<ids> opens the panel's preview of those days on one page.
   const [combinePick, setCombinePick] = useState<string[] | null>(() => params.get('combine')?.split(',').filter(Boolean) ?? null)
+  // Preview as (Stage 4): 'everyone', an audience id, or null for the master. Session only (and ?as=), never written.
+  const [asParam, setAsParam] = useState<string | null>(() => params.get('as'))
   // The panel's other views, for pages that are not an item's (Book wording, a note).
   const [special, setSpecial] = useState<Exclude<PanelTarget, { view: 'item' }> | null>(null)
   // A section to scroll to and highlight once the panel shows it.
@@ -185,10 +195,25 @@ export default function BookPreview() {
   const showPanelUndo = useCallback((u: PanelUndo) => setPanelUndo((prev) => ({ ...u, seq: (prev?.seq ?? 0) + 1 })), [])
   // Reverting the page's edits replaces an older Undo.
   if (edits.undo && panelUndo) setPanelUndo(null)
-  const { book, isLoading, error, items, views, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured, bookTrip } = useBookPagination(
-    bookId,
-    draft.structural,
+  const { book, isLoading, error, items, views, viewById, pagination, coverData, photoById, entryById, bookPhotos, measured, bookTrip, milestoneByEntry } =
+    useBookPagination(bookId, draft.structural)
+  // The version shown (Stage 4): built from the master's data every time, never written.
+  const aud = useBookAudiences(bookId)
+  const audData = useMemo<AudienceData>(
+    () => ({ audiences: aud.audiences, photoTags: aud.photoTags, itemAudiences: aud.itemAudiences, itemTexts: aud.itemTexts }),
+    [aud.audiences, aud.photoTags, aud.itemAudiences, aud.itemTexts],
   )
+  const as = knownVersion(asParam, aud.audiences)
+  const setAs = (id: string) => setAsParam(id === MASTER ? null : id)
+  const version = useMemo(
+    () =>
+      as !== MASTER && book && items && pagination
+        ? buildVersion({ book, items, views, pagination, entryById, photoById, milestoneByEntry, bookTrip, fit }, as, audData)
+        : null,
+    [as, book, items, views, pagination, entryById, photoById, milestoneByEntry, bookTrip, fit, audData],
+  )
+  const shown = version?.pagination ?? pagination
+  const shownCover = version?.cover ?? coverData
   // The whole book with items changed (the layout picker's preview of a pick before it is applied, combined days' preview).
   const paginateWith = useCallback(
     (changed: BookItem | BookItem[]) => {
@@ -207,15 +232,15 @@ export default function BookPreview() {
 
   // The edited item's pages carry its unsaved crops and photo sizes (049); nothing repaginates during a drag.
   const pages = useMemo(() => {
-    if (!pagination) return []
-    if (!editingId) return pagination.pages
-    const mine = new Set(pagination.pagesByItem.get(editingId) ?? [])
-    return pagination.pages.map((p) => (mine.has(p.number) ? applyCrops(applySizes(p, draft.sizes, fit?.room), draft.crops) : p))
-  }, [pagination, editingId, draft.crops, draft.sizes, fit])
+    if (!shown) return []
+    if (!editingId) return shown.pages
+    const mine = new Set(shown.pagesByItem.get(editingId) ?? [])
+    return shown.pages.map((p) => (mine.has(p.number) ? applyCrops(applySizes(p, draft.sizes, fit?.room), draft.crops) : p))
+  }, [shown, editingId, draft.crops, draft.sizes, fit])
 
   const spreads = useMemo<Slot[][]>(() => {
-    if (!pagination || !coverData) return []
-    const { cover, style } = coverData
+    if (!shown || !shownCover) return []
+    const { cover, style } = shownCover
     const front: Slot = { key: 'front', label: 'Front cover', node: <BookCoverView which="front" style={style} cover={cover} />, page: null }
     const back: Slot = { key: 'back', label: 'Back cover', node: <BookCoverView which="back" style={style} cover={cover} />, page: null }
     const pageSlots: Slot[] = pages.map((p) => ({ key: `p${p.number}`, label: String(p.number), node: <BookPageView page={p} cover={cover} />, page: p }))
@@ -225,10 +250,11 @@ export default function BookPreview() {
     for (let i = 1; i < pageSlots.length; i += 2) out.push([pageSlots[i], pageSlots[i + 1] ?? null])
     out.push([back, null])
     return out
-  }, [pagination, coverData, wide, pages])
+  }, [shown, shownCover, wide, pages])
 
-  // The Left out area (050) comes after the back cover, as one more step, when anything is left out. Screen only.
-  const leftCount = leftOutCount(views, pagination)
+  // The Left out area (050) comes after the back cover, as one more step, when anything is left out. Screen only;
+  // not while previewing a version (it lists the master's).
+  const leftCount = version ? 0 : leftOutCount(views, pagination)
   const areaAt = leftCount > 0 && spreads.length > 0 ? spreads.length : -1
   const last = Math.max(0, areaAt >= 0 ? areaAt : spreads.length - 1)
   const at = Math.min(index, last)
@@ -267,8 +293,8 @@ export default function BookPreview() {
   })
   useEffect(() => {
     const id = jumpTo.current
-    if (!id || !pagination) return
-    const first = pagination.pagesByItem.get(id)?.[0]
+    if (!id || !shown) return
+    const first = shown.pagesByItem.get(id)?.[0]
     if (first == null) return
     jumpTo.current = null
     const i = spreadOf(first)
@@ -283,8 +309,10 @@ export default function BookPreview() {
     if (inArea) next.set('left', '1')
     else if (shownPage) next.set('page', String(shownPage))
     if (editingId) next.set('edit', editingId)
+    // A version stays in the URL (while the audiences load too, so a reload keeps it).
+    if (asParam && (as !== MASTER || aud.loading)) next.set('as', asParam)
     if (next.toString() !== params.toString()) setParams(next, { replace: true })
-  }, [shownPage, editingId, params, setParams, inArea])
+  }, [shownPage, editingId, params, setParams, inArea, asParam, as, aud.loading])
 
   const go = (d: number) => setIndex(Math.max(0, Math.min(last, at + d)))
   const open = (itemId: string, photoId: string | null = null) => {
@@ -392,6 +420,8 @@ export default function BookPreview() {
       open(owner, photoId)
       return
     }
+    // A version blocks photo edits (Stage 4): no crop drag.
+    if (version) return
     const photo = photoById.get(photoId)
     const px = photo ? photoPixels(photo) : null
     if (!px) return
@@ -474,18 +504,39 @@ export default function BookPreview() {
   const editTitle =
     (editItem?.kind === 'custom' && draft.current?.custom_title?.trim()) ||
     (editDay ? format(parse(editDay, 'yyyy-MM-dd', new Date()), 'EEE, MMM d, yyyy') : editItem?.kind === 'custom' ? 'Custom page' : 'Entry')
-  const editPages = editingId ? pagination?.pagesByItem.get(editingId) ?? [] : []
+  const editPages = editingId ? shown?.pagesByItem.get(editingId) ?? [] : []
   const sibPage = editPages.length ? pages[editPages[0] - 1] : undefined
   const siblings = sibPage?.itemIds ?? []
   // The items on the edited page: Entry 1 and 2 on a Two quiet days page, Day 1 to 4 on a combined page (051, numbered
   // by the group's days, so a day whose text starts on the next page keeps its number), where a photo page that joins
   // a day is "Photos".
-  const dayIds = sibPage?.layout === 'combined-days' ? (groupOf(pagination?.combined, siblings[0] ?? '')?.days ?? (sibPage.quiet ?? []).map((h) => h.itemId)) : null
+  const dayIds = sibPage?.layout === 'combined-days' ? (groupOf(shown?.combined, siblings[0] ?? '')?.days ?? (sibPage.quiet ?? []).map((h) => h.itemId)) : null
   const siblingButtons = siblings.map((id, k) => (
     <button key={id} onClick={() => open(id)} className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer" style={{ borderColor: id === editingId ? 'var(--accent)' : 'var(--border-card)' }}>
       {dayIds ? (dayIds.includes(id) ? `Day ${dayIds.indexOf(id) + 1}` : 'Photos') : `Entry ${k + 1}`}
     </button>
   ))
+
+  // Preview as (Stage 4): Master, Everyone only, or one audience; shown once the book has audiences.
+  const choices = versionChoices(aud.audiences)
+  const versionSelect = choices.length > 1 && (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, flexShrink: 0 }}>
+      <span style={{ opacity: 0.75, whiteSpace: 'nowrap' }}>Preview as</span>
+      <select
+        value={as}
+        onChange={(e) => setAs(e.target.value)}
+        data-preview-as
+        title="Show the book as one audience gets it. Never changes the book."
+        style={{ ...chip(as !== MASTER), minHeight: wide ? 28 : 44, maxWidth: wide ? 180 : 220, paddingRight: 8 }}
+      >
+        {choices.map((c) => (
+          <option key={c.id} value={c.id} style={{ color: '#14204A', background: '#fff' }}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
 
   const order = views.map((v) => v.item.id)
   const at_ = editingId ? order.indexOf(editingId) : -1
@@ -509,11 +560,12 @@ export default function BookPreview() {
         {/* The title gives way (ellipsis) before the row wraps, so a phone keeps one toolbar row. */}
         <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 10 }}>
           <strong style={{ fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{book.title}</strong>
-          <span style={{ fontSize: 12, opacity: 0.7, whiteSpace: 'nowrap', flexShrink: 0 }}>
-            {pagination?.pages.length ?? 0} pages{measured ? '' : ', estimating'}
+          <span style={{ fontSize: 12, opacity: 0.7, whiteSpace: 'nowrap', flexShrink: 0 }} data-page-count>
+            {shown?.pages.length ?? 0} pages{measured ? '' : ', estimating'}
           </span>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
+          {wide && versionSelect}
           <button
             onClick={() => setSafeLine(!safeLine)}
             style={chip(safeLine)}
@@ -565,6 +617,8 @@ export default function BookPreview() {
           </button>
         </div>
       </div>
+      {/* A phone keeps the toolbar to one row: Preview as gets a row of its own, only when the book has audiences. */}
+      {!wide && !mini && versionSelect && <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '0 16px 8px' }}>{versionSelect}</div>}
 
       <div
         ref={stageRef}
@@ -623,6 +677,8 @@ export default function BookPreview() {
                   <div key={s?.key ?? `empty-${i}`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
                     <div
                       className="bk-preview-page"
+                      data-page-number={s?.page?.number}
+                      data-page-layout={s?.page?.layout}
                       onPointerDown={(e) => onPagePointerDown(e, s?.page ?? null, i)}
                       onPointerMove={onPagePointerMove}
                       onPointerUp={(e) => onPageTap(e, s)}
@@ -632,6 +688,7 @@ export default function BookPreview() {
                       }}
                       onPointerEnter={() => setFocusSlot(i)}
                       style={{
+                        position: 'relative',
                         width: PAGE_PX * scale,
                         height: PAGE_PX * scale,
                         overflow: 'hidden',
@@ -642,7 +699,7 @@ export default function BookPreview() {
                         <div style={{ position: 'relative', width: PAGE_PX, height: PAGE_PX, transform: `scale(${scale})`, transformOrigin: '0 0' }}>
                           {s.node}
                           {safeLine && <SafeLine side={s.page?.side ?? null} />}
-                          {sizeHandles && !mini && s.page && editingId && s.page.itemIds.length === 1 && s.page.itemIds[0] === editingId && draft.current && (
+                          {sizeHandles && !mini && !version && s.page && editingId && s.page.itemIds.length === 1 && s.page.itemIds[0] === editingId && draft.current && (
                             <Suspense fallback={null}>
                               <SizeHandles
                                 book={book}
@@ -656,6 +713,27 @@ export default function BookPreview() {
                           )}
                         </div>
                       )}
+                      {/* Screen only: a locked page that prints fewer photos in this version (they share the space). */}
+                      {version && s?.page && version.gaps.has(s.page.number) && (
+                        <div
+                          data-locked-gap={s.page.number}
+                          style={{ position: 'absolute', top: 6, right: 6, pointerEvents: 'none', maxWidth: 'calc(100% - 12px)' }}
+                        >
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              background: 'rgba(20,32,74,0.9)',
+                              color: '#F2E8D5',
+                              fontSize: 11,
+                              padding: '3px 9px',
+                              borderRadius: 999,
+                              boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
+                            }}
+                          >
+                            Locked · {version.gaps.get(s.page.number)!.missing} not in this version
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div style={{ height: EDIT_ROW - 6, display: mini ? 'none' : 'flex', alignItems: 'center' }}>
                       {target && (
@@ -667,7 +745,7 @@ export default function BookPreview() {
                           style={{ ...chip(isEditing), padding: '3px 10px', fontSize: 11 }}
                           title="Edit this page (E)"
                         >
-                          {isEditing ? 'Editing' : 'Edit this page'}
+                          {version ? (isEditing ? 'Open' : 'This page') : isEditing ? 'Editing' : 'Edit this page'}
                         </button>
                       )}
                     </div>
@@ -782,19 +860,30 @@ export default function BookPreview() {
           Done
         </button>
       </div>
+      {version && (
+        <div className="px-4 py-1.5 text-[11px] border-b" style={{ borderColor: 'var(--border-card)', background: 'var(--bg-card)' }} data-version-label>
+          Previewing as <strong>{version.name}</strong>
+          {special?.view === 'wording' || special?.view === 'audiences' || special?.view === 'tagging' ? '' : ' · layout and photo edits blocked'}
+        </div>
+      )}
       {!special && siblings.length > 2 && (
         // Three or four combined days (051): their buttons get a row of their own, so the title keeps its room.
         <div className="flex flex-wrap gap-1.5 px-4 py-2 border-b" style={{ borderColor: 'var(--border-card)' }} data-day-row>
           {siblingButtons}
         </div>
       )}
-      {editing && !docked && !expanded && pageEditsBar('header')}
+      {editing && !version && !docked && !expanded && pageEditsBar('header')}
       <div ref={panelBody} data-panel-body style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16 }}>
         <BookThemeContext.Provider value={bookTheme(book.theme)}>
           <Suspense fallback={<p className="text-sm" style={{ color: 'var(--text-secondary)' }}>Loading the editor...</p>}>
             {special ? (
               special.view === 'wording' ? (
-                <BookWordingPanel book={book} />
+                <BookWordingPanel
+                  key={as}
+                  book={book}
+                  audience={aud.audiences.find((a) => a.id === as) ?? null}
+                  version={as === EVERYONE ? 'Everyone only' : null}
+                />
               ) : special.view === 'audiences' ? (
                 <AudiencesPanel book={book} onTagPhotos={() => openView('tagging')} onUndoable={showPanelUndo} />
               ) : special.view === 'tagging' ? (
@@ -809,6 +898,24 @@ export default function BookPreview() {
               ) : (
                 <PageNote kind={special.kind} title={special.title} page={special.page} />
               )
+            ) : editingId && version && draft.saved && draft.current ? (
+              <VersionPanel
+                book={book}
+                as={as}
+                name={version.name}
+                item={{ ...draft.saved, ...draft.current }}
+                masterView={viewById.get(editingId)}
+                masterPages={(pagination?.pagesByItem.get(editingId) ?? []).map((n) => pagination!.pages[n - 1]).filter(Boolean)}
+                versionPages={(version.pagination.pagesByItem.get(editingId) ?? []).map((n) => version.pagination.pages[n - 1]).filter(Boolean)}
+                state={pagination?.layoutsByItem.get(editingId)}
+                gaps={version.gaps}
+                photoById={photoById}
+                draft={draft}
+                title={editTitle}
+                onMaster={() => setAs(MASTER)}
+                onUndoable={showPanelUndo}
+                onOpenAudiences={() => openView('audiences')}
+              />
             ) : editingId ? (
               <ItemEditorPanel
                 expanded={expanded}
@@ -852,7 +959,7 @@ export default function BookPreview() {
           </Suspense>
         </BookThemeContext.Provider>
       </div>
-      {editing && (docked || expanded) && pageEditsBar('footer')}
+      {editing && !version && (docked || expanded) && pageEditsBar('footer')}
     </div>
   )
 
