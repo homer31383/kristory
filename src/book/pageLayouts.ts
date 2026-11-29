@@ -67,9 +67,11 @@ export function pageTakes(page: BookPage | undefined, layout: string): boolean {
 /**
  * Applies an item's picks to its pages (one segment, in order; the pages are
  * changed in place) and reports which ones were paused. Page 0 is never
- * touched here (layout_override covers it).
+ * touched here (layout_override covers it). `byHand` is called on a page
+ * before it takes a pick: a layout picked by hand prints the photos in the
+ * stored order, never arranged to fit (053).
  */
-export function applyPageLayouts(list: BookPageLayout[] | null | undefined, pages: BookPage[], seg = 0): PageLayoutState {
+export function applyPageLayouts(list: BookPageLayout[] | null | undefined, pages: BookPage[], seg = 0, byHand?: (page: BookPage) => void): PageLayoutState {
   const state: PageLayoutState = { count: pages.length, counts: { [seg]: pages.length }, applied: [], paused: [] }
   for (const pl of list ?? []) {
     if (pl.seg !== seg) continue
@@ -80,6 +82,7 @@ export function applyPageLayouts(list: BookPageLayout[] | null | undefined, page
     }
     const page = pages[pl.page]
     if (pl.page >= 1 && pl.of === pages.length && pageTakes(page, pl.layout)) {
+      byHand?.(page)
       page.layout = pl.layout as LayoutId
       state.applied.push(pl)
     } else {

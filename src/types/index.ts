@@ -379,6 +379,14 @@ export interface Book {
    * column is missing).
    */
   face_crops: boolean
+  /**
+   * "Arrange photos to fit" (053): a page that gets a photo template
+   * automatically may print its photos in the order that crops them least
+   * (src/book/templateChoice.ts). The stored order never changes. New books
+   * start with it on; books from before 053 have it off (read as off while
+   * the column is missing).
+   */
+  arrange_photos: boolean
   created_by: string | null
   created_at: string
   updated_at: string
@@ -470,6 +478,12 @@ export interface BookPhotoSlot {
    * page carries it; the page is placed by hand first.
    */
   out?: boolean
+  /**
+   * "Keep my order" (053, no migration for the mark): a page with "Arrange
+   * photos to fit" on prints this photo's page in the stored order. Every
+   * photo of the page carries it; one is enough to keep the page's order.
+   */
+  keep_order?: boolean
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */

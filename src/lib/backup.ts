@@ -370,6 +370,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       // 052: "Use the new templates automatically" and "Center crops on faces".
       auto_templates: b.auto_templates ?? false,
       face_crops: b.face_crops ?? false,
+      // 053: "Arrange photos to fit".
+      arrange_photos: b.arrange_photos ?? false,
       // Photos that belong to the book, not the journal (037). Files are in
       // photos/ at their path, like journal photos.
       book_photos: raw.bookPhotos
@@ -423,6 +425,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             off: slot.off,
             // On a photo page left out of the printed book (050), laid out in its place.
             out: slot.out,
+            // "Keep my order" (053): its page prints in the stored order, not arranged to fit.
+            keep_order: slot.keep_order,
           })),
           hidden_text: (i.hidden_text ?? []).map((r: any) => ({
             author: sectionAuthorById.get(r.section_id) ?? null,
@@ -1176,6 +1180,7 @@ CREATE TABLE IF NOT EXISTS book_books (
   edge_safety text NOT NULL DEFAULT 'off' CHECK (edge_safety IN ('off', 'safe', 'strict')),
   auto_templates boolean NOT NULL DEFAULT false,
   face_crops boolean NOT NULL DEFAULT false,
+  arrange_photos boolean NOT NULL DEFAULT false,
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()

@@ -91,6 +91,31 @@ export function materialize(slots: BookPhotoSlot[], pages: BookPage[]): BookPhot
 
 const indexOf = (slots: BookPhotoSlot[], photoId: string) => slots.findIndex((s) => s.photo_id === photoId)
 
+/** "Keep my order" (053) on or off for the photos `ids` (one page's): the mark on every one of them, or on none. */
+export function withKeepOrder(slots: BookPhotoSlot[], ids: string[], on: boolean): BookPhotoSlot[] {
+  const set = new Set(ids)
+  return slots.map((s) => {
+    if (!set.has(s.photo_id)) return s
+    const next = { ...s }
+    if (on) next.keep_order = true
+    else delete next.keep_order
+    return next
+  })
+}
+
+/**
+ * A page's photo ids in the stored order of `slots`. A page that "Arrange
+ * photos to fit" (053) laid out prints them in another order; every edit
+ * that splits or moves photos works on the stored order.
+ */
+export function storedOrder(ids: string[], slots: BookPhotoSlot[]): string[] {
+  const at = (id: string) => {
+    const k = indexOf(slots, id)
+    return k < 0 ? Infinity : k
+  }
+  return [...ids].sort((a, b) => at(a) - at(b))
+}
+
 /**
  * The photo pages (page numbers of `placed`, slots placed by hand) whose page
  * is left out of the book (050): a photo page marked `out`, or a first page

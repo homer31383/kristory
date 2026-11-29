@@ -21,8 +21,9 @@ import type { ItemDraft } from './useItemDraft'
 import { PageTools } from './PageTools'
 import { PageLayoutPicker, PausedLayoutsBanner } from './PageLayouts'
 import { isPhotoOnlyPage, pageLayoutAt, setPageLayout } from '../pageLayouts'
-import { paginate } from '../paginate'
-import { isPlacedByHand, onSlots, pageOf } from '../photoPages'
+import { paginate, storedPage } from '../paginate'
+import { isPlacedByHand, onSlots, pageOf, withKeepOrder } from '../photoPages'
+import { ArrangeToFit } from './ArrangeToFit'
 import { putBack } from '../removePhoto'
 import { RemovePhoto } from './RemovePhoto'
 import { LayoutMismatch } from './LayoutChoice'
@@ -218,6 +219,10 @@ export function ItemEditorPanel({
     if (select) onSelect(select)
     onUndoable(undoFields(itemId, before, message))
   }
+  // "Arranged to fit" (053) and its "Keep my order" switch, for the selected photo's page.
+  const arrangeRow = (
+    <ArrangeToFit page={selPage} onKeep={(on) => selPage && setSlots(withKeepOrder(slots, selPage.photoIds, on))} />
+  )
   const templatesKey = `${itemId}:${target.seg}:${target.page}`
   const galleryOpen = templatesFor === templatesKey && targetIds.length > 0
   const templatesButton =
@@ -474,7 +479,7 @@ export function ItemEditorPanel({
           </Section>
         ) : laterPage ? (
           <PageLayoutPicker
-            page={laterPage}
+            page={storedPage(laterPage, slots.map((s) => s.photo_id))}
             auto={autoPage}
             index={pageIndex}
             count={segPages.length}
@@ -484,7 +489,7 @@ export function ItemEditorPanel({
             value={laterPick}
             onChange={(id) => edit((f) => ({ ...f, page_layouts: setPageLayout(f.page_layouts, selSeg, pageIndex, id, segPages.length) }))}
             fits={fitsShown}
-            templates={templatesButton}
+            templates={<>{arrangeRow}{templatesButton}</>}
             gallery={gallery || undefined}
           >
             {mismatch}
@@ -511,7 +516,7 @@ export function ItemEditorPanel({
               )
             }
             fits={fitsShown}
-            templates={templatesButton}
+            templates={<>{arrangeRow}{templatesButton}</>}
             gallery={gallery || undefined}
           >
             {mismatch}

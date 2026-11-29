@@ -158,7 +158,7 @@ export function useBook(bookId: string | undefined) {
 
 export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' | 'include_authors' | 'trim_size' | 'page_limit'> &
   Partial<BookWording> &
-  Partial<Pick<Book, 'entry_source' | 'edge_safety' | 'auto_templates' | 'face_crops'>>
+  Partial<Pick<Book, 'entry_source' | 'edge_safety' | 'auto_templates' | 'face_crops' | 'arrange_photos'>>
 
 /**
  * The words a book prints on its covers, title page and dedication (036),
@@ -176,7 +176,7 @@ export async function createBookWithDrafts(input: NewBook, userId: string | null
     .from('book_books')
     // New books start with Safe margins (Edge safety, 048), the photo templates on photo pages and crops centered on faces (052);
     // books from before keep Off, and both off.
-    .insert({ edge_safety: NEW_BOOK_EDGE, auto_templates: true, face_crops: true, ...input, created_by: userId })
+    .insert({ edge_safety: NEW_BOOK_EDGE, auto_templates: true, face_crops: true, arrange_photos: true, ...input, created_by: userId })
     .select()
     .single()
   if (error) throw error

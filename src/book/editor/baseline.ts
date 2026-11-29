@@ -416,6 +416,8 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
   let captions = 0
   let times = 0
   let bleeds = 0
+  let keptOn = 0
+  let keptOff = 0
   let takenOff = 0
   let putBack = 0
   // Photo pages left out or added back (050), counted by page.
@@ -442,6 +444,10 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     if ((s.caption ?? '') !== (t.caption ?? '') || (s.show_time ?? null) !== (t.show_time ?? null)) captions++
     if ((s.time ?? null) !== (t.time ?? null)) times++
     if (!!s.bleed !== !!t.bleed) bleeds++
+    if (!!s.keep_order !== !!t.keep_order) {
+      if (t.keep_order) keptOn++
+      else keptOff++
+    }
   }
   const parts = [
     added && `${plural(added, 'photo')} added`,
@@ -455,6 +461,8 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     captions && plural(captions, 'caption'),
     times && `${plural(times, 'time')} set`,
     bleeds && `${plural(bleeds, 'bleed mark')} changed`,
+    keptOn && 'Keep my order turned on',
+    keptOff && 'Keep my order turned off',
   ].filter(Boolean) as string[]
   return parts.length ? parts.join(', ') : null
 }

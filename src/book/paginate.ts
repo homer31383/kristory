@@ -36,7 +36,7 @@ import { cmpPos, inLeftOut, rangeAt, stopsOf, type TextPos } from './leftOutRang
 import { apartGroup, runFrom, tripsInForce, type CombinedGroup, type CombinedPhoto } from './combine'
 import { bandCap, combinedRectsPx, lookOf, type CombinedLook } from './combinedLook'
 import { focalOf, type FaceBox } from './faceCrop'
-import { AUTO_CROP_LIMIT, bestTemplate, facesShow, type SlotScore } from './templateChoice'
+import { AUTO_CROP_LIMIT, bestArrangement, bestTemplate, facesShow, type SlotScore } from './templateChoice'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -136,6 +136,13 @@ export interface BookPage {
    * AUTO_CROP_LIMIT gets the crop flag (elsewhere CROP_SOFT).
    */
   autoTemplate?: boolean
+  /**
+   * "Arrange photos to fit" (053), on a page with autoTemplate: 'arranged'
+   * when its photos print in another order than the stored one (photos and
+   * photoIds are in the printed order), 'kept' when "Keep my order" is on for
+   * the page. Missing: the stored order and nothing to say.
+   */
+  arrange?: 'arranged' | 'kept'
   /** The item's segment this page belongs to (044, page breaks; 0 without breaks). */
   seg?: number
   /** The page's position within its segment, 0 based (per-page layouts key on it, 043). */
@@ -391,6 +398,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   const bookTimes = !!book.show_photo_times
   // "Use the new templates automatically" (052): pages of photos with no words get a photo template.
   const fresh = !!book.auto_templates
+  // "Arrange photos to fit" (053): only with the photo templates on.
+  const arrangeOn = fresh && !!book.arrange_photos
   // Initial badges only for 'badge_colors'; the other settings print none.
   const withBadges = authorMarks(book.author_marks) === 'badge_colors'
   const badgesFor = (blocks: PageBlock[], fallback: AuthorKey[]) => (withBadges ? badgesOf(blocks, fallback) : [])
@@ -486,13 +495,22 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // The title of the last custom chapter divider, used as the folio label after it.
   let customChapter: string | null = null
 
-  // A photo template for these photos (2 or more; the first 6 print): the one that crops them least where they print (templateChoice.ts).
-  const templateFor = (v: ItemView, photos: BookPhoto[]): LayoutId => {
+  // A photo template for these photos (2 or more; the first 6 print): the one that crops them least where they print
+  // (templateChoice.ts). With "Arrange photos to fit" (053) the photos may change slots, unless "Keep my order" is on
+  // for one of them; `order` is then where each goes, and `arrange` what the page says in the panel.
+  const templateFor = (v: ItemView, photos: BookPhoto[]): { layout: LayoutId; order: number[] | null; arrange?: 'arranged' | 'kept' } => {
     const k = Math.min(photos.length, MAX_PAGE_PHOTOS)
     const placed = photos.slice(0, k).map((p) => slotFor(v, p, bookTimes))
     const side = nextSide()
-    return bestTemplate(templatesFor(k, placed.filter((p) => isPortrait(p.photo)).length), (layout) => slotScores(book, layout, placed, side, edge))
+    const templates = templatesFor(k, placed.filter((p) => isPortrait(p.photo)).length)
+    if (!arrangeOn) return { layout: bestTemplate(templates, (layout) => slotScores(book, layout, placed, side, edge)), order: null }
+    const kept = photos.slice(0, k).some((p) => v.photos.find((q) => q.photo.id === p.id)?.slot.keep_order)
+    if (kept) return { layout: bestTemplate(templates, (layout) => slotScores(book, layout, placed, side, edge)), order: null, arrange: 'kept' }
+    const got = bestArrangement(templates, k, (layout, photo, slot) => slotScoreAt(book, layout, placed[photo], slot, k, side, edge))
+    return got.order ? { ...got, arrange: 'arranged' } : got
   }
+  /** `photos` in the arranged order (its first `order.length`), else as they are. */
+  const inOrder = <T,>(photos: T[], order: number[] | null): T[] => (order ? [...order.map((i) => photos[i]), ...photos.slice(order.length)] : photos)
 
   // Photo pages of up to `max` photos (layouts chosen as for any page); `full` forces one full photo.
   const photoPages = (photos: BookPhoto[], v: ItemView, base: PageBase, badges: AuthorKey[], grids: boolean, full: boolean) => {
@@ -503,22 +521,24 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       // Up to 6 photos a page when placed by hand or with the photo templates on (052), else 4 as before.
       const chunk = rest.slice(0, grids || fresh ? MAX_PAGE_PHOTOS : 4)
       const shaped = !(full && rest.length === 1) && fresh && chunk.length >= 2
+      const pick = shaped ? templateFor(v, chunk) : null
       const next: LayoutId =
         full && rest.length === 1
           ? 'full-bleed'
-          : shaped
-            ? templateFor(v, chunk)
+          : pick
+            ? pick.layout
             : chooseLayout(
                 { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false, grids, fresh },
                 lastLayout(),
               )
       const n = LAYOUTS[next].slots.length
-      const more = rest.slice(0, n)
+      const more = inOrder(rest.slice(0, n), pick?.order ?? null)
       ;(more.length > 0 && more.every((p) => out.has(p.id)) ? pushOut : push)({
         ...base,
         kind: 'continued',
         layout: next,
         ...(shaped ? { autoTemplate: true } : {}),
+        ...(pick?.arrange ? { arrange: pick.arrange } : {}),
         photoIds: more.map((p) => p.id),
         photos: more.map((p) => slotFor(v, p, bookTimes)),
         blocks: [],
@@ -596,12 +616,13 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       const fullFirst = k === 0 && !!firstGroup?.full && part.photos.length === 1 && words === 0
       // With the photo templates on (052): a page of 2 or more photos and no words gets the template that crops them least.
       const shaped = !override && !fullFirst && fresh && words === 0 && part.photos.length >= 2 && !(first && k === 0 && v.milestone)
+      const pick = shaped ? templateFor(v, part.photos) : null
       const layout: LayoutId =
         override ??
         (fullFirst
           ? 'full-bleed'
-          : shaped
-            ? templateFor(v, part.photos)
+          : pick
+            ? pick.layout
             : chooseLayout(
                 {
                   photoCount: part.photos.length,
@@ -614,7 +635,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
                 lastLayout(),
               ))
       const def = LAYOUTS[layout]
-      const placed = part.photos.slice(0, def.slots.length)
+      const placed = inOrder(part.photos.slice(0, def.slots.length), pick?.order ?? null)
       const rest = part.photos.slice(def.slots.length)
       const partBadges = badgesFor(remainingBlocks(cursor), entryBadges)
       lastBadges = partBadges
@@ -634,6 +655,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         dropCap: layout === 'text-day' && k === 0 && first,
         milestone: first && k === 0 && v.milestone ? { title: v.milestone.title } : null,
         ...(shaped ? { autoTemplate: true } : {}),
+        ...(pick?.arrange ? { arrange: pick.arrange } : {}),
       })
       const firstStart = posOf(cursor)
       if (def.text === 'body' && firstPage.blocks.length) fillBody(firstPage, cursor, false, capOf(cursor))
@@ -691,7 +713,14 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         p.segPage = k
       })
       state.counts[S.seg] = segPages.length
-      const r = applyPageLayouts(v.item.page_layouts, segPages, S.seg)
+      // A layout picked by hand for a later page is not automatic: the stored order, and the crop flag at its usual share.
+      const order = v.photos.map((x) => x.photo.id)
+      const byHand = (p: BookPage) => {
+        Object.assign(p, storedPage(p, order))
+        delete p.arrange
+        delete p.autoTemplate
+      }
+      const r = applyPageLayouts(v.item.page_layouts, segPages, S.seg, byHand)
       state.applied.push(...r.applied)
       state.paused.push(...r.paused)
     })
@@ -1322,6 +1351,25 @@ export function slotScores(book: Book, layout: LayoutId, photos: PagePhoto[], si
     const facesCut = !!p.face && !facesShow(p.face, visibleRegion(px, inches, f.focalX, f.focalY, p.zoom))
     return { lost, facesCut }
   })
+}
+
+/** The page with its photos in the stored order `order` (photo ids) when it was arranged to fit (053); else the page itself. */
+export function storedPage(p: BookPage, order: string[]): BookPage {
+  if (p.arrange !== 'arranged') return p
+  const at = new Map(order.map((id, k) => [id, k]))
+  const pairs = p.photoIds.map((id, k) => ({ id, photo: p.photos[k] })).sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0))
+  return { ...p, photoIds: pairs.map((x) => x.id), photos: pairs.map((x) => x.photo) }
+}
+
+/**
+ * How one photo prints in slot `slot` of a template holding `n` photos (for
+ * "Arrange photos to fit", 053): slotScores() of a page with this photo in
+ * that slot. A slot's size reads only its own photo (its caption line), so
+ * the other places can hold the same photo.
+ */
+export function slotScoreAt(book: Book, layout: LayoutId, photo: PagePhoto, slot: number, n: number, side: 'left' | 'right', edge: EdgeSafety): SlotScore {
+  const photos = Array.from({ length: n }, () => photo)
+  return slotScores(book, layout, photos, side, edge)[slot]
 }
 
 /** The share of a photo the crop flag starts at on this page: AUTO_CROP_LIMIT on a photo template picked by shape, else CROP_SOFT. */

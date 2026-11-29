@@ -74,6 +74,8 @@ function SettingsForm({
   // Photo layouts (052): the photo templates on photo pages, and crops centered on faces; saved with the form.
   const [autoTemplates, setAutoTemplates] = useState(!!book.auto_templates)
   const [faceCrops, setFaceCrops] = useState(!!book.face_crops)
+  // "Arrange photos to fit" (053): only with the photo templates on.
+  const [arrange, setArrange] = useState(!!book.arrange_photos)
   // Every photo this book uses or holds (its items' photos, kept off a page or not, and its photo tray), for Find faces.
   const bookPhotoList = useMemo(
     () => bookPhotoKeys(pagination.items, bookPhotos).map((k) => photoById.get(k)).filter((p): p is BookPhoto => !!p),
@@ -156,6 +158,7 @@ function SettingsForm({
           edge_safety: edge,
           auto_templates: autoTemplates,
           face_crops: faceCrops,
+          arrange_photos: arrange,
         },
       },
       {
@@ -309,6 +312,26 @@ function SettingsForm({
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Pages of photos with no words get one of the photo templates (2 to 6 photos), picked by how many photos there are and their shapes. Pages
           with words do not change. Off, pages are laid out as before. Every template is in the editor's layout picker either way.
+        </p>
+        <label
+          className="flex items-center gap-2 text-sm cursor-pointer pt-2"
+          style={{ color: autoTemplates ? 'var(--text-primary)' : 'var(--text-muted)', minHeight: 44 }}
+        >
+          <input
+            type="checkbox"
+            checked={arrange}
+            disabled={!autoTemplates}
+            onChange={(e) => setArrange(e.target.checked)}
+            className="w-4 h-4"
+            style={{ accentColor: 'var(--accent)' }}
+            data-arrange-photos
+          />
+          Arrange photos to fit
+        </label>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          On a page that gets a template automatically, the photos may change places on the page so each is cropped as little as possible. The
+          order you gave them does not change, and a page can keep it with "Keep my order" in the editor.
+          {!autoTemplates && ' Works with "Use the new templates automatically".'}
         </p>
         <label className="flex items-center gap-2 text-sm cursor-pointer pt-2" style={{ color: 'var(--text-primary)', minHeight: 44 }}>
           <input type="checkbox" checked={faceCrops} onChange={(e) => setFaceCrops(e.target.checked)} className="w-4 h-4" style={{ accentColor: 'var(--accent)' }} data-face-crops />

@@ -4,7 +4,7 @@ import { segOf, sortBySeg } from './breaks'
 import { heroIdFor, type ItemView } from './model'
 import { dpiFlag, photoReadings, type BookPage } from './paginate'
 import { firstPageOptions, pageInSeg, photoPageOptions, setPageLayout } from './pageLayouts'
-import { isPlacedByHand, materialize, normalize, onSlots, slotGroups, splitAt } from './photoPages'
+import { isPlacedByHand, materialize, normalize, onSlots, slotGroups, splitAt, storedOrder } from './photoPages'
 import { designRectsPx, pagePhotoPx, type EdgeSafety, type PageSide } from './edge'
 import { isResizable, NOT_RESIZABLE, sizedRects, withEmpty, type EmptySlots } from './sizes'
 
@@ -112,7 +112,8 @@ const LATER_PAGE_LAYOUTS = ENTRY_LAYOUTS.filter((id) => id !== 'milestone' && !M
  * the photos it prints. `pages` are the item's pages in order.
  */
 export function targetPhotos(slots: BookPhotoSlot[], pages: BookPage[], t: PickTarget, partWords: number): string[] {
-  if (t.page > 0) return pageInSeg(pages, t.seg, t.page)?.photoIds ?? []
+  // In the stored order: a page arranged to fit (053) prints them in another.
+  if (t.page > 0) return storedOrder(pageInSeg(pages, t.seg, t.page)?.photoIds ?? [], slots)
   const mine = onSlots(slots).filter((s) => segOf(s) === t.seg)
   if (!isPlacedByHand(mine)) return mine.map((s) => s.photo_id)
   const groups = slotGroups(mine)
@@ -190,7 +191,8 @@ export function stagePick(f: PickFields, pages: BookPage[], t: PickTarget, ids: 
 }
 
 const partPages = (pages: BookPage[], seg: number) => pages.filter((p) => (p.seg ?? 0) === seg)
-const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
+// The same photos, in any order (a page arranged to fit, 053, prints them in another order).
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x))
 
 /**
  * Picks for the part's later pages (043) moved with their photos: a pick in

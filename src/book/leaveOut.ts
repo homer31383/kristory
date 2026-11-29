@@ -1,7 +1,7 @@
 import type { BookItem, BookLeftOut, BookPageBreak, BookPhotoSlot } from '../types'
 import { inSeg, makeBreak, reanchorBreaks } from './breaks'
 import { heroIdFor } from './model'
-import { materialize, onSlots, pageOf, splitAt } from './photoPages'
+import { materialize, onSlots, pageOf, splitAt, storedOrder } from './photoPages'
 import type { BookPage, Pagination } from './paginate'
 import { cmpPos, rangeAt, resolveAnchor, resolveLeftOut, type TextPos } from './leftOutRanges'
 
@@ -113,7 +113,7 @@ export function leaveOutPage(f: LeaveFields, sections: Texts, pages: BookPage[],
   }
   // A photo page: placed by hand from where it prints, made a page of its own, its photos marked out.
   const seg = page.seg ?? 0
-  const ids = page.photoIds
+  const ids = storedOrder(page.photoIds, f.photo_ids)
   const segPages = pages.filter((p) => (p.seg ?? 0) === seg)
   const next = inSeg(f.photo_ids, seg, (mine) => {
     let s = materialize(mine, segPages)
