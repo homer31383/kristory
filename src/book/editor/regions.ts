@@ -68,6 +68,8 @@ export type ItemSection =
   | 'custom'
   | 'custom-title'
   | 'custom-body'
+  /** Days on this page (051): space on a combined page. */
+  | 'combine'
 
 export type PanelTarget =
   | { view: 'item'; itemId: string; section: ItemSection; sectionId?: string; photoId: string | null }
@@ -90,7 +92,7 @@ export interface ItemInfo {
  * author's text (a custom page's to its fields), heading to Heading (a
  * custom page's title to its fields), page caption to Page caption (that
  * part), the folio to Position in the book, anything else to Layout (that
- * page). Null when the page's item is not known.
+ * page), or on a combined page (051) to Days on this page. Null when the page's item is not known.
  */
 export function targetFor(
   cover: 'front' | 'back' | null,
@@ -139,6 +141,7 @@ export function targetFor(
     case 'empty-slot':
       return to('empty-slots', { photoId: here })
     default:
+      if (page.layout === 'combined-days') return to('combine')
       return it.chapter ? to('custom') : to('layout', { photoId: here })
   }
 }

@@ -41,6 +41,7 @@ export { SizeHandles } from './SizeHandles'
 import { PhotoSizes } from './PhotoSizes'
 import { itemAllPages, leftOutNote, leftOutPhotoIds, reanchorLeftOut } from '../leaveOut'
 import { LeavePages } from './LeavePages'
+import { CombineDays } from './CombineDays'
 import { applySizes, withEmpty } from '../sizes'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
@@ -81,6 +82,8 @@ export function ItemEditorPanel({
   onSizeHandles,
   onUndoable,
   paginateWith,
+  combinePick,
+  onCombinePickDone,
   onScreen = [],
   onShowPage,
 }: {
@@ -114,8 +117,11 @@ export function ItemEditorPanel({
   onSizeHandles: (on: boolean) => void
   /** An Undo the preview shows outside the panel (Remove from this page, the x on a photo, a layout pick). */
   onUndoable: (undo: PanelUndo) => void
-  /** The whole book with this item changed (a layout pick's preview before it is applied). */
-  paginateWith: (item: BookItem) => Pagination | null
+  /** The whole book with these items changed (a layout pick's preview before it is applied, combined days' preview). */
+  paginateWith: (item: BookItem | BookItem[]) => Pagination | null
+  /** Days to preview combining when the panel opens (Review's "Combine these days", 051). */
+  combinePick?: string[] | null
+  onCombinePickDone?: () => void
   /** Page numbers on the spread shown now (Pages outlines them). */
   onScreen?: number[]
   /** Turns the spread to a printed page (a tap on a page in Pages). */
@@ -180,6 +186,8 @@ export function ItemEditorPanel({
   const segPages = pages.filter((p) => (p.seg ?? 0) === selSeg)
   const segmented = (view?.segments.length ?? 1) > 1
   const pageIndex = selPage?.segPage ?? 0
+  // Combined days (051): the day's first page is a combined page, whose layout is the group's.
+  const onCombined = pages[0]?.layout === 'combined-days'
   const laterPage = pageIndex >= 1 && segPages[pageIndex] && isPhotoOnlyPage(segPages[pageIndex]) ? segPages[pageIndex] : null
   const laterPick = laterPage ? pageLayoutAt(layoutState, selSeg, pageIndex)?.layout ?? null : null
   const autoPage = (() => {
@@ -446,7 +454,13 @@ export function ItemEditorPanel({
       )}
 
       {view && !isChapter && (
-        laterPage ? (
+        onCombined ? (
+          <Section title="Layout" name="layout">
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }} data-combined-layout-note>
+              This day shares a combined page (Days on this page). Its own layout is kept for when the days are separated.
+            </p>
+          </Section>
+        ) : laterPage ? (
           <PageLayoutPicker
             page={laterPage}
             auto={autoPage}
@@ -542,6 +556,22 @@ export function ItemEditorPanel({
           custom={isCustom}
           onShowPage={onShowPage}
           onUndoable={onUndoable}
+        />
+      )}
+
+      {view && !isChapter && (
+        <CombineDays
+          itemId={itemId}
+          book={book}
+          views={views}
+          pagination={pagination}
+          draft={draft}
+          cover={cover}
+          paginateWith={paginateWith}
+          onUndoable={onUndoable}
+          onOpenItem={onOpenItem}
+          pick={combinePick}
+          onPickDone={onCombinePickDone}
         />
       )}
 

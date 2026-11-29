@@ -558,6 +558,18 @@ export type BookItemKind = 'entry' | 'custom'
 export type BookCustomStyle = 'page' | 'chapter'
 export type BookCustomAuthor = 'chris' | 'krista' | 'both' | 'none'
 
+/**
+ * 051: a group of consecutive days printed together, on its first day's row.
+ * `with`: the days after it, as item ids. `overflow` 'continue': the text runs onto
+ * more pages by choice (no flag). `photos` and `layout` are for the photo layout to come.
+ */
+export interface BookCombine {
+  with: string[]
+  overflow?: 'continue' | null
+  photos?: { item: string; photo: string }[]
+  layout?: string | null
+}
+
 export interface BookItem {
   id: string
   book_id: string
@@ -594,6 +606,11 @@ export interface BookItem {
   photo_sizes: BookPhotoSize[]
   /** 050: text pages left out of the printed book (photo pages: `out` on their slots). */
   left_out: BookLeftOut[]
+  /**
+   * 051: this day and the days after it printed on one page (src/book/combine.ts).
+   * Stored on the group's first day only; null when it leads no group.
+   */
+  combine: BookCombine | null
   /**
    * 045: book-only heading for a journal entry (src/book/heading.ts). null:
    * the journal's (no title); text: printed as the title.

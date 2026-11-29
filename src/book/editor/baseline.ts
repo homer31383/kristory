@@ -33,6 +33,7 @@ export const REVERT_FIELDS = [
   'seg_captions',
   'photo_sizes',
   'left_out',
+  'combine',
   'custom_date',
   'custom_title',
   'custom_show_date',
@@ -63,6 +64,7 @@ export function snapshotOf(i: BookItem): Snapshot {
     seg_captions: i.seg_captions ?? [],
     photo_sizes: i.photo_sizes ?? [],
     left_out: i.left_out ?? [],
+    combine: i.combine ?? null,
     custom_date: i.custom_date ?? null,
     custom_title: i.custom_title ?? null,
     custom_show_date: i.custom_show_date ?? true,
@@ -190,6 +192,8 @@ export interface ItemChange {
   photos: string | null
   /** Left-out text pages (050) since the baseline, in words ("1 page left out"). */
   leftOut?: string | null
+  /** Combined days (051) since the baseline, in words ("Days combined"). */
+  combine?: string | null
 }
 
 export interface RevertPlan {
@@ -247,6 +251,7 @@ export function planRevert(s: Session, fresh: BookItem[]): RevertPlan {
       remade: false,
       photos: fields.includes('photo_ids') ? photoChanges(t.before.photo_ids, now.photo_ids) : null,
       leftOut: fields.includes('left_out') ? leftOutChanges(t.before.left_out, now.left_out) : null,
+      combine: fields.includes('combine') ? combineChanges(t.before.combine, now.combine) : null,
     })
   }
   return { steps: [...creates, ...updates], changes, conflicts, gone }
@@ -332,6 +337,7 @@ export const FIELD_LABEL: Record<RevertField, string> = {
   seg_captions: 'Page caption',
   photo_sizes: 'Photo sizes',
   left_out: 'Left-out pages',
+  combine: 'Combined days',
   custom_date: 'Date',
   custom_title: 'Title',
   custom_show_date: 'Show date',
@@ -340,7 +346,7 @@ export const FIELD_LABEL: Record<RevertField, string> = {
 }
 
 /** The changed fields in words, once each ("Photos (2 crops)", "Layout", "1 page left out", ...). */
-export function changeLabels(fields: RevertField[], photos: string | null = null, leftOut: string | null = null): string[] {
+export function changeLabels(fields: RevertField[], photos: string | null = null, leftOut: string | null = null, combine: string | null = null): string[] {
   const out: string[] = []
   for (const f of fields) {
     if (f === 'heading_source_hash' && fields.some((g) => g === 'heading_title' || g === 'heading_date' || g === 'heading_hide_date')) continue
@@ -351,7 +357,9 @@ export function changeLabels(fields: RevertField[], photos: string | null = null
           : 'Photos'
         : f === 'left_out' && leftOut
           ? leftOut.charAt(0).toUpperCase() + leftOut.slice(1)
-          : FIELD_LABEL[f]
+          : f === 'combine' && combine
+            ? combine
+            : FIELD_LABEL[f]
     if (!out.some((l) => l === label || (label.startsWith('Photos') && l.startsWith('Photos')))) out.push(label)
   }
   return out
@@ -375,6 +383,17 @@ export function leftOutChanges(from: BookLeftOut[] | null | undefined, to: BookL
   if (added) return `${plural(added, 'page')} left out`
   if (removed) return `${plural(removed, 'page')} added back`
   return null
+}
+
+/**
+ * Combined days (051) from `from` to `to` on a group's first day, in words:
+ * what Revert undoes ("Days combined", "Days separated", "Combined days changed").
+ */
+export function combineChanges(from: BookItem['combine'] | null | undefined, to: BookItem['combine'] | null | undefined): string | null {
+  if (sameValue(from, to)) return null
+  if (!from) return 'Days combined'
+  if (!to) return 'Days separated'
+  return 'Combined days changed'
 }
 
 /** How the photos differ from `from` to `to`, in words: added, removed, moved, taken off the page or put back, crops, captions, times, bleed marks. */

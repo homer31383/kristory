@@ -272,8 +272,10 @@ export function useDuplicateBook() {
           1000,
         )
         const now = new Date().toISOString()
-        // New ids up front, so a custom page's own section id (custom:<id>) can follow its row.
-        const rows = items.map((it) => duplicateItemRow(it, copy.id, remapSlots, user?.id ?? null, now, crypto.randomUUID()))
+        // New ids up front, so a custom page's own section id (custom:<id>) can follow its row, and a combined group (051) lists the copies.
+        const newIds = new Map(items.map((it) => [it.id, crypto.randomUUID()]))
+        const itemIdOf = (id: string) => newIds.get(id) ?? id
+        const rows = items.map((it) => duplicateItemRow(it, copy.id, remapSlots, user?.id ?? null, now, newIds.get(it.id), itemIdOf))
         for (const part of chunk(rows, 200)) {
           const { error: e } = await supabase.from('book_items').insert(part)
           if (e) throw e

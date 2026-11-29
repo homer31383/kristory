@@ -29,6 +29,7 @@ export type LayoutId =
   | 'opener'
   | 'blank'
   | 'two-quiet'
+  | 'combined-days'
   | 'text-day'
   | 'photo-day'
   | 'two-authors'
@@ -85,6 +86,8 @@ export const LAYOUTS: Record<LayoutId, LayoutDef> = {
   opener: { id: 'opener', label: 'Trip opener', file: 'Opener.dc.html', slots: [px(52, 254, 568, 340)], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'navy' },
   blank: { id: 'blank', label: 'Blank page', file: null, slots: [], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'white' },
   'two-quiet': { id: 'two-quiet', label: 'Two quiet days', file: null, slots: [], textBox: px(60, 40, 564, 592), text: 'body', facts: false, textWords: 90, tone: 'navy' },
+  // Days combined by hand (051, src/book/combine.ts): Two quiet days' stacking for 2 to 4 days; textWords is the whole page's estimate.
+  'combined-days': { id: 'combined-days', label: 'Combined days', file: null, slots: [], textBox: px(60, 40, 564, 592), text: 'body', facts: false, textWords: 280, tone: 'navy' },
   'text-day': { id: 'text-day', label: 'Text day', file: 'TextDay.dc.html', slots: [px(60, 380, 564, 190)], textBox: px(60, 118, 564, 250), text: 'body', facts: true, textWords: 120, tone: 'navy' },
   'photo-day': {
     id: 'photo-day', label: 'Photo day', file: 'PhotoDay.dc.html',

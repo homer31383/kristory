@@ -130,6 +130,7 @@ export function EntryHeader({
   badges,
   tone,
   marginBottom = 12,
+  note,
 }: {
   entryDate?: string
   /** A custom page's title: set in the date's place, with the date small beside it. */
@@ -139,11 +140,15 @@ export function EntryHeader({
   badges: AuthorKey[]
   tone: Tone
   marginBottom?: number
+  /** Printed in place of the small line beside the date (combined days' "continued", 051). */
+  note?: string
 }) {
   const { color: COLOR } = useBookTheme()
   const light = tone === 'light'
   const initial = (a: AuthorKey) => (a === 'chris' ? 'C' : 'K')
-  const { big, small } = headerText(entryDate, heading, dateLine)
+  const text = headerText(entryDate, heading, dateLine)
+  const big = text.big
+  const small = note && text.big ? note : text.small
   // Words typed for the book (a title or a date line) wrap and step down like a title; a date never breaks.
   const typed = !!heading?.trim() || dateLine != null
   // Nothing to say: no header at all, so the text starts at the top with no

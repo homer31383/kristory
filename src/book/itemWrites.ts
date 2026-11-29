@@ -4,6 +4,7 @@ import type { Step } from './editor/baseline'
 import { remapSizes } from './sizes'
 import { renameLeftOutSection } from './leaveOut'
 import { customSectionId } from './model'
+import { remapCombine } from './combine'
 
 /** What a book item save may change (useUpdateBookItems). */
 export type BookItemPatch = Partial<
@@ -21,6 +22,7 @@ export type BookItemPatch = Partial<
     | 'seg_captions'
     | 'photo_sizes'
     | 'left_out'
+    | 'combine'
     | 'heading_title'
     | 'heading_date'
     | 'heading_hide_date'
@@ -66,7 +68,8 @@ export async function writeItemPatch(
  * too), done reset and the new id `newId`. A custom page's text is the
  * section `custom:<item id>`, so its hidden text, page breaks and left-out
  * ranges are moved to `custom:<new id>` (before 050 the copy kept the old id
- * there, and they were lost).
+ * there, and they were lost). Combined days (051, `combine`) list the copied
+ * days through `itemIdOf` (the copies' ids), with book photo ids remapped.
  */
 export function duplicateItemRow(
   item: BookItem,
@@ -76,6 +79,8 @@ export function duplicateItemRow(
   now: string,
   /** The copy's id, chosen by the caller: a custom page's text is keyed by it (custom:<id>). Without it the row gets no id. */
   newId?: string,
+  /** Another item's copy id, for the days a combined group lists (051); missing: kept as is. */
+  itemIdOf: (id: string) => string = (id) => id,
 ) {
   const { id: _i, book_id: _bk, updated_at: _ua, updated_by: _ub, done: _d, ...rest } = item
   const remapId = (id: string) => remapSlots([{ photo_id: id }])[0]?.photo_id ?? id
@@ -94,6 +99,7 @@ export function duplicateItemRow(
     seg_captions: rest.seg_captions ?? [],
     photo_sizes: remapSizes(rest.photo_sizes, remapId),
     left_out: custom ? renameLeftOutSection(rest.left_out, from, to) : rest.left_out ?? [],
+    combine: remapCombine(rest.combine, itemIdOf, remapId),
     heading_title: rest.heading_title ?? null,
     heading_date: rest.heading_date ?? null,
     heading_hide_date: rest.heading_hide_date ?? false,

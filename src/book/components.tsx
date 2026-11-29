@@ -119,7 +119,7 @@ export function PageThumb({
         )
       })}
 
-      {page.entryDate && page.layout !== 'two-quiet' && (
+      {page.entryDate && page.layout !== 'two-quiet' && page.layout !== 'combined-days' && (
         <div
           className="absolute left-0 right-0 text-center truncate px-1"
           style={{ top: '3%', fontSize: Math.max(7, size * 0.07), color: dark ? COLOR.gold : COLOR.dateOnLight }}

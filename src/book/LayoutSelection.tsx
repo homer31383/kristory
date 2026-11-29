@@ -12,7 +12,9 @@ import type { EmptySlots } from './sizes'
  * summary first: one choice for all (where the photos past the slots go,
  * what the empty slots do) and one line per page; Apply, then Undo. Fill the
  * page (on or off) applies to every page of the selected items whose photos
- * can grow. Every write is to book_items alone.
+ * can grow. "Combine these days" (051) opens the preview panel's Days on
+ * this page with the selected days ticked; nothing is written here. Every
+ * write is to book_items alone.
  */
 export function LayoutSelectionBar({
   selected,
@@ -23,6 +25,7 @@ export function LayoutSelectionBar({
   onFill,
   onClear,
   onDone,
+  combine,
 }: {
   selected: BatchItem['view'][]
   /** The selected items with their pages now. */
@@ -34,6 +37,8 @@ export function LayoutSelectionBar({
   onFill: (on: boolean) => void
   onClear: () => void
   onDone: () => void
+  /** Combined days (051): whether the selected days can share a page, and opening the panel's preview of them. */
+  combine?: { ok: boolean; reason: string | null; onCombine: () => void } | null
 }) {
   const { fitsAll, mixed } = useMemo(() => batchOptions(items), [items])
   const [open, setOpen] = useState<{ layout: LayoutId; choice: PickChoice } | null>(null)
@@ -181,6 +186,21 @@ export function LayoutSelectionBar({
             </span>
           )}
         </div>
+        {combine && (
+          <div className="flex gap-1.5 pt-1 items-center flex-wrap" data-combine-row>
+            <span className="text-[11px] whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+              Days:
+            </span>
+            <button className={chip} style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)', minHeight: 44 }} disabled={!combine.ok} onClick={combine.onCombine} data-combine-these>
+              Combine these days
+            </button>
+            {!combine.ok && combine.reason && (
+              <span className="text-[11px]" style={{ color: 'var(--text-muted)' }} data-combine-reason>
+                {combine.reason}
+              </span>
+            )}
+          </div>
+        )}
         {selected.length > 0 && (
           <div className="flex gap-1.5 overflow-x-auto pt-1 items-center">
             <span className="text-[11px] whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>

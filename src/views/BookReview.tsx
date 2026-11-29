@@ -29,6 +29,7 @@ import { makeFullPage, materialize } from '../book/photoPages'
 import { UndoToast } from '../book/UndoToast'
 import { datedTrayCount } from '../book/trayPlan'
 import { LayoutSelectionBar } from '../book/LayoutSelection'
+import { checkDays, groupOf } from '../book/combine'
 import { isMoved, moveItem, moveTargetBy, orderItemOf, resetToDateOrder, undoMoves, type KeyMove, type MoveTarget, type OrderItem } from '../book/reorder'
 import { LAYOUTS, type LayoutId } from '../book/catalog'
 import { AuthorBadge, FlagChip, PageThumb } from '../book/components'
@@ -126,6 +127,17 @@ export default function BookReview() {
 
   // Select pages for a layout: the selected items with their pages, and the whole book laid out with some of them changed (a preview).
   const chosenViews = useMemo(() => views.filter((v) => selected.has(v.item.id)), [views, selected])
+  // Combined days (051): two or more selected days open the preview panel's Days on this page with them ticked.
+  const combineSel = useMemo(() => {
+    if (!bookId || chosenViews.length < 2) return null
+    const check = checkDays(
+      views.filter((v) => v.item.included),
+      chosenViews.map((v) => v.item.id),
+      !!book?.trip_id,
+    )
+    const ids = check.ordered.map((v) => v.item.id)
+    return { ok: check.ok, reason: check.reason, onCombine: () => navigate(previewEditUrl(bookId, ids[0], { combine: ids })) }
+  }, [bookId, chosenViews, views, book?.trip_id, navigate])
   const batchItems = useMemo(() => chosenViews.map((view) => ({ view, pages: itemAllPages(pagination ?? null, view.item.id) })), [chosenViews, pagination])
   const paginateAll = useCallback(
     (changed: BookItem[]) => {
@@ -590,6 +602,10 @@ export default function BookReview() {
                   onAddPhotos={() => setSheet({ kind: 'add', itemId: v.item.id })}
                   moved={movedIds.has(v.item.id)}
                   tripRepeat={pagination?.tripRepeats.get(v.item.id) ?? null}
+                  combinedDays={(() => {
+                    const g = groupOf(pagination?.combined, v.item.id)
+                    return g && g.days.length >= 2 && g.days.includes(v.item.id) ? g.days.length : 0
+                  })()}
                   canUp={k > 0}
                   canDown={k < visible.length - 1}
                   onMove={moveBy}
@@ -679,6 +695,7 @@ export default function BookReview() {
               setSelecting(false)
               setSelected(new Set())
             }}
+            combine={combineSel}
           />
         )}
       </div>
@@ -880,6 +897,7 @@ const EntryRow = memo(EntryRowInner, (a, b) =>
   !!a.onAddAfter === !!b.onAddAfter &&
   a.moved === b.moved &&
   a.tripRepeat === b.tripRepeat &&
+  a.combinedDays === b.combinedDays &&
   a.canUp === b.canUp &&
   a.canDown === b.canDown &&
   a.onMove === b.onMove &&
@@ -905,6 +923,7 @@ function EntryRowInner({
   onAddPhotos,
   moved,
   tripRepeat,
+  combinedDays,
   canUp,
   canDown,
   onMove,
@@ -932,6 +951,8 @@ function EntryRowInner({
   moved: boolean
   /** The trip whose opener prints again at this entry, because a move split it. */
   tripRepeat: string | null
+  /** Combined days (051): how many days share this day's page (0: none). */
+  combinedDays: number
   canUp: boolean
   canDown: boolean
   /** Stable: reads the latest order. */
@@ -1050,6 +1071,15 @@ function EntryRowInner({
                   style={{ backgroundColor: 'rgba(107,92,165,0.12)', color: 'var(--accent)' }}
                 >
                   Edited for book
+                </span>
+              )}
+              {combinedDays > 0 && (
+                <span
+                  className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded"
+                  style={{ backgroundColor: 'rgba(107,92,165,0.12)', color: 'var(--accent)' }}
+                  data-combined-chip
+                >
+                  {combinedDays} days on one page
                 </span>
               )}
               {item.included && leftOut && (

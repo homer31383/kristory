@@ -29,7 +29,8 @@ import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
 import { applySizes, unusedSizes, type EmptySlots, type PageSizes } from './sizes'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
-import { cmpPos, inLeftOut, stopsOf, type TextPos } from './leftOutRanges'
+import { cmpPos, inLeftOut, rangeAt, stopsOf, type TextPos } from './leftOutRanges'
+import { MAX_COMBINED_DAYS, runFrom, tripsInForce, type CombinedGroup } from './combine'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -71,6 +72,8 @@ export interface QuietHalf {
   dateLine?: string | null
   badges: AuthorKey[]
   blocks: PageBlock[]
+  /** Combined days (051): the day's text runs on from the page before ("continued" by its header). */
+  continued?: boolean
 }
 
 export interface BookPage {
@@ -148,7 +151,7 @@ export type FitFn = ((page: BookPage) => number) & {
   room?: (page: BookPage) => number
 }
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot' | 'leftout-lost'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot' | 'leftout-lost' | 'combine-overflow' | 'combine-apart'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -183,12 +186,22 @@ export interface Pagination {
   leftOutWords: Map<string, number>
   /** An item's photos that print on none of its pages (only on left-out ones), for items that have any. */
   leftOutPhotos: Map<string, Set<string>>
+  /** Combined days (051, src/book/combine.ts), by the group's lead: the days that print together, pages, overflow. */
+  combined: Map<string, CombinedGroup>
 }
 
 const LONG_TEXT_WORDS = 180
 /** Room the second author's rule and spacing take, for estimates. */
 const SECOND_AUTHOR_WORDS = 15
 const QUIET_MAX_WORDS = LAYOUTS['two-quiet'].textWords
+/**
+ * Combined days (051), for estimates: the room each day's heading after the
+ * first takes, in words (with textWords 280: about 207, 134 and 61 words for
+ * 2, 3 and 4 days, as measured with the book fonts: 206, 132 and 60).
+ */
+const COMBINED_HEADING_WORDS = 73
+/** Combined days (051): a day is not started at the foot of a page with room for fewer words than this. */
+const COMBINED_MIN_START_WORDS = 12
 /** An overflow this short is pulled back onto its page with smaller type. */
 const SHRINK_MAX_WORDS = 40
 /** Body sizes to try, largest first, down to the floor. */
@@ -204,8 +217,13 @@ export function pageFitBlocks(page: BookPage): PageBlock[] {
 
 function estimateFit(page: BookPage): number {
   const total = blockWords(pageFitBlocks(page))
-  if (page.quiet) return page.quiet.every((q) => blockWords(q.blocks) <= QUIET_MAX_WORDS) ? total : 0
   const scale = page.textScale ?? 1
+  // Combined days (051): the page's words in all, less a few lines for each day's heading after the first.
+  if (page.layout === 'combined-days') {
+    const cap = Math.floor(LAYOUTS['combined-days'].textWords / (scale * scale)) - COMBINED_HEADING_WORDS * ((page.quiet?.length ?? 1) - 1)
+    return Math.max(0, Math.min(total, cap))
+  }
+  if (page.quiet) return page.quiet.every((q) => blockWords(q.blocks) <= QUIET_MAX_WORDS) ? total : 0
   const cap = Math.floor(LAYOUTS[page.layout].textWords / (scale * scale)) - (page.blocks.length > 1 ? SECOND_AUTHOR_WORDS : 0)
   return Math.max(0, Math.min(total, cap))
 }
@@ -572,7 +590,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     return lastBadges
   }
 
-  const placeEntry = (v: ItemView) => {
+  // `fromSeg`: the part to start at (a combined day's later parts follow its combined page, 051).
+  const placeEntry = (v: ItemView, fromSeg = 0) => {
     const base: PageBase = {
       itemIds: [v.item.id],
       // A custom page can keep its date for ordering but not print it (039).
@@ -584,6 +603,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     // Each segment in force (044) gets its own pages; layouts picked by hand (043) apply per segment and pause when its page count changed.
     const state: PageLayoutState = { count: 0, counts: {}, applied: [], paused: [] }
     v.segments.forEach((S, si) => {
+      if (si < fromSeg) return
       // The segment's pages, printed and left out (050): picks and page positions count them all.
       const segPages: BookPage[] = []
       collect = segPages
@@ -605,6 +625,165 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   }
 
   const included = views.filter((v) => v.item.included)
+
+  // Combined days (051): a group's lead and the listed days that follow it print stacked on one page.
+  const combined = new Map<string, CombinedGroup>()
+  const tripOf = tripsInForce(included)
+  const sameTrip = (a: ItemView, b: ItemView) => !!book.trip_id || tripOf.get(a.item.id) === tripOf.get(b.item.id)
+  // One day on a combined page: its heading, and its text before its first page break (044) less left-out text (050).
+  const dayCursor = (v: ItemView): Cursor => {
+    const secIdx = new Map(v.sections.map((x, k) => [x.section.id, k]))
+    const blocks = (v.segments[0]?.sections ?? v.sections)
+      .filter((s) => s.words > 0)
+      .map((s) => ({
+        sectionId: s.section.id,
+        author: s.author,
+        tokens: v.leftOut.applied.length ? s.tokens.filter((t) => !inLeftOut(v.leftOut, { sec: secIdx.get(s.section.id) ?? 0, offset: t.at ?? 0 })) : s.tokens,
+      }))
+      .filter((b) => b.tokens.length > 0)
+    return { blocks, bi: 0, wi: 0 }
+  }
+  const halfOf = (v: ItemView, blocks: PageBlock[], continued: boolean): QuietHalf => ({
+    itemId: v.item.id,
+    entryDate: printedDate(v) ?? '',
+    heading: v.custom ? v.item.custom_title?.trim() || null : v.heading.title,
+    dateLine: v.custom ? null : v.heading.dateLine,
+    badges: badgesFor(blocks, v.authors),
+    blocks,
+    ...(continued ? { continued: true } : {}),
+  })
+  // The pages a run of days prints on, not yet pushed: everything on one page when it fits (a short leftover at a
+  // smaller size, as on any page), else whole days while they fit and as much of the next as fits, the rest on more pages.
+  const layoutCombined = (run: ItemView[]): BookPage[] => {
+    const days = run.map((v) => ({ v, cursor: dayCursor(v), started: false }))
+    const chapter = chapterLabel(run[0], customChapter)
+    const make = (halves: QuietHalf[], first: boolean, scale?: number): BookPage =>
+      draft({
+        kind: first ? 'entry' : 'continued',
+        layout: 'combined-days',
+        itemIds: halves.map((h) => h.itemId),
+        photoIds: [],
+        photos: [],
+        blocks: [],
+        badges: [],
+        facts: [],
+        chapter,
+        quiet: halves,
+        ...(scale ? { textScale: scale } : {}),
+      })
+    const out: BookPage[] = []
+    let k = 0
+    let guard = 0
+    while (k < days.length && guard++ < 200) {
+      const first = out.length === 0
+      const all = days.slice(k).map((d) => halfOf(d.v, remainingBlocks(d.cursor), d.started))
+      const total = blockWords(all.flatMap((h) => h.blocks))
+      const whole = make(all, first)
+      const n = fitWords(whole)
+      if (n >= total) {
+        out.push(whole)
+        break
+      }
+      if (total - n <= SHRINK_MAX_WORDS) {
+        const scale = SHRINK_SCALES.find((s) => fitWords(make(all, first, s)) >= total)
+        if (scale) {
+          out.push(make(all, first, scale))
+          break
+        }
+      }
+      const halves: QuietHalf[] = []
+      let placed = 0
+      for (; k < days.length; k++) {
+        const d = days[k]
+        const rest = remainingBlocks(d.cursor)
+        const want = blockWords(rest)
+        const room = fitWords(make([...halves, halfOf(d.v, rest, d.started)], first)) - placed
+        if (room >= want) {
+          halves.push(halfOf(d.v, take(d.cursor, want), d.started))
+          d.started = true
+          placed += want
+          continue
+        }
+        const w = halves.length === 0 ? Math.max(1, room) : room >= COMBINED_MIN_START_WORDS ? room : 0
+        if (w > 0) {
+          halves.push(halfOf(d.v, take(d.cursor, w), d.started))
+          d.started = true
+        }
+        break
+      }
+      out.push(make(halves, first))
+    }
+    return out
+  }
+  // A combined day's left-out text (050) stays out: laid out on left-out pages of its own after the combined page,
+  // one run of pages per range, so the Left out area lists them and Add back puts the text back on the combined page.
+  const leftOutOfDay = (v: ItemView) => {
+    if (v.leftOut.applied.length === 0) return
+    const secIdx = new Map(v.sections.map((x, k) => [x.section.id, k]))
+    const ranges = new Map<number, PageBlock[]>()
+    for (const s of v.segments[0]?.sections ?? v.sections) {
+      for (const t of s.tokens) {
+        const r = rangeAt(v.leftOut, { sec: secIdx.get(s.section.id) ?? 0, offset: t.at ?? 0 })
+        if (!r) continue
+        const list = ranges.get(r.index) ?? []
+        const last = list[list.length - 1]
+        if (last && last.sectionId === s.section.id) last.tokens.push(t)
+        else list.push({ sectionId: s.section.id, author: s.author, tokens: [t] })
+        ranges.set(r.index, list)
+      }
+    }
+    const base: PageBase = {
+      itemIds: [v.item.id],
+      entryDate: printedDate(v),
+      chapter: chapterLabel(v, customChapter),
+      heading: v.custom ? v.item.custom_title?.trim() || null : v.heading.title,
+      dateLine: v.custom ? null : v.heading.dateLine,
+    }
+    for (const blocks of ranges.values()) {
+      const cursor: Cursor = { blocks, bi: 0, wi: 0 }
+      let guard = 0
+      while (remainingCount(cursor) > 0 && guard++ < 200) {
+        const rest = remainingBlocks(cursor)
+        const page = draft({ ...base, kind: 'continued', layout: 'text-day', photoIds: [], photos: [], blocks: rest, badges: badgesFor(rest, v.authors), facts: [], dropCap: false })
+        fillBody(page, cursor, true)
+        pushOut(page)
+      }
+    }
+  }
+  // Places the group led by included[i], when it has one: returns how many days it took (0 or 1: none, place as usual).
+  const combineAt = (i: number): number => {
+    const lead = included[i]
+    const listed = lead.item.combine?.with ?? []
+    if (listed.length === 0) return 0
+    const run = runFrom(included, i, sameTrip).slice(0, MAX_COMBINED_DAYS)
+    const ids = run.map((v) => v.item.id)
+    const record: CombinedGroup = { lead: lead.item.id, days: ids, apart: listed.filter((id) => !ids.includes(id)), pages: 0, overflow: false, fitsFirst: null }
+    combined.set(lead.item.id, record)
+    if (run.length < 2) return 1
+    const list = layoutCombined(run)
+    record.pages = list.length
+    record.overflow = list.length > 1
+    if (record.overflow) {
+      for (let k = run.length - 1; k >= 2; k--) {
+        if (layoutCombined(run.slice(0, k)).length === 1) {
+          record.fitsFirst = k
+          break
+        }
+      }
+    }
+    for (const p of list) push(p)
+    for (const v of run) leftOutOfDay(v)
+    // The last day's text after its first page break follows on its own pages.
+    const last = run[run.length - 1]
+    if (last.segments.length > 1) placeEntry(last, 1)
+    // The days' own layouts are kept, unused while they are combined: none is paused.
+    for (const v of run) {
+      if (layoutsByItem.has(v.item.id)) continue
+      const count = pagesByItem.get(v.item.id)?.length ?? 0
+      layoutsByItem.set(v.item.id, { count, counts: { 0: count }, applied: [], paused: [] })
+    }
+    return run.length
+  }
 
   push({ kind: 'title', layout: 'title', itemIds: [], photoIds: [], photos: [], blocks: [], badges: [], facts: [], chapter: '' })
   // A dedication goes on page 3, a right page, with page 2 left blank.
@@ -671,7 +850,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // A short, photo-free day that could share a page.
   const quietCandidate = (v: ItemView) =>
     !v.custom && v.photos.length === 0 && !v.milestone && !v.item.layout_override && !v.item.split_authors && !v.item.pin_side && v.words > 0 &&
-    !(v.item.page_breaks?.length) && !(v.item.left_out?.length)
+    !(v.item.page_breaks?.length) && !(v.item.left_out?.length) && !v.item.combine
 
   for (let i = 0; i < included.length; i++) {
     const v = included[i]
@@ -680,7 +859,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       if (v.item.custom_style === 'chapter') customOpener(v)
       else {
         if (v.item.pin_side) ensureSide(v.item.pin_side)
-        placeEntry(v)
+        const n = combineAt(i)
+        if (n > 1) i += n - 1
+        else placeEntry(v)
       }
       continue
     }
@@ -697,10 +878,16 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
     if (v.item.pin_side) ensureSide(v.item.pin_side)
 
+    const days = combineAt(i)
+    if (days > 1) {
+      i += days - 1
+      continue
+    }
+
     const next = included[i + 1]
     // Never two quiet pages in a row: the day after one goes on its own page.
     if (
-      quietCandidate(v) && next && quietCandidate(next) && lastLayout() !== 'two-quiet' &&
+      quietCandidate(v) && next && quietCandidate(next) && lastLayout() !== 'two-quiet' && lastLayout() !== 'combined-days' &&
       (book.trip_id || (next.trip?.id ?? null) === tripId)
     ) {
       const half = (x: ItemView): QuietHalf => {
@@ -733,6 +920,12 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   }
 
   if (pages.length % 2 === 1) push(blank())
+
+  // Groups whose lead does not print, or prints inside another group: their days print on their own.
+  for (const v of views) {
+    const listed = v.item.combine?.with ?? []
+    if (listed.length > 0 && !combined.has(v.item.id)) combined.set(v.item.id, { lead: v.item.id, days: [], apart: [...listed], pages: 0, overflow: false, fitsFirst: null })
+  }
 
   // Photo sizes (049): applied after the pages are laid out, as crops are, so they never change the words on a page.
   // A page with fewer photos than its layout's slots gets them too: its photos share the empty slots' space by default.
@@ -777,7 +970,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   return {
     pages,
     pagesByItem,
-    flagsByItem: flagItems(book, views, pages, layoutsByItem, !!fit, { allByItem, leftOutWords, leftOutPhotos }),
+    flagsByItem: flagItems(book, views, pages, layoutsByItem, !!fit, { allByItem, leftOutWords, leftOutPhotos }, combined),
     layoutsByItem,
     tripRepeats,
     includedCount: included.length,
@@ -786,8 +979,15 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     allByItem,
     leftOutWords,
     leftOutPhotos,
+    combined,
   }
 }
+
+/** The soft flag for combined days whose text runs past one page (051), until Keep 2 pages. */
+export const combineOverflowFlag = (pages: number): ItemFlag => ({ kind: 'combine-overflow', severity: 'soft', label: `Combined days run onto ${pages} pages` })
+
+/** The soft flag for a group whose listed days do not all follow its first day now (051). */
+export const COMBINE_APART_FLAG: ItemFlag = { kind: 'combine-apart', severity: 'soft', label: 'Combined days moved apart' }
 
 /** The hard flag for a left-out range whose text cannot be found (050): its text prints. */
 export const LEFT_OUT_LOST_FLAG: ItemFlag = { kind: 'leftout-lost', severity: 'hard', label: 'Left-out page lost its place' }
@@ -876,6 +1076,7 @@ function flagItems(
   layoutsByItem: Map<string, PageLayoutState>,
   measured: boolean,
   left: Pick<Pagination, 'allByItem' | 'leftOutWords' | 'leftOutPhotos'>,
+  combined: Map<string, CombinedGroup>,
 ): Map<string, ItemFlag[]> {
   // Lowest DPI and largest crop loss each item's photos get where they landed.
   const minDpi = new Map<string, number>()
@@ -934,6 +1135,10 @@ function flagItems(
     if (v.item.included && (layoutsByItem.get(v.item.id)?.paused.length ?? 0) > 0) {
       flags.push({ kind: 'layouts-paused', severity: 'hard', label: 'Page layouts paused' })
     }
+    // Combined days (051), on the group's lead.
+    const group = combined.get(v.item.id)
+    if (group && group.overflow && v.item.combine?.overflow !== 'continue') flags.push(combineOverflowFlag(group.pages))
+    if (group && group.apart.length > 0) flags.push(COMBINE_APART_FLAG)
     out.set(v.item.id, flags)
   }
   return out

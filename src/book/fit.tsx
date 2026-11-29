@@ -57,7 +57,7 @@ function signature(page: BookPage): string {
       dl: page.dateLine ?? null,
       b: page.badges,
       m: page.milestone?.title ?? null,
-      q: page.quiet?.map((h) => [h.entryDate, h.heading ?? null, h.dateLine ?? null, h.badges]) ?? null,
+      q: page.quiet?.map((h) => [h.entryDate, h.heading ?? null, h.dateLine ?? null, h.badges, ...(h.continued ? ['c'] : [])]) ?? null,
       t: pageFitBlocks(page).map((x) => [x.author, x.tokens.length, tokensText(x.tokens)]),
     }),
   )

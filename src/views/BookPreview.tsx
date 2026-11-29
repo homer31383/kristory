@@ -144,6 +144,8 @@ export default function BookPreview() {
 
   const [editingId, setEditingId] = useState<string | null>(() => params.get('edit'))
   const [selected, setSelected] = useState<string | null>(() => params.get('photo'))
+  // Review's "Combine these days" (051): ?combine=<ids> opens the panel's preview of those days on one page.
+  const [combinePick, setCombinePick] = useState<string[] | null>(() => params.get('combine')?.split(',').filter(Boolean) ?? null)
   // The panel's other views, for pages that are not an item's (Book wording, a note).
   const [special, setSpecial] = useState<Exclude<PanelTarget, { view: 'item' }> | null>(null)
   // A section to scroll to and highlight once the panel shows it.
@@ -182,9 +184,13 @@ export default function BookPreview() {
     bookId,
     draft.structural,
   )
-  // The whole book with one item changed (the layout picker's preview of a pick before it is applied).
+  // The whole book with items changed (the layout picker's preview of a pick before it is applied, combined days' preview).
   const paginateWith = useCallback(
-    (item: BookItem) => (book && pagination ? paginate(book, views.map((v) => (v.item.id === item.id ? withItem(v, item, photoById) : v)), bookTrip, fit) : null),
+    (changed: BookItem | BookItem[]) => {
+      if (!book || !pagination) return null
+      const by = new Map((Array.isArray(changed) ? changed : [changed]).map((i) => [i.id, i]))
+      return paginate(book, views.map((v) => (by.has(v.item.id) ? withItem(v, by.get(v.item.id)!, photoById) : v)), bookTrip, fit)
+    },
     [book, pagination, views, photoById, bookTrip, fit],
   )
   const updateBook = useUpdateBook()
@@ -458,6 +464,12 @@ export default function BookPreview() {
     (editDay ? format(parse(editDay, 'yyyy-MM-dd', new Date()), 'EEE, MMM d, yyyy') : editItem?.kind === 'custom' ? 'Custom page' : 'Entry')
   const editPages = editingId ? pagination?.pagesByItem.get(editingId) ?? [] : []
   const siblings = editPages.length ? (pages[editPages[0] - 1]?.itemIds ?? []) : []
+  // The items on the edited page: Entry 1 and 2 on a Two quiet days page, Day 1 to 4 on a combined page (051).
+  const siblingButtons = siblings.map((id, k) => (
+    <button key={id} onClick={() => open(id)} className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer" style={{ borderColor: id === editingId ? 'var(--accent)' : 'var(--border-card)' }}>
+      {pages[editPages[0] - 1]?.layout === 'combined-days' ? 'Day' : 'Entry'} {k + 1}
+    </button>
+  ))
 
   const order = views.map((v) => v.item.id)
   const at_ = editingId ? order.indexOf(editingId) : -1
@@ -710,12 +722,7 @@ export default function BookPreview() {
                 )}
               </div>
             </div>
-            {siblings.length > 1 &&
-              siblings.map((id, k) => (
-                <button key={id} onClick={() => open(id)} className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer" style={{ borderColor: id === editingId ? 'var(--accent)' : 'var(--border-card)' }}>
-                  Entry {k + 1}
-                </button>
-              ))}
+            {siblings.length === 2 && siblingButtons}
           </>
         )}
         <button
@@ -730,6 +737,12 @@ export default function BookPreview() {
           Done
         </button>
       </div>
+      {!special && siblings.length > 2 && (
+        // Three or four combined days (051): their buttons get a row of their own, so the title keeps its room.
+        <div className="flex flex-wrap gap-1.5 px-4 py-2 border-b" style={{ borderColor: 'var(--border-card)' }} data-day-row>
+          {siblingButtons}
+        </div>
+      )}
       {editing && !docked && !expanded && pageEditsBar('header')}
       <div ref={panelBody} data-panel-body style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 16 }}>
         <BookThemeContext.Provider value={bookTheme(book.theme)}>
@@ -770,6 +783,8 @@ export default function BookPreview() {
                 onSizeHandles={setSizeHandles}
                 onUndoable={showPanelUndo}
                 paginateWith={paginateWith}
+                combinePick={combinePick}
+                onCombinePickDone={() => setCombinePick(null)}
                 onScreen={spread.map((s) => s?.page?.number ?? 0).filter(Boolean)}
                 onShowPage={(n) => {
                   const i = spreadOf(n)

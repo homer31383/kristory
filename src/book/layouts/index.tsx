@@ -41,6 +41,8 @@ const PAGE_COMPONENTS: Partial<Record<LayoutId, ComponentType<LayoutProps>>> = {
   opener: Opener,
   blank: Blank,
   'two-quiet': TwoQuiet,
+  // Combined days (051) stack like Two quiet days, for 2 to 4 days.
+  'combined-days': TwoQuiet,
   'text-day': TextDay,
   'photo-day': PhotoDay,
   'two-authors': TwoAuthors,

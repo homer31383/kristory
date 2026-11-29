@@ -453,6 +453,17 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
               a ? { section_id: a.section_id, author: sectionAuthorById.get(a.section_id) ?? null, offset: a.offset, snippet: a.snippet, source_hash: a.source_hash } : null
             return { from: end(r.from), to: end(r.to) }
           }),
+          // 051: combined days, on the group's first day: the days after it on the same page (by their place in the book,
+          // as items have no id here), and whether the text runs on by choice.
+          combine: i.combine
+            ? {
+                days: ((i.combine.with ?? []) as string[]).map((id) => {
+                  const d = raw.bookItems.find((x: { id: string }) => x.id === id)
+                  return d ? { sort_key: d.sort_key, entry_date: d.entry_id ? entryDateById.get(d.entry_id) ?? null : null, custom_title: d.custom_title ?? null } : null
+                }),
+                overflow: i.combine.overflow ?? null,
+              }
+            : null,
           // 049: photo sizes picked by hand, per page (the page's photos in slot order and its layout).
           photo_sizes: ((i.photo_sizes ?? []) as BookPhotoSize[]).map((z) => ({
             photos: z.photos ?? [],
@@ -1114,7 +1125,7 @@ CREATE INDEX IF NOT EXISTS journal_media_entry_id_idx ON journal_media(entry_id)
 ALTER TABLE journal_media DISABLE ROW LEVEL SECURITY;
 
 -- ============================================
--- BOOK BUILDER (migrations 034, 036 to 048, household only)
+-- BOOK BUILDER (migrations 034, 036 to 051, household only)
 -- ============================================
 
 CREATE TABLE IF NOT EXISTS book_books (
@@ -1168,6 +1179,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   seg_captions jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_seg_captions_array CHECK (jsonb_typeof(seg_captions) = 'array'),
   photo_sizes jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_photo_sizes_array CHECK (jsonb_typeof(photo_sizes) = 'array'),
   left_out jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_left_out_array CHECK (jsonb_typeof(left_out) = 'array'),
+  combine jsonb CONSTRAINT book_items_combine_object CHECK (combine IS NULL OR jsonb_typeof(combine) = 'object'),
   heading_title text,
   heading_date text,
   heading_hide_date boolean NOT NULL DEFAULT false,
