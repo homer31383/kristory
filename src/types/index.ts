@@ -426,6 +426,43 @@ export interface BookPhotoRow {
   thumb_path?: string | null
 }
 
+/**
+ * One of a book's audiences (053): "Krista's family", "Chris's family".
+ * "Everyone" is not a row: a photo or page with no tag is for everyone.
+ */
+export interface BookAudience {
+  id: string
+  book_id: string
+  /** 1 to 60 characters, unique in the book (ignoring case). */
+  name: string
+  /** "#RRGGBB", one of AUDIENCE_COLORS (src/book/audiences.ts). */
+  color: string
+  sort_order: number
+  created_by: string | null
+  created_at: string
+}
+
+/** A photo tagged for an audience in one book (053): a journal photo or a book photo, never both. */
+export interface BookPhotoAudience {
+  id: string
+  book_id: string
+  audience_id: string
+  entry_photo_id: string | null
+  book_photo_id: string | null
+  created_by: string | null
+  created_at?: string
+}
+
+/** A page or custom page (a book item) kept for an audience ("Who gets this page", 053). */
+export interface BookItemAudience {
+  id: string
+  book_id: string
+  audience_id: string
+  item_id: string
+  created_by: string | null
+  created_at?: string
+}
+
 /** One photo placed in a book item. Focal point is 0..1 on each axis. */
 export interface BookPhotoSlot {
   photo_id: string

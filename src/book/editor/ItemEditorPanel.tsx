@@ -24,6 +24,9 @@ import { isPhotoOnlyPage, pageLayoutAt, setPageLayout } from '../pageLayouts'
 import { paginate, storedPage } from '../paginate'
 import { isPlacedByHand, onSlots, pageOf, withKeepOrder } from '../photoPages'
 import { ArrangeToFit } from './ArrangeToFit'
+import { WhoGetsThisPage } from './Audiences'
+import { dayLabel } from '../audiences'
+import { cleanText } from '../str'
 import { putBack } from '../removePhoto'
 import { RemovePhoto } from './RemovePhoto'
 import { LayoutMismatch } from './LayoutChoice'
@@ -39,6 +42,7 @@ import { PagePosition } from './PagePosition'
 export { PageEditsBar } from './PageEdits'
 export { BookWordingPanel, PageNote } from './BookWording'
 export { SizeHandles } from './SizeHandles'
+export { AudiencesPanel, TaggingPanel } from './Audiences'
 import { PhotoSizes } from './PhotoSizes'
 import { itemAllPages, leftOutNote, leftOutPhotoIds, reanchorLeftOut } from '../leaveOut'
 import { LeavePages } from './LeavePages'
@@ -88,6 +92,7 @@ export function ItemEditorPanel({
   onCombinePickDone,
   onScreen = [],
   onShowPage,
+  onOpenAudiences,
 }: {
   bookId: string
   book: Book
@@ -128,6 +133,8 @@ export function ItemEditorPanel({
   onScreen?: number[]
   /** Turns the spread to a printed page (a tap on a page in Pages). */
   onShowPage?: (pageNo: number) => void
+  /** Opens the book's audiences in the panel (053). */
+  onOpenAudiences?: () => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -603,6 +610,14 @@ export function ItemEditorPanel({
             Done
           </label>
         </div>
+        <WhoGetsThisPage
+          book={book}
+          itemId={itemId}
+          title={(isCustom && cleanText(current.custom_title)) || dayLabel(dayStr ?? '')}
+          pageCount={pages.length}
+          onManage={() => onOpenAudiences?.()}
+          onUndoable={onUndoable}
+        />
       </Section>
 
       <PagePosition key={itemId} itemId={itemId} views={views} pagination={pagination} draft={draft} onMoved={onMoved} />

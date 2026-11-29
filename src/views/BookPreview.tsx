@@ -32,6 +32,9 @@ const PageEditsBar = lazyRetry(() => import('../book/editor/ItemEditorPanel').th
 // Book wording (a tap on a cover, the title page or the dedication) and the note for pages with nothing to edit.
 const BookWordingPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.BookWordingPanel })))
 const PageNote = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.PageNote })))
+// Audiences and Tag photos (053): the panel's views for the book's audiences and photo tags.
+const AudiencesPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.AudiencesPanel })))
+const TaggingPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.TaggingPanel })))
 const SizeHandles = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.SizeHandles })))
 // The Left out area (050): loads only when it is shown.
 const LeftOutArea = lazyRetry(() => import('../book/LeftOutArea').then((m) => ({ default: m.LeftOutArea })))
@@ -303,6 +306,12 @@ export default function BookPreview() {
     setEditingId(null)
     setSelected(null)
   }
+  /** Opens the Audiences or Tag photos view in the panel (053); pending edits of an open item save as on any close. */
+  const openView = (view: 'audiences' | 'tagging') => {
+    setEditingId(null)
+    setSelected(null)
+    setSpecial({ view })
+  }
 
   // A section the page asked for: wait for the panel (and its lazy code) to show it, then scroll and highlight.
   useEffect(() => {
@@ -519,6 +528,21 @@ export default function BookPreview() {
               <rect x="1.5" y="1.5" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2" />
             </svg>
           </button>
+          <button
+            onClick={() => (special?.view === 'tagging' ? close() : openView('tagging'))}
+            style={chip(special?.view === 'tagging' || special?.view === 'audiences')}
+            aria-pressed={special?.view === 'tagging'}
+            aria-label="Tag photos"
+            title="Tag photos for the book's audiences"
+            data-tags-toggle
+          >
+            <span className="hidden md:inline">Tags</span>
+            {/* A phone shows a tag: the word does not fit beside Cover A B. */}
+            <svg className="block md:hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+              <path d="M1.5 1.5h5l6 6-5 5-6-6z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+              <circle cx="4.5" cy="4.5" r="1.1" fill="currentColor" />
+            </svg>
+          </button>
           {/* A phone keeps one toolbar row: the word Cover gives way to Left out. */}
           <span className={areaAt >= 0 ? 'hidden md:inline' : undefined} style={{ fontSize: 12, opacity: 0.7 }}>
             Cover
@@ -689,10 +713,24 @@ export default function BookPreview() {
         {special ? (
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold truncate">
-              {special.view === 'wording' ? 'Book wording' : special.kind === 'trip' ? 'Trip chapter page' : 'Blank page'}
+              {special.view === 'wording'
+                ? 'Book wording'
+                : special.view === 'audiences'
+                  ? 'Audiences'
+                  : special.view === 'tagging'
+                    ? 'Tag photos'
+                    : special.kind === 'trip'
+                      ? 'Trip chapter page'
+                      : 'Blank page'}
             </div>
             <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-              {special.view === 'wording' ? 'Covers, title page and dedication' : `Page ${special.page}`}
+              {special.view === 'wording'
+                ? 'Covers, title page and dedication'
+                : special.view === 'audiences'
+                  ? 'Who the versions of this book are for'
+                  : special.view === 'tagging'
+                    ? 'Choose photos, then add or take off an audience'
+                    : `Page ${special.page}`}
             </div>
           </div>
         ) : (
@@ -757,6 +795,17 @@ export default function BookPreview() {
             {special ? (
               special.view === 'wording' ? (
                 <BookWordingPanel book={book} />
+              ) : special.view === 'audiences' ? (
+                <AudiencesPanel book={book} onTagPhotos={() => openView('tagging')} onUndoable={showPanelUndo} />
+              ) : special.view === 'tagging' ? (
+                <TaggingPanel
+                  book={book}
+                  items={items ?? []}
+                  bookPhotos={bookPhotos ?? []}
+                  photoById={photoById}
+                  onManage={() => openView('audiences')}
+                  onUndoable={showPanelUndo}
+                />
               ) : (
                 <PageNote kind={special.kind} title={special.title} page={special.page} />
               )
@@ -793,6 +842,7 @@ export default function BookPreview() {
                 combinePick={combinePick}
                 onCombinePickDone={() => setCombinePick(null)}
                 onScreen={spread.map((s) => s?.page?.number ?? 0).filter(Boolean)}
+                onOpenAudiences={() => openView('audiences')}
                 onShowPage={(n) => {
                   const i = spreadOf(n)
                   if (i >= 0) setIndex(i)

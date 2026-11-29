@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../lib/supabase'
+import { fetchAudiences, fetchItemAudiences, fetchPhotoTags } from './useBookAudiences'
+import { duplicateAudiences } from '../book/audiences'
 import { getStorageUrl, preparePhotoUpload, PRINT_COPY_MAX_EDGE, PRINT_COPY_QUALITY, resizeImageSized, thumbPathFor } from '../lib/helpers'
 import { useUser } from './useUser'
 import { duplicateItemRow, writeItemPatch, type BookItemPatch } from '../book/itemWrites'
@@ -317,6 +319,30 @@ export function useDuplicateBook() {
         )
         for (const part of chunk(ignored.map((w) => ({ ...w, book_id: copy.id })), 200)) {
           const { error: e } = await supabase.from('book_dictionary').insert(part)
+          if (e) throw e
+        }
+
+        // Audiences, photo tags and page restrictions (053): new ids, book photos and items mapped to the copies.
+        const [audiences, photoTags, itemAudiences] = await Promise.all([fetchAudiences(sourceId), fetchPhotoTags(sourceId), fetchItemAudiences(sourceId)])
+        const copied = duplicateAudiences(
+          copy.id,
+          audiences,
+          photoTags,
+          itemAudiences,
+          (key) => (isBookPhotoId(key) ? idMap.get(key) ?? null : key),
+          (id) => newIds.get(id) ?? null,
+          user?.id ?? null,
+        )
+        for (const part of chunk(copied.audiences, 200)) {
+          const { error: e } = await supabase.from('book_audiences').insert(part)
+          if (e) throw e
+        }
+        for (const part of chunk(copied.photos, 200)) {
+          const { error: e } = await supabase.from('book_photo_audiences').insert(part)
+          if (e) throw e
+        }
+        for (const part of chunk(copied.items, 200)) {
+          const { error: e } = await supabase.from('book_item_audiences').insert(part)
           if (e) throw e
         }
       } catch (err) {

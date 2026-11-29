@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import type { BookLeftOut, BookPageBreak, BookPhotoSize } from '../types'
+import type { BookAudience, BookItem, BookItemAudience, BookLeftOut, BookPageBreak, BookPhotoAudience, BookPhotoSize } from '../types'
 import { supabase } from './supabase'
 import { getStorageUrl } from './helpers'
 import { getMediaUrl } from './media'
@@ -71,6 +71,9 @@ async function fetchData(onProgress: ProgressCallback) {
     bookPhotos,
     bookDictionary,
     bookPhotoFaces,
+    bookAudiences,
+    bookPhotoAudiences,
+    bookItemAudiences,
   ] = await Promise.all([
     fetchAll('users', '*', 'name'),
     fetchAll('journal_entries', '*', 'entry_date'),
@@ -109,6 +112,9 @@ async function fetchData(onProgress: ProgressCallback) {
     fetchAllOptional('book_photos', '*', 'created_at'),
     fetchAllOptional('book_dictionary', '*', 'word'),
     fetchAllOptional('book_photo_faces', '*', 'created_at'),
+    fetchAllOptional('book_audiences', '*', 'created_at'),
+    fetchAllOptional('book_photo_audiences', '*', 'created_at'),
+    fetchAllOptional('book_item_audiences', '*', 'created_at'),
   ])
 
   return {
@@ -120,6 +126,7 @@ async function fetchData(onProgress: ProgressCallback) {
     showerEvent, showerGuests, showerTasks, showerSchedule, showerHelpers, showerPhotos, showerMenu,
     journalMedia,
     books, bookItems, bookPhotos, bookDictionary, bookPhotoFaces,
+    bookAudiences, bookPhotoAudiences, bookItemAudiences,
   }
 }
 
@@ -506,6 +513,31 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
         })),
       // 047: words Proofread ignores in this book only.
       ignored_words: raw.bookDictionary.filter((w: any) => w.book_id === b.id).map((w: any) => w.word),
+      // 053: the book's audiences in order, each with the photos tagged for it (by storage path; book_photo true
+      // means a book_photos row) and the pages kept for it (by their place in the book). No tag: everyone.
+      audiences: (raw.bookAudiences as BookAudience[])
+        .filter((a) => a.book_id === b.id)
+        .sort((x, y) => x.sort_order - y.sort_order || String(x.created_at).localeCompare(String(y.created_at)))
+        .map((a) => ({
+          name: a.name,
+          color: a.color,
+          sort_order: a.sort_order,
+          photos: (raw.bookPhotoAudiences as BookPhotoAudience[])
+            .filter((t) => t.audience_id === a.id)
+            .map((t) => ({
+              storage_path: (t.book_photo_id ? bookPhotoPathById.get(t.book_photo_id) : photoPathById.get(t.entry_photo_id ?? '')) ?? null,
+              book_photo: !!t.book_photo_id,
+            })),
+          pages: (raw.bookItemAudiences as BookItemAudience[])
+            .filter((t) => t.audience_id === a.id)
+            .map((t) => {
+              const it = (raw.bookItems as BookItem[]).find((x) => x.id === t.item_id)
+              return it
+                ? { sort_key: it.sort_key, entry_date: it.entry_id ? entryDateById.get(it.entry_id) ?? null : null, custom_title: it.custom_title ?? null }
+                : null
+            })
+            .filter(Boolean),
+        })),
     })),
     // 047: the household spelling dictionary ("Add to dictionary" in Proofread, every book).
     spelling_dictionary: raw.bookDictionary.filter((w: any) => !w.book_id).map((w: any) => w.word),
@@ -1305,6 +1337,73 @@ revoke all on public.book_photo_faces from anon, public;
 revoke truncate, references, trigger on public.book_photo_faces from authenticated, anon, public;
 grant select, insert, update, delete on public.book_photo_faces to authenticated;
 
+-- Audiences (053): a book's audiences, the photos tagged for them and the
+-- pages kept for them. No tag or restriction: everyone. Every key carries
+-- the book, so a tag can only point at the same book's photo, page and audience.
+ALTER TABLE book_photos ADD CONSTRAINT book_photos_id_book_key UNIQUE (id, book_id);
+ALTER TABLE book_items ADD CONSTRAINT book_items_id_book_key UNIQUE (id, book_id);
+CREATE TABLE IF NOT EXISTS book_audiences (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  book_id uuid NOT NULL REFERENCES book_books(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  color text NOT NULL,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT book_audiences_id_book_key UNIQUE (id, book_id),
+  CONSTRAINT book_audiences_name CHECK (char_length(btrim(name)) BETWEEN 1 AND 60),
+  CONSTRAINT book_audiences_color CHECK (color ~ '^#[0-9A-Fa-f]{6}$')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS book_audiences_book_name ON book_audiences (book_id, lower(btrim(name)));
+CREATE TABLE IF NOT EXISTS book_photo_audiences (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  book_id uuid NOT NULL REFERENCES book_books(id) ON DELETE CASCADE,
+  audience_id uuid NOT NULL,
+  entry_photo_id uuid REFERENCES entry_photos(id) ON DELETE CASCADE,
+  book_photo_id uuid,
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT book_photo_audiences_audience FOREIGN KEY (audience_id, book_id) REFERENCES book_audiences (id, book_id) ON DELETE CASCADE,
+  CONSTRAINT book_photo_audiences_book_photo FOREIGN KEY (book_photo_id, book_id) REFERENCES book_photos (id, book_id) ON DELETE CASCADE,
+  CONSTRAINT book_photo_audiences_one_photo CHECK (num_nonnulls(entry_photo_id, book_photo_id) = 1),
+  CONSTRAINT book_photo_audiences_entry_key UNIQUE (audience_id, entry_photo_id),
+  CONSTRAINT book_photo_audiences_book_key UNIQUE (audience_id, book_photo_id)
+);
+CREATE INDEX IF NOT EXISTS book_photo_audiences_book ON book_photo_audiences (book_id);
+CREATE INDEX IF NOT EXISTS book_photo_audiences_entry_photo ON book_photo_audiences (entry_photo_id);
+CREATE INDEX IF NOT EXISTS book_photo_audiences_book_photo ON book_photo_audiences (book_photo_id);
+CREATE TABLE IF NOT EXISTS book_item_audiences (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  book_id uuid NOT NULL REFERENCES book_books(id) ON DELETE CASCADE,
+  audience_id uuid NOT NULL,
+  item_id uuid NOT NULL,
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT book_item_audiences_audience FOREIGN KEY (audience_id, book_id) REFERENCES book_audiences (id, book_id) ON DELETE CASCADE,
+  CONSTRAINT book_item_audiences_item FOREIGN KEY (item_id, book_id) REFERENCES book_items (id, book_id) ON DELETE CASCADE,
+  CONSTRAINT book_item_audiences_key UNIQUE (audience_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS book_item_audiences_book ON book_item_audiences (book_id);
+CREATE INDEX IF NOT EXISTS book_item_audiences_item ON book_item_audiences (item_id);
+ALTER TABLE book_audiences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE book_photo_audiences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE book_item_audiences ENABLE ROW LEVEL SECURITY;
+CREATE POLICY household_only ON book_audiences FOR ALL TO authenticated
+  USING (public.is_household()) WITH CHECK (public.is_household());
+CREATE POLICY household_only ON book_photo_audiences FOR ALL TO authenticated
+  USING (public.is_household()) WITH CHECK (public.is_household());
+CREATE POLICY household_only ON book_item_audiences FOR ALL TO authenticated
+  USING (public.is_household()) WITH CHECK (public.is_household());
+revoke all on public.book_audiences from anon, public;
+revoke all on public.book_photo_audiences from anon, public;
+revoke all on public.book_item_audiences from anon, public;
+revoke truncate, references, trigger on public.book_audiences from authenticated, anon, public;
+revoke truncate, references, trigger on public.book_photo_audiences from authenticated, anon, public;
+revoke truncate, references, trigger on public.book_item_audiences from authenticated, anon, public;
+grant select, insert, update, delete on public.book_audiences to authenticated;
+grant select, insert, delete on public.book_photo_audiences to authenticated;
+grant select, insert, delete on public.book_item_audiences to authenticated;
+
 -- ============================================
 -- STORAGE BUCKET
 -- ============================================
@@ -1439,6 +1538,10 @@ a) MANUAL SQL APPROACH:
     28. book_photo_faces (data.json "photo_faces": match photos by
         storage_path; book_photo true means a book_photos row. Optional:
         Find faces in book settings makes them again)
+    29. book_audiences, then book_photo_audiences and book_item_audiences
+        (data.json each book's "audiences": photos by storage_path, book_photo
+        true means a book_photos row; pages by sort_key, entry_date and
+        custom_title)
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

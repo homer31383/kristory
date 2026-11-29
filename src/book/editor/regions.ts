@@ -77,6 +77,10 @@ export type PanelTarget =
   | { view: 'wording'; field: 'cover' | 'title' | 'dedication' }
   /** A page with nothing to edit: a trip's chapter opener, or a blank the book adds. */
   | { view: 'note'; kind: 'trip' | 'blank'; title: string | null; page: number }
+  /** The book's audiences (053): add, rename, colour, order, delete. */
+  | { view: 'audiences' }
+  /** Tag photos for audiences (053): every photo of the book, by day. */
+  | { view: 'tagging' }
 
 export interface ItemInfo {
   custom: boolean
@@ -154,6 +158,8 @@ const quote = (v: string) => `"${v.replace(/["\\]/g, '\\$&')}"`
 export function selectorsFor(t: PanelTarget): string[] {
   if (t.view === 'wording') return [`[data-wording-field=${quote(t.field)}]`, '[data-panel-wording]']
   if (t.view === 'note') return ['[data-panel-note]']
+  if (t.view === 'audiences') return ['[data-panel-audiences]']
+  if (t.view === 'tagging') return ['[data-panel-tagging]']
   const section = (id: string) => `[data-panel-section=${quote(id)}]`
   switch (t.section) {
     case 'text':
