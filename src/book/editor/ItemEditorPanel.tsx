@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ensurePhotoSize, invalidateBookPhotos, useDeleteCustomItem, useKristoryUsers } from '../../hooks/useBooks'
 import { FlagChip } from '../components'
 import { keyForDate } from '../custom'
-import { isEntryLayout } from '../catalog'
+import { ENTRY_LAYOUTS, isEntryLayout } from '../catalog'
 import { cropOf } from '../crop'
 import type { CoverData } from '../layouts'
 import type { useTextFitter } from '../fit'
@@ -26,7 +26,8 @@ import { isPlacedByHand, onSlots, pageOf } from '../photoPages'
 import { putBack } from '../removePhoto'
 import { RemovePhoto } from './RemovePhoto'
 import { LayoutMismatch } from './LayoutChoice'
-import { layoutGroups, pickFieldsOf, targetPhotos, type PickTarget } from '../layoutChoice'
+import { TemplateGallery } from './TemplateGallery'
+import { layoutGroups, pickFieldsOf, targetPhotos, type PickFields, type PickTarget } from '../layoutChoice'
 import type { BookItem } from '../../types'
 import { undoFields, type PanelUndo } from './panelUndo'
 import { addBreak, reanchorBreaks, removeBreak, segCaption, segOf, setSegCaption, sortBySeg } from '../breaks'
@@ -126,6 +127,8 @@ export function ItemEditorPanel({
   const { user } = useUser()
   // Edit text: which section is open, and the size to go back to.
   const [textEdit, setTextEdit] = useState<{ itemId: string; sectionId: string; wasExpanded: boolean } | null>(null)
+  // All templates: open for one page (item, part and page); a tap on another page closes it.
+  const [templatesFor, setTemplatesFor] = useState<string | null>(null)
   if (!saved || !current) return null
   const flags = itemFlags(book, pagination, itemId, pages, current?.photo_sizes ?? [])
 
@@ -186,6 +189,50 @@ export function ItemEditorPanel({
   // A layout picked earlier that no group lists now (say, a milestone's) still shows, so it can be seen and changed.
   const fitsShown =
     pickValue && isEntryLayout(pickValue) && ![...groups.fits, ...groups.fewer, ...groups.more].includes(pickValue) ? [...groups.fits, pickValue] : groups.fits
+  // One Apply for a layout pick (the Fewer and More rows, and All templates): a draft edit, then an 8 second Undo.
+  const applyPick = (next: PickFields, select: string | null, message: string) => {
+    const before = pickFieldsOf(current)
+    edit((f) => ({ ...f, ...next }))
+    if (select) onSelect(select)
+    onUndoable(undoFields(itemId, before, message))
+  }
+  const templatesKey = `${itemId}:${target.seg}:${target.page}`
+  const galleryOpen = templatesFor === templatesKey && targetIds.length > 0
+  const templatesButton =
+    targetIds.length === 0 ? (
+      <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }} data-templates-none>
+        Add a photo to this page to try photo layouts.
+      </p>
+    ) : (
+      <button
+        className={`${smallButton} mb-2`}
+        style={{ borderColor: galleryOpen ? 'var(--accent)' : 'var(--border-card)', color: galleryOpen ? 'var(--accent)' : 'var(--text-primary)', minHeight: 44 }}
+        onClick={() => setTemplatesFor(galleryOpen ? null : templatesKey)}
+        aria-expanded={galleryOpen}
+        data-templates-toggle
+      >
+        {galleryOpen ? 'Close all templates' : `All templates (${ENTRY_LAYOUTS.length})`}
+      </button>
+    )
+  const gallery = galleryOpen && view && (
+    <TemplateGallery
+      itemId={itemId}
+      view={view}
+      book={book}
+      fit={fit}
+      cover={cover}
+      target={target}
+      pages={pages}
+      page={targetPage}
+      ids={targetIds}
+      fields={pickFieldsOf(current)}
+      paginateWith={paginateWith}
+      onApply={(next, select, message) => {
+        applyPick(next, select, message)
+        setTemplatesFor(null)
+      }}
+    />
+  )
   const mismatch = view && pages.length > 0 && (
     <LayoutMismatch
       itemId={itemId}
@@ -202,13 +249,9 @@ export function ItemEditorPanel({
       more={groups.more}
       value={pickValue}
       paginateWith={paginateWith}
-      onApply={(next, select, message) => {
-        const before = pickFieldsOf(current)
-        edit((f) => ({ ...f, ...next }))
-        if (select) onSelect(select)
-        onUndoable(undoFields(itemId, before, message))
-      }}
+      onApply={applyPick}
       onEmpty={(mode) => targetPage && edit((f) => ({ ...f, photo_sizes: withEmpty(f.photo_sizes, targetPage, mode) }))}
+      rows={!galleryOpen}
     />
   )
   const sectionTexts = (view?.sections ?? []).map((s) => ({ id: s.section.id, text: s.text }))
@@ -395,6 +438,8 @@ export function ItemEditorPanel({
             value={laterPick}
             onChange={(id) => edit((f) => ({ ...f, page_layouts: setPageLayout(f.page_layouts, selSeg, pageIndex, id, segPages.length) }))}
             fits={fitsShown}
+            templates={templatesButton}
+            gallery={gallery || undefined}
           >
             {mismatch}
           </PageLayoutPicker>
@@ -420,6 +465,8 @@ export function ItemEditorPanel({
               )
             }
             fits={fitsShown}
+            templates={templatesButton}
+            gallery={gallery || undefined}
           >
             {mismatch}
           </LayoutPicker>

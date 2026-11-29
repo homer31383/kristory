@@ -37,6 +37,8 @@ export function PageLayoutPicker({
   onChange,
   fits,
   children,
+  templates,
+  gallery,
 }: {
   page: BookPage
   auto: BookPage | null
@@ -51,6 +53,10 @@ export function PageLayoutPicker({
   fits: LayoutId[]
   /** The rows for layouts with fewer or more slots (LayoutMismatch). */
   children?: ReactNode
+  /** The All templates button, or the note when the page has no photo. */
+  templates?: ReactNode
+  /** The All templates gallery: shown in place of the Fits row and the note under it. */
+  gallery?: ReactNode
 }) {
   const tiles: { id: LayoutId | null; page: BookPage | null }[] = [
     { id: null, page: auto },
@@ -58,30 +64,40 @@ export function PageLayoutPicker({
   ]
   return (
     <Section name="layout" title={`Layout: page ${index + 1} of ${count} in ${part !== undefined ? `part ${part + 1} of this entry` : 'this entry'}`}>
-      <div className="text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-        Fits these photos
-      </div>
-      <div className="flex gap-3 overflow-x-auto pb-1" data-page-layouts>
-        {tiles.map(({ id, page: p }) => {
-          const active = id === value
-          const label = id ? LAYOUTS[id].label : `Auto${p ? ` (${LAYOUTS[p.layout].label})` : ''}`
-          return (
-            <button key={id ?? 'auto'} onClick={() => onChange(id)} className="flex flex-col items-center gap-1 cursor-pointer flex-shrink-0" style={{ width: 120 }}>
-              <div className="rounded" style={{ outline: active ? '2px solid var(--accent)' : 'none', outlineOffset: 3 }}>
-                {p ? <ScaledPage page={p} cover={cover} size={120} /> : <div style={{ width: 120, height: 120 }} />}
-              </div>
-              <span className="text-[11px] text-center leading-tight" style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}>
-                {label}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-      {children}
-      <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>
-        This layout is for this page only. Tap a photo on another page of this entry to choose that page's layout. If the entry's page count changes
-        later, this choice is paused until you check it.
-      </p>
+      {templates}
+      {gallery ? (
+        <>
+          {children}
+          {gallery}
+        </>
+      ) : (
+        <>
+          <div className="text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+            Fits these photos
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-1" data-page-layouts>
+            {tiles.map(({ id, page: p }) => {
+              const active = id === value
+              const label = id ? LAYOUTS[id].label : `Auto${p ? ` (${LAYOUTS[p.layout].label})` : ''}`
+              return (
+                <button key={id ?? 'auto'} onClick={() => onChange(id)} className="flex flex-col items-center gap-1 cursor-pointer flex-shrink-0" style={{ width: 120 }}>
+                  <div className="rounded" style={{ outline: active ? '2px solid var(--accent)' : 'none', outlineOffset: 3 }}>
+                    {p ? <ScaledPage page={p} cover={cover} size={120} /> : <div style={{ width: 120, height: 120 }} />}
+                  </div>
+                  <span className="text-[11px] text-center leading-tight" style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}>
+                    {label}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          {children}
+          <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>
+            This layout is for this page only. Tap a photo on another page of this entry to choose that page's layout. If the entry's page count changes
+            later, this choice is paused until you check it.
+          </p>
+        </>
+      )}
     </Section>
   )
 }

@@ -514,6 +514,8 @@ export function LayoutPicker({
   onChange,
   fits,
   children,
+  templates,
+  gallery,
   title = 'Layout',
   seg = 0,
 }: {
@@ -531,6 +533,10 @@ export function LayoutPicker({
   fits: LayoutId[]
   /** The rows for layouts with fewer or more slots (LayoutMismatch). */
   children?: ReactNode
+  /** The All templates button, or the note when the page has no photo. */
+  templates?: ReactNode
+  /** The All templates gallery: shown in place of the Fits row and the note under it. */
+  gallery?: ReactNode
 }) {
   const options = useMemo(() => {
     const pageWith = (id: LayoutId | null) => {
@@ -548,34 +554,44 @@ export function LayoutPicker({
 
   return (
     <Section title={title} name="layout">
-      <div className="text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-        Fits these photos
-      </div>
-      <div className="flex gap-3 overflow-x-auto pb-1" data-fits-photos>
-        {options.map(({ id, page }) => {
-          const active = id === value
-          const label = id ? LAYOUTS[id].label : `Auto${page ? ` (${LAYOUTS[page.layout].label})` : ''}`
-          return (
-            <button
-              key={id ?? 'auto'}
-              onClick={() => onChange(id)}
-              className="flex flex-col items-center gap-1 cursor-pointer flex-shrink-0"
-              style={{ width: 120 }}
-            >
-              <div className="rounded" style={{ outline: active ? '2px solid var(--accent)' : 'none', outlineOffset: 3 }}>
-                {page ? <ScaledPage page={page} cover={cover} size={120} /> : <div style={{ width: 120, height: 120 }} />}
-              </div>
-              <span className="text-[11px] text-center leading-tight" style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}>
-                {label}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-      {children}
-      <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>
-        Fits these photos has a slot for every photo on this page and applies at once. Fewer and more slots show what happens to each photo before you apply. Text that does not fit continues on the next page.
-      </p>
+      {templates}
+      {gallery ? (
+        <>
+          {children}
+          {gallery}
+        </>
+      ) : (
+        <>
+          <div className="text-[11px] font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+            Fits these photos
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-1" data-fits-photos>
+            {options.map(({ id, page }) => {
+              const active = id === value
+              const label = id ? LAYOUTS[id].label : `Auto${page ? ` (${LAYOUTS[page.layout].label})` : ''}`
+              return (
+                <button
+                  key={id ?? 'auto'}
+                  onClick={() => onChange(id)}
+                  className="flex flex-col items-center gap-1 cursor-pointer flex-shrink-0"
+                  style={{ width: 120 }}
+                >
+                  <div className="rounded" style={{ outline: active ? '2px solid var(--accent)' : 'none', outlineOffset: 3 }}>
+                    {page ? <ScaledPage page={page} cover={cover} size={120} /> : <div style={{ width: 120, height: 120 }} />}
+                  </div>
+                  <span className="text-[11px] text-center leading-tight" style={{ color: active ? 'var(--accent)' : 'var(--text-secondary)' }}>
+                    {label}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          {children}
+          <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>
+            Fits these photos has a slot for every photo on this page and applies at once. Fewer and more slots show what happens to each photo before you apply. Text that does not fit continues on the next page.
+          </p>
+        </>
+      )}
     </Section>
   )
 }

@@ -6,7 +6,7 @@ import { dpiFlag, photoReadings, type BookPage } from './paginate'
 import { firstPageOptions, pageInSeg, photoPageOptions, setPageLayout } from './pageLayouts'
 import { isPlacedByHand, materialize, normalize, onSlots, slotGroups, splitAt } from './photoPages'
 import { designRectsPx, pagePhotoPx } from './edge'
-import { isResizable, withEmpty, type EmptySlots } from './sizes'
+import { isResizable, NOT_RESIZABLE, withEmpty, type EmptySlots } from './sizes'
 
 /**
  * Layouts that do not match a page's photo count (the panel's layout
@@ -331,6 +331,66 @@ export function pickMessage(layout: LayoutId, ids: string[], choice: PickChoice)
   if (fit === 'fewer') return choice.extra === 'off' ? `${label}; the other photos are off the page.` : `${label}; the other photos are on a new page.`
   if (fit === 'more') return choice.empty === 'share' ? `${label}; the photos share the empty space.` : `${label}; its empty space prints empty.`
   return `${label} on this page.`
+}
+
+// ── All templates: every photo layout for the target page ────────────────────
+
+/** One thumbnail of the panel's All templates gallery. */
+export interface TemplateTile {
+  layout: LayoutId
+  slots: number
+  /** How it matches the page's photos; null when this page cannot use it. */
+  fit: SlotFit | null
+  /** Why this page cannot use it (dimmed, not tappable); null when it can. */
+  unavailable: string | null
+  /** Why its photos cannot be resized (NOT_RESIZABLE); null when they can. */
+  notResizable: string | null
+  /** The layout the page prints now. */
+  current: boolean
+}
+
+/** Why the target page cannot take a layout the gallery shows. */
+export function unavailableReason(view: ItemView, t: PickTarget, layout: LayoutId, n: number): string {
+  if (layout === 'milestone') return view.milestone ? "Only on the entry's first page." : 'Only for milestone entries.'
+  if (t.page > 0 && MANUAL_ONLY_LAYOUTS.includes(layout)) return "Only on an entry's first page."
+  if (n === 0) return 'Needs a photo on this page.'
+  return 'Not offered for this page.'
+}
+
+/**
+ * Every photo layout (ENTRY_LAYOUTS) for the target page, in the picker's
+ * order: those with a slot for every photo, those with fewer slots (most
+ * first), those with more (fewest first), then the ones this page cannot
+ * use, each with its reason. `n` is the number of photos meant for the page
+ * (targetPhotos()); `page` the page as it prints now.
+ */
+export function templateTiles(view: ItemView, t: PickTarget, page: BookPage | undefined, n: number): TemplateTile[] {
+  const g = layoutGroups(view, t, page, n)
+  const tile = (layout: LayoutId, fit: SlotFit | null): TemplateTile => ({
+    layout,
+    slots: slotCount(layout),
+    fit,
+    unavailable: fit ? null : unavailableReason(view, t, layout, n),
+    notResizable: isResizable(layout) ? null : NOT_RESIZABLE[layout] ?? 'This layout cannot be resized.',
+    current: page?.layout === layout,
+  })
+  const listed = [...g.fits, ...g.fewer, ...g.more]
+  return [
+    ...g.fits.map((id) => tile(id, 'fits')),
+    ...g.fewer.map((id) => tile(id, 'fewer')),
+    ...g.more.map((id) => tile(id, 'more')),
+    ...ENTRY_LAYOUTS.filter((id) => !listed.includes(id)).map((id) => tile(id, null)),
+  ]
+}
+
+/** The tag a gallery thumbnail shows for how a layout matches the page. */
+export const FIT_TAG: Record<SlotFit, string> = { fits: 'Fits', fewer: 'Fewer slots', more: 'More slots' }
+
+/** What the default choice does, in a few words, under a gallery thumbnail ('' when every photo has a slot). */
+export function templateNote(fit: SlotFit | null, slots: number, n: number): string {
+  if (fit === 'fewer') return `${n - slots} photo${n - slots === 1 ? '' : 's'} move${n - slots === 1 ? 's' : ''} to a new page`
+  if (fit === 'more') return `${slots - n} empty slot${slots - n === 1 ? '' : 's'}, shared by the photos`
+  return ''
 }
 
 // ── Review: one layout for the first page of several entries ─────────────────
