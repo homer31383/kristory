@@ -175,9 +175,10 @@ export async function createImportedItems(
   items: BookItem[],
   userId: string | null,
   perPage: number | null = null,
+  /** Each new page's id is pushed here as soon as it is made, so a failure halfway still knows what to take back. */
+  ids: string[] = [],
 ): Promise<string[]> {
   const local = [...items]
-  const ids: string[] = []
   const now = new Date().toISOString()
   for (const g of groups) {
     if (g.rows.length === 0) continue
@@ -269,14 +270,36 @@ export async function attachImported(
  * (a duplicate of the book made meanwhile shares them, and keeps them).
  */
 export async function removeImport(itemIds: string[], rows: BookPhotoRow[], attached: AttachRecord[] = []): Promise<void> {
+  await unplacePhotos(itemIds, attached)
+  for (let i = 0; i < rows.length; i += 100) {
+    const { error } = await supabase.from('book_photos').delete().in('id', rows.slice(i, i + 100).map((r) => r.id))
+    if (error) throw error
+  }
+  await removeUnreferencedFiles(rows)
+}
+
+/** What taking photos added to an entry back out writes: its slots without them, the hero again, and Include as it was. */
+export function detachPatch(photoIds: BookItem['photo_ids'], r: AttachRecord): Partial<BookItem> {
+  const gone = new Set(r.added)
+  const photo_ids = (photoIds ?? []).filter((s) => !gone.has(s.photo_id))
+  const patch: Partial<BookItem> = { photo_ids, hero_photo_id: heroIdFor(photo_ids) }
+  if (!r.wasIncluded) patch.included = false
+  return patch
+}
+
+/**
+ * Takes placed photos off their pages again, leaving their book_photos rows
+ * and files alone: each entry they joined is read fresh and loses only the
+ * slots that were added (a skipped entry is skipped again), then the photo
+ * pages made for them are deleted. Remove these (after an import) and Undo
+ * (Place tray photos on their days) both use it. book_items only.
+ */
+export async function unplacePhotos(itemIds: string[], attached: AttachRecord[] = []): Promise<void> {
   for (const r of attached) {
     const { data, error } = await supabase.from('book_items').select('id, photo_ids').eq('id', r.itemId).maybeSingle()
     if (error) throw error
     if (!data) continue
-    const gone = new Set(r.added)
-    const photo_ids = ((data as Pick<BookItem, 'photo_ids'>).photo_ids ?? []).filter((s) => !gone.has(s.photo_id))
-    const patch: Partial<BookItem> = { photo_ids, hero_photo_id: heroIdFor(photo_ids), updated_at: new Date().toISOString() }
-    if (!r.wasIncluded) patch.included = false
+    const patch = { ...detachPatch((data as Pick<BookItem, 'photo_ids'>).photo_ids, r), updated_at: new Date().toISOString() }
     const { error: e } = await supabase.from('book_items').update(patch).eq('id', r.itemId)
     if (e) throw e
   }
@@ -284,9 +307,4 @@ export async function removeImport(itemIds: string[], rows: BookPhotoRow[], atta
     const { error } = await supabase.from('book_items').delete().in('id', itemIds.slice(i, i + 100)).eq('kind', 'custom')
     if (error) throw error
   }
-  for (let i = 0; i < rows.length; i += 100) {
-    const { error } = await supabase.from('book_photos').delete().in('id', rows.slice(i, i + 100).map((r) => r.id))
-    if (error) throw error
-  }
-  await removeUnreferencedFiles(rows)
 }

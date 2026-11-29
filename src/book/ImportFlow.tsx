@@ -47,6 +47,8 @@ import {
   type DupKind,
   type FillField,
   type FillPatch,
+  GAP_OPTIONS,
+  PER_PAGE_OPTIONS,
   type ImportStatus,
   type PlanGroup,
   type SameFile,
@@ -64,16 +66,18 @@ import {
   type StorageUse,
 } from './importData'
 import {
-  bookFate,
+  importFate,
   inRange,
+  joinsEntry,
   newBookDoneLine,
-  newBookFate,
   newBookPlanLine,
   OUTSIDE_DEFAULT,
   OUTSIDE_LABEL,
   planImport,
+  RANGE_NOTE,
   TRAY,
   type DateRange,
+  type DayEntry,
   type GroupFate,
   type OutsideChoice,
 } from './newBookPlan'
@@ -82,7 +86,9 @@ import {
  * Batch photo import, shared by two screens:
  *
  * - /book/:bookId/import (src/views/BookImport.tsx): many photos from the
- *   device into an existing book.
+ *   device into an existing book. Photos on a day with a journal entry the
+ *   book shows can join its page, as for a new book (on by default when the
+ *   entry prints; turned on for a skipped entry, it includes it again).
  * - The combined start on /book (src/views/BookBuilder.tsx): a new book made
  *   with photos. Nothing is written until "Create book and import": the plan
  *   only reads (duplicate marks, and the journal entries in the book's
@@ -90,9 +96,12 @@ import {
  *   failure deletes it again), the photos upload, photos on a day with a
  *   drafted journal entry join that entry's page (attachImported: after its
  *   own photos, the entry included), and the rest become photo pages after
- *   the entries or go to the tray. Photos taken outside the dates go to the
- *   Undated pile unless included on their day or skipped. Rules in
- *   src/book/newBookPlan.ts.
+ *   the entries or go to the tray.
+ *
+ * In both, the book's dates only pick journal entries: photos taken outside
+ * them are included on their day by default (photo pages of their own), or
+ * sent to the Undated pile or skipped, per day. Rules in
+ * src/book/newBookPlan.ts.
  *
  * Capture dates come from the ORIGINAL files' EXIF (resizing strips it), as
  * local wall time. Dated photos become one custom photo page per day
@@ -113,7 +122,13 @@ import {
 
 /** Where the photos go: an existing book, or a new one made with them. */
 export type ImportTarget =
-  | { kind: 'book'; book: Book; items: BookItem[] }
+  | {
+      kind: 'book'
+      book: Book
+      items: BookItem[]
+      /** The journal entries the book shows (id and day), so photos can join them; null when they could not be read. */
+      entries: { id: string; entry_date: string }[] | null
+    }
   | {
       kind: 'new'
       /** The book to make, as the form has it. Nothing is written until Create. */
@@ -158,22 +173,6 @@ interface FillResult {
 }
 
 type Stage = 'pick' | 'reading' | 'plan' | 'creating' | 'uploading' | 'review-failures' | 'finishing' | 'finished'
-
-const GAP_OPTIONS: { value: number | null; label: string }[] = [
-  { value: null, label: 'One page per day' },
-  { value: 60, label: 'New page after a 1 hour gap' },
-  { value: 180, label: 'New page after a 3 hour gap' },
-]
-
-/** Import's "Photos per page": Auto keeps one page per group, laid out automatically. */
-const PER_PAGE_OPTIONS: { value: number | null; label: string }[] = [
-  { value: null, label: 'Auto' },
-  { value: 1, label: '1' },
-  { value: 2, label: '2' },
-  { value: 3, label: '3' },
-  { value: 4, label: '4' },
-  { value: 6, label: '6' },
-]
 
 const OUTSIDE_CHOICES: OutsideChoice[] = ['include', 'tray', 'skip']
 
@@ -240,8 +239,8 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
   const [error, setError] = useState<string | null>(null)
   // The book's photos could not be read, so exact copies were not checked.
   const [checkFailed, setCheckFailed] = useState(false)
-  // A new book: days set to their own pages instead of joining that day's entry, and outside-the-dates choices per day.
-  const [ownPages, setOwnPages] = useState<Set<string>>(new Set())
+  // Days whose "add these photos to the journal entry" was set by hand, and outside-the-dates choices per day.
+  const [join, setJoin] = useState<Record<string, boolean>>({})
   const [outside, setOutside] = useState<Record<string, OutsideChoice>>({})
 
   // Upload progress and results.
@@ -275,7 +274,9 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
 
   // A new book: the journal entries it will draft, by day (read only), so photos can join them.
   const input = target.kind === 'new' ? target.input : null
-  const range: DateRange = { from: input?.date_from ?? null, to: input?.date_to ?? null }
+  // The dates only pick journal entries; every dated photo goes on its own day (inside or outside them).
+  const range: DateRange =
+    target.kind === 'book' ? { from: target.book.date_from ?? null, to: target.book.date_to ?? null } : { from: input?.date_from ?? null, to: input?.date_to ?? null }
   const includeEntries = !!input && input.entry_source !== 'none'
   const drawSource = input
     ? { entry_source: input.entry_source ?? ('journal' as const), trip_id: input.trip_id, date_from: input.date_from, date_to: input.date_to }
@@ -285,7 +286,21 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
     enabled: includeEntries,
     queryFn: () => fetchDrawnEntryDays(drawSource!),
   })
-  const entryByDay = includeEntries && entryDays.data ? new Map(entryDays.data.map((e) => [e.entry_date, e.id])) : null
+  // A day's journal entry: a new book's drafts (they all print), or the entries an existing book shows (with Include as set).
+  const entryByDay: Map<string, DayEntry> | null =
+    target.kind === 'book'
+      ? target.entries
+        ? new Map(
+            target.entries.map((e) => [
+              e.entry_date,
+              { id: e.id, included: target.items.find((i) => i.kind === 'entry' && i.entry_id === e.id)?.included ?? true },
+            ]),
+          )
+        : null
+      : includeEntries && entryDays.data
+      ? new Map(entryDays.data.map((e) => [e.entry_date, { id: e.id, included: true }]))
+      : null
+  const hasEntries = !!entryByDay && entryByDay.size > 0
   const entriesReady = !includeEntries || !!entryDays.data
 
   // Previews are object URLs: free them when the picks change or the screen closes.
@@ -457,12 +472,13 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
   const copyOn = (p: Picked) => p.readable && p.same.kind === 'copy' && !(p.takenAt && offGroups.has(groupOf.get(p.key) ?? ''))
   const assignOf = (k: string) => (assign[k] && groupKeys.has(assign[k]) ? assign[k] : TRAY)
 
-  // A new book: groups inside its dates, and the days outside them.
-  const insideGroups = isNewBook ? groups.filter((g) => inRange(g.day, range)) : groups
-  const outsideDays = isNewBook ? [...new Set(groups.filter((g) => !inRange(g.day, range)).map((g) => g.day))] : []
+  // Groups inside the book's dates, and the days outside them (a new book and an existing one alike).
+  const insideGroups = groups.filter((g) => inRange(g.day, range))
+  const outsideDays = [...new Set(groups.filter((g) => !inRange(g.day, range)).map((g) => g.day))]
   const outsideOf = (day: string) => outside[day] ?? OUTSIDE_DEFAULT
-  const fate = (g: PlanGroup<Picked>): GroupFate =>
-    target.kind === 'book' ? bookFate(offGroups)(g) : newBookFate(g, { range, entryByDay, ownPages, outside, off: offGroups })
+  const choices = { range, entryByDay, join, outside, off: offGroups }
+  const fate = (g: PlanGroup<Picked>): GroupFate => importFate(g, choices)
+  const hasRange = !!(range.from || range.to)
 
   /** What will be imported: entries' photos, pages in date order (with undated photos given that page), then the tray. */
   const plan = planImport({ groups, undated, take: (p) => isNew(p) && !skipped.has(p.key), assignOf, perPage, fate })
@@ -633,7 +649,8 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
     setStage('finishing')
     setCancelled(wasCancelled)
     const rowsOf = (ps: Picked[]) => ps.map((p) => uploaded.current.get(p.key)).filter((r): r is BookPhotoRow => !!r)
-    const items = target.kind === 'book' ? target.items : createdItems.current
+    // An existing book's items are read again, so photos join an entry as it is now (someone may have edited it meanwhile).
+    const items = target.kind === 'book' ? await withTries(() => fetchBookItems(bookId)).catch(() => target.items) : createdItems.current
     const errors: string[] = []
     let pageGroups = plan.pages.map((g) => ({ day: g.day, rows: rowsOf(g.photos) }))
     if (plan.attach.length) {
@@ -712,6 +729,31 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
   const bookPath = target.kind === 'book' ? `/book/${target.book.id}` : createdId ? `/book/${createdId}` : null
   const goBack = () => (bookPath ? navigate(bookPath) : target.kind === 'new' ? target.onBack() : undefined)
 
+  /** "Journal entry on this day: add these photos to it", for a day with an entry in the book. */
+  const attachToggle = (day: string) => {
+    const joining = joinsEntry(day, choices)
+    const skippedEntry = entryByDay?.get(day)?.included === false
+    return (
+      <label className="flex items-start gap-2 mb-2 text-xs cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
+        <input
+          type="checkbox"
+          checked={joining}
+          onChange={() => setJoin((j) => ({ ...j, [day]: !joining }))}
+          className="mt-0.5"
+          data-attach-day={day}
+        />
+        <span>
+          Journal entry on this day: add these photos to it
+          <span className="block" style={{ color: 'var(--text-muted)' }}>
+            {joining
+              ? `They go after the entry's own photos, on its page.${skippedEntry ? ' The entry is left out of the book now: this includes it again.' : ''}`
+              : `Off: they get photo pages of their own, after the entry.${skippedEntry ? ' The entry is left out of the book.' : ''}`}
+          </span>
+        </span>
+      </label>
+    )
+  }
+
   /** One day (or one part of a split day) inside the dates, as today's import shows it. */
   const groupCard = (g: PlanGroup<Picked>) => {
     const off = offGroups.has(g.key)
@@ -721,7 +763,7 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
     const inBook = shown.filter((p) => p.same.kind === 'copy').length
     const twice = shown.filter((p) => p.same.kind === 'twin').length
     const entryOn = !!entryByDay?.get(g.day)
-    const joining = entryOn && !ownPages.has(g.day)
+    const joining = joinsEntry(g.day, choices)
     return (
       <div key={g.key} className="rounded-xl border p-3 mb-3" style={{ ...card, opacity: off ? 0.55 : 1 }} data-plan-group={g.key}>
         <label className="flex items-center gap-2 mb-2 cursor-pointer">
@@ -743,28 +785,7 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
             {perPage && !off && !joining && sizesOf(g.key).length > 1 ? `, ${sizesOf(g.key).length} pages (${sizesOf(g.key).join(', ')})` : ''}
           </span>
         </label>
-        {entryOn && !off && (
-          <label className="flex items-start gap-2 mb-2 text-xs cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
-            <input
-              type="checkbox"
-              checked={joining}
-              onChange={() => setOwnPages((s) => {
-                const n = new Set(s)
-                if (n.has(g.day)) n.delete(g.day)
-                else n.add(g.day)
-                return n
-              })}
-              className="mt-0.5"
-              data-attach-day={g.day}
-            />
-            <span>
-              Journal entry on this day: add these photos to it
-              <span className="block" style={{ color: 'var(--text-muted)' }}>
-                {joining ? "They go after the entry's own photos, on its page." : 'Off: they get photo pages of their own, after the entry.'}
-              </span>
-            </span>
-          </label>
-        )}
+        {entryOn && !off && attachToggle(g.day)}
         <PhotoGrid photos={shown} skipped={skipped} setSkipped={setSkipped} />
         <DupNotes photos={shown} />
         <SameNotes photos={shown} plannedCopy={plannedCopy} leadOn={(k) => planKeys.has(k)} />
@@ -772,7 +793,7 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
     )
   }
 
-  /** A new book: one day outside its dates, with Include on its day, Undated pile or Skip. */
+  /** One day outside the book's dates, with Include on its day (the default), Undated pile or Skip. */
   const outsideCard = (day: string) => {
     const dayGroups = groups.filter((g) => g.day === day)
     const shown = dayGroups.flatMap((g) => [...g.photos, ...undated.filter((u) => assignOf(u.key) === g.key)])
@@ -798,6 +819,7 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
             ))}
           </select>
         </div>
+        {choice === 'include' && entryByDay?.get(day) && attachToggle(day)}
         <PhotoGrid photos={shown} skipped={skipped} setSkipped={setSkipped} />
         <DupNotes photos={shown} />
         <SameNotes photos={shown} plannedCopy={plannedCopy} leadOn={(k) => planKeys.has(k)} />
@@ -840,6 +862,9 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
           <div className="mt-1" style={{ color: 'var(--text-muted)' }}>
             Storage is shared by the whole app (journal, media and every book), and your Supabase plan sets the limit.
           </div>
+          {target.entries === null && (
+            <div className="mt-1" style={{ color: '#B7791F' }}>Could not read this book's journal entries, so every day gets photo pages of its own.</div>
+          )}
         </div>
       ) : (
         <div className="rounded-xl border p-4 mb-4 text-xs space-y-1" style={{ ...card, color: 'var(--text-secondary)' }} data-new-book-card>
@@ -894,6 +919,11 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
               {picked.length} photos: {datedCount} with a capture date, {undated.length} without
               {unreadable.length ? `, ${unreadable.length} this browser cannot open` : ''}
             </div>
+            {hasRange && (
+              <div style={{ color: 'var(--text-primary)' }} data-range-note>
+                {RANGE_NOTE}
+              </div>
+            )}
             {dupCount > 0 && <div style={{ color: '#B7791F' }}>{dupCount} may be duplicates (marked below). They import unless you tap them to skip.</div>}
             {checkFailed && (
               <div style={{ color: '#B7791F' }}>Could not read this book's photos, so exact copies were not checked: every photo imports as new.</div>
@@ -920,10 +950,10 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
                 : perPage
                 ? `Each page above is split in capture order into pages of up to ${perPage}, as even as possible (7 at 3 per page: 3, 2, 2).`
                 : 'Auto: one page per group; photos that do not fit continue on the next page.'}
-              {isNewBook && includeEntries ? ' Photos joining a journal entry are laid out with the entry.' : ''}
+              {hasEntries ? ' Photos joining a journal entry are laid out with the entry.' : ''}
             </div>
             <div style={{ color: 'var(--text-muted)' }}>
-              {isNewBook
+              {hasEntries
                 ? "Tap a photo to skip it. On a day with a journal entry, the entry comes first, then that day's photo pages."
                 : 'Tap a photo to skip it. Pages go after anything already on their day.'}
             </div>
@@ -956,7 +986,7 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
                   </label>
                 </div>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Taken before or after the book's dates. They go to the Undated pile (the book's photo tray, to place by hand) unless you include them on their day, which gives them pages of their own, or skip them. The book's dates stay as they are.
+                  Taken before or after the book's dates. Each day gets photo pages of its own unless you send it to the Undated pile (the book's photo tray) or skip it. The book's dates stay as they are.
                 </p>
               </div>
               {outsideDays.map(outsideCard)}
@@ -991,7 +1021,7 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
                         <option value={TRAY}>Photo tray (place later)</option>
                         {groups.map((g) => (
                           <option key={g.key} value={g.key}>
-                            {groupLabel(g, splitDays)}{u.hint === g.day ? ' (file date)' : ''}{isNewBook && !inRange(g.day, range) ? ' (outside the dates)' : ''}
+                            {groupLabel(g, splitDays)}{u.hint === g.day ? ' (file date)' : ''}{!inRange(g.day, range) ? ' (outside the dates)' : ''}
                           </option>
                         ))}
                       </select>
@@ -1016,7 +1046,7 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
               <div className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }} data-plan-line>
                 {isNewBook
                   ? newBookPlanLine({ attached: attachCount, entries: plan.attach.length, pagePhotos: pagePhotoCount, pages: plan.pages.length, tray: plan.tray.length, twice: twiceCount })
-                  : planLine({ photos: plan.photos.length, pages: plan.pages.length, tray: plan.tray.length, copies: copyCounts, twice: twiceCount })}
+                  : planLine({ photos: plan.photos.length, pages: plan.pages.length, tray: plan.tray.length, copies: copyCounts, twice: twiceCount, attached: attachCount, entries: plan.attach.length })}
                 {plan.photos.length ? ` About ${formatBytes(estimate)} of storage.` : ''}
               </div>
               {large && (
@@ -1155,6 +1185,9 @@ export default function ImportFlow({ target }: { target: ImportTarget }) {
                       imported: importedCount,
                       pages: madeItems.length,
                       cancelled,
+                      attached: made?.attached ?? 0,
+                      entries: made?.entries ?? 0,
+                      pagePhotos: made?.pagePhotos ?? 0,
                       copies: {
                         time: doneCopies.filter((s) => s === 'time').length,
                         details: doneCopies.filter((s) => s === 'details').length,

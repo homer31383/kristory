@@ -40,6 +40,7 @@ const BookPrint = lazyRetry(() => import('./views/BookPrint'))
 const BookCrops = lazyRetry(() => import('./views/BookCrops'))
 const BookSettings = lazyRetry(() => import('./views/BookSettings'))
 const BookImport = lazyRetry(() => import('./views/BookImport'))
+const BookPlaceTray = lazyRetry(() => import('./views/BookPlaceTray'))
 const BookAddEntries = lazyRetry(() => import('./views/BookAddEntries'))
 const BookProofread = lazyRetry(() => import('./views/BookProofread'))
 
@@ -192,6 +193,7 @@ function AppRoutes() {
         <Route path="/book/:bookId" element={<Lazy><BookReview /></Lazy>} />
         <Route path="/book/:bookId/settings" element={<Lazy><BookSettings /></Lazy>} />
         <Route path="/book/:bookId/import" element={<Lazy><BookImport /></Lazy>} />
+        <Route path="/book/:bookId/place-tray" element={<Lazy><BookPlaceTray /></Lazy>} />
         <Route path="/book/:bookId/add-entries" element={<Lazy><BookAddEntries /></Lazy>} />
         <Route path="/book/:bookId/proofread" element={<Lazy><BookProofread /></Lazy>} />
         <Route path="/settings" element={<Settings />} />

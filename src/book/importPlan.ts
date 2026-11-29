@@ -1,4 +1,5 @@
 import { differenceInMinutes, format, parse } from 'date-fns'
+import { whereLine } from './newBookPlan'
 
 /**
  * Batch photo import, the pure part: capture dates, grouping into days,
@@ -31,6 +32,23 @@ export function displayDims(w: number, h: number, maxEdge = 1600): { w: number; 
   const scale = Math.min(1, maxEdge / Math.max(w, h))
   return { w: Math.round(w * scale), h: Math.round(h * scale) }
 }
+
+/** Import's "Pages": one page per day, or a new page at a time gap (minutes). */
+export const GAP_OPTIONS: { value: number | null; label: string }[] = [
+  { value: null, label: 'One page per day' },
+  { value: 60, label: 'New page after a 1 hour gap' },
+  { value: 180, label: 'New page after a 3 hour gap' },
+]
+
+/** Import's "Photos per page": Auto keeps one page per group, laid out automatically. */
+export const PER_PAGE_OPTIONS: { value: number | null; label: string }[] = [
+  { value: null, label: 'Auto' },
+  { value: 1, label: '1' },
+  { value: 2, label: '2' },
+  { value: 3, label: '3' },
+  { value: 4, label: '4' },
+  { value: 6, label: '6' },
+]
 
 export interface PlanPhoto {
   key: string
@@ -346,10 +364,13 @@ export interface CopyCounts {
  * The plan's count line: "Adds 40 photos on 12 pages. 3 are already in this
  * book: 2 will get their camera time, 1 has nothing to add."
  */
-export function planLine(c: { photos: number; pages: number; tray: number; copies: CopyCounts; twice: number }): string {
+export function planLine(c: { photos: number; pages: number; tray: number; copies: CopyCounts; twice: number; attached?: number; entries?: number }): string {
+  const attached = c.attached ?? 0
   let s =
     c.photos === 0
       ? 'Adds no new photos.'
+      : attached
+      ? `Adds ${plural(c.photos, 'photo', 'photos')}: ${whereLine({ attached, entries: c.entries ?? 0, pagePhotos: c.photos - attached - c.tray, pages: c.pages, tray: c.tray }, false)}.`
       : `Adds ${plural(c.photos, 'photo', 'photos')} on ${plural(c.pages, 'page', 'pages')}${c.tray ? `, ${c.tray} to the photo tray` : ''}.`
   const k = c.copies.time + c.copies.details + c.copies.nothing
   if (k > 0) {
@@ -368,8 +389,26 @@ export function planLine(c: { photos: number; pages: number; tray: number; copie
  * The summary's count line: "Imported 40 photos into 12 pages. 3 were
  * already in this book: 2 got their camera time, 1 had nothing to add."
  */
-export function doneLine(c: { imported: number; pages: number; cancelled: boolean; copies: CopyCounts; twice: number }): string {
-  let s = c.cancelled
+export function doneLine(c: {
+  imported: number
+  pages: number
+  cancelled: boolean
+  copies: CopyCounts
+  twice: number
+  /** Photos that joined journal entries' pages, the entries, and the photos on photo pages (the rest are in the tray). */
+  attached?: number
+  entries?: number
+  pagePhotos?: number
+}): string {
+  const attached = c.attached ?? 0
+  const where = attached
+    ? `: ${whereLine({ attached, entries: c.entries ?? 0, pagePhotos: c.pagePhotos ?? 0, pages: c.pages, tray: c.imported - attached - (c.pagePhotos ?? 0) }, true)}`
+    : null
+  let s = where !== null && c.imported > 0
+    ? c.cancelled
+      ? `Cancelled. ${plural(c.imported, 'photo was', 'photos were')} imported before you stopped${where}.`
+      : `Imported ${plural(c.imported, 'photo', 'photos')}${where}.`
+    : c.cancelled
     ? `Cancelled. ${plural(c.imported, 'photo was', 'photos were')} imported before you stopped${c.pages ? `, on ${plural(c.pages, 'page', 'pages')}` : ''}.`
     : c.imported === 0
     ? 'No new photos were imported.'

@@ -266,6 +266,8 @@ export function ItemEditorPanel({
     />
   )
   const sectionTexts = (view?.sections ?? []).map((s) => ({ id: s.section.id, text: s.text }))
+  // Photos the book's other items use, so Add photos can tell the photo tray from photos already on another page.
+  const usedElsewhere = new Set((draft.itemsQ.data ?? []).filter((i) => i.id !== itemId).flatMap((i) => (i.photo_ids ?? []).map((s) => s.photo_id)))
 
   // A custom page's date also moves it to that day (saved at once; Revert page edits puts the order back too).
   const setCustomDate = (value: string | null) => {
@@ -615,6 +617,7 @@ export function ItemEditorPanel({
         entryPhotos={(entry?.photos ?? []).map((p) => ({ ...p, entry_date: entry!.entry_date }))}
         bookPhotos={bookPhotos}
         slots={slots}
+        usedElsewhere={usedElsewhere}
         onAdd={addPhoto}
         onAddMany={(photos) => {
           const fresh = photos.filter((p) => !used.has(p.id))

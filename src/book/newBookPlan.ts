@@ -3,24 +3,29 @@ import type { PlanGroup, PlanPhoto } from './importPlan'
 import { chunkBalanced } from './photoPages'
 
 /**
- * Where imported photos go, the pure part. Import into an existing book
- * puts every day on its own photo pages. A new book made with photos (the
- * combined start on /book) also knows its dates and the journal entries it
- * drafts: photos taken on a day that has a drafted entry join that entry's
- * page (as "Add journal entries" moves photos in), unless that day is set
- * to its own pages; photos taken outside the dates go to the Undated pile,
- * onto their own day, or nowhere, as chosen. No browser or network calls
- * here, so it can be checked in Node.
+ * Where imported photos go, the pure part, for a new book made with photos
+ * (the combined start on /book), an import into an existing book and
+ * Place tray photos on their days. The book's dates only pick journal
+ * entries: every dated photo goes on a page by its own capture day, inside
+ * the dates or not. A photo taken on a day with a journal entry in the book
+ * joins that entry's page (as "Add journal entries" moves photos in) when
+ * the day is set to (by default when the entry prints); otherwise it gets
+ * photo pages of its own. Days outside the dates can also go to the Undated
+ * pile (the photo tray) or be skipped. No browser or network calls here, so
+ * it can be checked in Node.
  */
 
 /** Where a group of photos (one day, or one part of a day split at a time gap) goes. */
 export type GroupFate = { kind: 'pages' } | { kind: 'attach'; entryId: string } | { kind: 'tray' } | { kind: 'skip' }
 
-/** What to do with photos taken outside a new book's dates. */
+/** What to do with photos taken outside the book's dates. */
 export type OutsideChoice = 'include' | 'tray' | 'skip'
 
-/** Outside the dates, a photo goes to the Undated pile unless told otherwise: nothing is lost, nothing prints. */
-export const OUTSIDE_DEFAULT: OutsideChoice = 'tray'
+/** The dates only pick journal entries: a photo taken outside them is included on its day unless told otherwise. */
+export const OUTSIDE_DEFAULT: OutsideChoice = 'include'
+
+/** What the plan screen says whenever the book has dates. */
+export const RANGE_NOTE = 'The date range applies to journal entries only. All photos are included.'
 
 export const OUTSIDE_LABEL: Record<OutsideChoice, string> = {
   include: 'Include on its day',
@@ -38,32 +43,39 @@ export function inRange(day: string, r: DateRange): boolean {
   return (!r.from || day >= r.from) && (!r.to || day <= r.to)
 }
 
-export interface NewBookChoices {
+/** A journal entry on a day: its journal entry id, and whether it prints in the book (a new book's drafts always do). */
+export interface DayEntry {
+  id: string
+  included: boolean
+}
+
+export interface ImportChoices {
   range: DateRange
-  /** The journal entries the new book drafts, entry id by day; null when it starts with none. */
-  entryByDay: Map<string, string> | null
-  /** Days set to their own pages instead of joining that day's journal entry. */
-  ownPages: Set<string>
+  /** The journal entries in the book (or that a new book drafts), by day; null when there are none to join. */
+  entryByDay: Map<string, DayEntry> | null
+  /** "Journal entry on this day: add these photos to it", set by hand per day (missing: on when the entry prints). */
+  join: Record<string, boolean>
   /** Outside the dates: the choice per day, for every part of that day (missing: OUTSIDE_DEFAULT). */
   outside: Record<string, OutsideChoice>
   /** Groups unticked in the plan (inside the dates). */
   off: Set<string>
 }
 
-/** Where a group of a new book's photos goes. */
-export function newBookFate(g: { key: string; day: string }, c: NewBookChoices): GroupFate {
-  if (!inRange(g.day, c.range)) {
-    const choice = c.outside[g.day] ?? OUTSIDE_DEFAULT
-    return choice === 'include' ? { kind: 'pages' } : choice === 'tray' ? { kind: 'tray' } : { kind: 'skip' }
-  }
-  if (c.off.has(g.key)) return { kind: 'skip' }
-  const entryId = c.entryByDay?.get(g.day)
-  return entryId && !c.ownPages.has(g.day) ? { kind: 'attach', entryId } : { kind: 'pages' }
+/** Whether a day's photos join its journal entry: as set, else on when the entry prints (turning it on includes a skipped entry again). */
+export function joinsEntry(day: string, c: Pick<ImportChoices, 'entryByDay' | 'join'>): boolean {
+  const e = c.entryByDay?.get(day)
+  return !!e && (c.join[day] ?? e.included)
 }
 
-/** Import into an existing book: every ticked day on its own pages. */
-export function bookFate(off: Set<string>): (g: { key: string }) => GroupFate {
-  return (g) => (off.has(g.key) ? { kind: 'skip' } : { kind: 'pages' })
+/** Where a group of imported photos goes. */
+export function importFate(g: { key: string; day: string }, c: ImportChoices): GroupFate {
+  if (!inRange(g.day, c.range)) {
+    const choice = c.outside[g.day] ?? OUTSIDE_DEFAULT
+    if (choice === 'tray') return { kind: 'tray' }
+    if (choice === 'skip') return { kind: 'skip' }
+  } else if (c.off.has(g.key)) return { kind: 'skip' }
+  const e = c.entryByDay?.get(g.day)
+  return e && joinsEntry(g.day, c) ? { kind: 'attach', entryId: e.id } : { kind: 'pages' }
 }
 
 export const TRAY = 'tray'
@@ -133,7 +145,7 @@ export function planImport<P extends PlanPhoto>(o: {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Where the photos go, in words: "12 to 3 journal entries' pages, 20 on 8 photo pages, 8 to the photo tray". */
-function whereLine(c: { attached: number; entries: number; pagePhotos: number; pages: number; tray: number }, done: boolean): string {
+export function whereLine(c: { attached: number; entries: number; pagePhotos: number; pages: number; tray: number }, done: boolean): string {
   return [
     c.attached ? `${c.attached} ${done ? 'into' : 'to'} ${c.entries === 1 ? "a journal entry's page" : `${c.entries} journal entries' pages`}` : '',
     c.pagePhotos ? `${c.pagePhotos} on ${plural(c.pages, 'photo page', 'photo pages')}` : '',

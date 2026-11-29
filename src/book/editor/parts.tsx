@@ -1,6 +1,7 @@
 /* Editor sections for the preview's edit panel, the book's only editor (see ItemEditorPanel). */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { addDays, endOfMonth, format, parse, startOfMonth } from 'date-fns'
+import { useNavigate } from 'react-router-dom'
 import { useJournalPhotos, useReplaceWithOriginal, useUploadBookPhotos } from '../../hooks/useBooks'
 import RichTextEditor from '../../components/RichTextEditor'
 import { CopySection } from './TextCopy'
@@ -15,7 +16,7 @@ import type { CoverData } from '../layouts'
 import { ScaledPage } from '../ScaledPage'
 import type { useTextFitter } from '../fit'
 import { paginate, type BookPage } from '../paginate'
-import { bookPhotoAsPhoto, isBookPhotoId, type BookPhoto, type ItemSectionView, type ItemView } from '../model'
+import { bookPhotoAsPhoto, bookPhotoKey, isBookPhotoId, type BookPhoto, type ItemSectionView, type ItemView } from '../model'
 import { applyCrops, pageSlotInches, sectionHidden, snapToWords } from '../editing'
 import type { Fields } from './useItemDraft'
 import type { Book, BookCustomAuthor, BookHiddenRange, BookPhotoRow, BookPhotoSlot } from '../../types'
@@ -325,6 +326,7 @@ export function AddPhotos({
   entryPhotos,
   bookPhotos,
   slots,
+  usedElsewhere,
   onAdd,
   onAddMany,
 }: {
@@ -334,6 +336,8 @@ export function AddPhotos({
   entryPhotos: BookPhoto[]
   bookPhotos: BookPhotoRow[]
   slots: BookPhotoSlot[]
+  /** Photo ids ("b:<id>" for book photos) the book's other items use: book photos not among them are in the tray. */
+  usedElsewhere: Set<string>
   onAdd: (photo: BookPhoto) => void
   onAddMany: (photos: BookPhoto[]) => void
 }) {
@@ -354,6 +358,11 @@ export function AddPhotos({
   const upload = useUploadBookPhotos(bookId)
   const fileRef = useRef<HTMLInputElement>(null)
   const unusedBook = bookPhotos.map(bookPhotoAsPhoto).filter((p) => !used.has(p.id))
+  // The photo tray: book photos no page uses. The others are on another page already (adding one prints it twice).
+  const inTray = unusedBook.filter((p) => !usedElsewhere.has(p.id))
+  const onOther = unusedBook.filter((p) => usedElsewhere.has(p.id))
+  const trayDated = inTray.filter((p) => !!bookPhotos.find((r) => bookPhotoKey(r.id) === p.id)?.taken_at).length
+  const navigate = useNavigate()
 
   const unusedOwn = entryPhotos.filter((p) => !used.has(p.id)).sort((a, b) => a.display_order - b.display_order)
   const nearby = (nearbyQ.data ?? []).filter((p) => p.entry_date !== entryDate && !used.has(p.id))
@@ -371,7 +380,9 @@ export function AddPhotos({
       )}
 
       <div className="flex items-center gap-2 mb-1.5">
-        <h3 className="text-xs font-medium flex-1" style={{ color: 'var(--text-secondary)' }}>Book photos</h3>
+        <h3 className="text-xs font-medium flex-1" style={{ color: 'var(--text-secondary)' }} data-tray-heading>
+          In the tray ({inTray.length})
+        </h3>
         <input
           ref={fileRef}
           type="file"
@@ -394,10 +405,28 @@ export function AddPhotos({
           {upload.isPending ? 'Uploading...' : 'Add from device'}
         </button>
       </div>
-      <div className="mb-3">
-        <AddGrid photos={unusedBook} onAdd={onAdd} empty="Photos that belong to this book, not the journal, show here." />
+      <div className="mb-3" data-tray-photos>
+        <AddGrid photos={inTray} onAdd={onAdd} empty="Book photos on no page show here: photos added from a device, and imports left in the photo tray." />
         {upload.isError && <p className="text-[11px] mt-1" style={{ color: '#B23A35' }}>{(upload.error as Error).message}</p>}
+        {trayDated > 0 && (
+          <button
+            onClick={() => navigate(`/book/${bookId}/place-tray`)}
+            className={`${smallButton} mt-2`}
+            style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+            data-place-tray
+          >
+            Place tray photos on their days ({trayDated})
+          </button>
+        )}
       </div>
+      {onOther.length > 0 && (
+        <>
+          <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>On other pages ({onOther.length})</h3>
+          <div className="mb-3" data-other-photos>
+            <AddGrid photos={onOther} onAdd={onAdd} empty="" />
+          </div>
+        </>
+      )}
 
       <h3 className="text-xs font-medium mb-1.5" style={{ color: 'var(--text-secondary)' }}>Nearby days</h3>
       <div className="mb-3">

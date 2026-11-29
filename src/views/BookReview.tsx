@@ -27,6 +27,7 @@ import type { BookItem, BookPhotoSlot } from '../types'
 import { previewEditUrl } from '../book/editor/url'
 import { makeFullPage, materialize } from '../book/photoPages'
 import { UndoToast } from '../book/UndoToast'
+import { datedTrayCount } from '../book/trayPlan'
 import { LayoutSelectionBar } from '../book/LayoutSelection'
 import { isMoved, moveItem, moveTargetBy, orderItemOf, resetToDateOrder, undoMoves, type KeyMove, type MoveTarget, type OrderItem } from '../book/reorder'
 import { LAYOUTS, type LayoutId } from '../book/catalog'
@@ -169,6 +170,8 @@ export default function BookReview() {
   const leftEntries = views.filter((v) => !v.item.included && !v.custom).length
   const leftPages = views.filter((v) => !v.item.included && v.custom).length + (pagination?.leftOut.length ?? 0)
   const leftParts = [leftEntries && `${leftEntries} entr${leftEntries === 1 ? 'y' : 'ies'}`, leftPages && `${leftPages} page${leftPages === 1 ? '' : 's'}`].filter(Boolean)
+  // The photo tray: the book's own photos no page uses, those with a capture date (Place tray photos on their days).
+  const trayDated = datedTrayCount(bookPhotos, items)
   const over = pageCount > book.page_limit
 
   const flagsOf = (v: ItemView): ItemFlag[] => pagination?.flagsByItem.get(v.item.id) ?? []
@@ -396,6 +399,16 @@ export default function BookReview() {
             >
               Import photos
             </button>
+            {trayDated > 0 && (
+              <button
+                onClick={() => navigate(`/book/${book.id}/place-tray`)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+                style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+                data-place-tray
+              >
+                Place tray photos ({trayDated})
+              </button>
+            )}
             <button
               onClick={() => navigate(`/book/${book.id}/proofread`)}
               className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
