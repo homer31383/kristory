@@ -9,7 +9,7 @@ import type { CoverData } from '../layouts'
 import type { useTextFitter } from '../fit'
 import type { Pagination } from '../paginate'
 import { heroIdFor, isBookPhotoId, type BookEntry, type BookPhoto, type ItemView } from '../model'
-import { applyCrops, itemFlags, itemPages, rewriteHidden } from '../editing'
+import { applyCrops, itemFlags, rewriteHidden } from '../editing'
 import { PhotoCaption } from './PhotoCaption'
 import { EdgeBleed } from './EdgeBleed'
 import { edgeSafety } from '../edge'
@@ -39,6 +39,8 @@ export { PageEditsBar } from './PageEdits'
 export { BookWordingPanel, PageNote } from './BookWording'
 export { SizeHandles } from './SizeHandles'
 import { PhotoSizes } from './PhotoSizes'
+import { itemAllPages, leftOutNote, leftOutPhotoIds, reanchorLeftOut } from '../leaveOut'
+import { LeavePages } from './LeavePages'
 import { applySizes, withEmpty } from '../sizes'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
@@ -79,6 +81,8 @@ export function ItemEditorPanel({
   onSizeHandles,
   onUndoable,
   paginateWith,
+  onScreen = [],
+  onShowPage,
 }: {
   bookId: string
   book: Book
@@ -112,14 +116,19 @@ export function ItemEditorPanel({
   onUndoable: (undo: PanelUndo) => void
   /** The whole book with this item changed (a layout pick's preview before it is applied). */
   paginateWith: (item: BookItem) => Pagination | null
+  /** Page numbers on the spread shown now (Pages outlines them). */
+  onScreen?: number[]
+  /** Turns the spread to a printed page (a tap on a page in Pages). */
+  onShowPage?: (pageNo: number) => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
   const userName = useMemo(() => new Map(users.map((u) => [u.id, u.name])), [users])
   const { saved, current, edit, crops } = draft
   // The draft's photo sizes (049) and crops go on the item's pages after pagination, as in the preview.
+  // Every page of the item, printed and left out (050): per-page layouts and the page tools count them all.
   const pages = useMemo(
-    () => itemPages(pagination, itemId).map((p) => applyCrops(applySizes(p, draft.sizes, fit?.room), crops)),
+    () => itemAllPages(pagination, itemId).map((p) => applyCrops(applySizes(p, draft.sizes, fit?.room), crops)),
     [pagination, itemId, crops, draft.sizes, fit],
   )
   const deleteCustom = useDeleteCustomItem(bookId)
@@ -137,8 +146,10 @@ export function ItemEditorPanel({
   const dayStr = isCustom ? current.custom_date : entry?.entry_date ?? null
   const slots = current.photo_ids
   const used = new Set(slots.map((s) => s.photo_id))
-  // Only a photo on a page can be selected; photos kept off the page are listed apart with Put back.
-  const printed = onSlots(slots)
+  // Only a photo on a page that prints can be selected; photos kept off the page are listed apart with Put back,
+  // photos on a left-out page (050) are shown dimmed.
+  const leftOutIds = leftOutPhotoIds(pages)
+  const printed = onSlots(slots).filter((s) => !leftOutIds.has(s.photo_id))
   const selected = selectedId && printed.some((s) => s.photo_id === selectedId) ? selectedId : printed[0]?.photo_id ?? null
 
   // With photos placed by hand, a new photo joins the selected photo's page.
@@ -277,12 +288,17 @@ export function ItemEditorPanel({
     if (textEdit && !textEdit.wasExpanded) onExpand(false)
     setTextEdit(null)
   }
+  // Page breaks (044) and left-out pages (050) follow a section's new text.
+  const reanchored = (f: Pick<BookItem, 'page_breaks' | 'left_out'>, sid: string, text: string) => ({
+    page_breaks: reanchorBreaks(f.page_breaks, sid, text),
+    left_out: reanchorLeftOut(f.left_out, sid, text),
+  })
   const copyActions: CopyActions = {
     onEditText: openTextEdit,
     onRevert: (sid) =>
-      void draft.commit((f) => ({ ...f, ...revertCopy(f, sid), page_breaks: reanchorBreaks(f.page_breaks, sid, sectionView(sid)?.journalText ?? '') })).catch(() => {}),
+      void draft.commit((f) => ({ ...f, ...revertCopy(f, sid), ...reanchored(f, sid, sectionView(sid)?.journalText ?? '') })).catch(() => {}),
     onTakeJournal: (sid) =>
-      void draft.commit((f) => ({ ...f, ...takeJournal(f, sid), page_breaks: reanchorBreaks(f.page_breaks, sid, sectionView(sid)?.journalText ?? '') })).catch(() => {}),
+      void draft.commit((f) => ({ ...f, ...takeJournal(f, sid), ...reanchored(f, sid, sectionView(sid)?.journalText ?? '') })).catch(() => {}),
     onKeep: (sid) => {
       const v = sectionView(sid)
       if (v) void draft.commit((f) => ({ ...f, ...keepCopy(f, sid, v.journalText, user?.id ?? null, stamp()) })).catch(() => {})
@@ -295,7 +311,7 @@ export function ItemEditorPanel({
     await draft.commit((f) => ({
       ...f,
       ...saveCopy(f, sid, html, editing.journalText, user?.id ?? null, stamp()),
-      page_breaks: reanchorBreaks(f.page_breaks, sid, sectionRich(html).text),
+      ...reanchored(f, sid, sectionRich(html).text),
     }))
     closeTextEdit()
   }
@@ -356,6 +372,7 @@ export function ItemEditorPanel({
           photoById={photoById}
           selectedId={selected}
           onSelect={onSelect}
+          leftOut={leftOutIds}
           onMove={move}
           onRemove={(i) => {
             // The same 8 second Undo as Remove from this page's Out of the book.
@@ -433,6 +450,7 @@ export function ItemEditorPanel({
             auto={autoPage}
             index={pageIndex}
             count={segPages.length}
+            note={leftOutNote(segPages)}
             part={segmented ? selSeg : undefined}
             cover={cover}
             value={laterPick}
@@ -446,11 +464,11 @@ export function ItemEditorPanel({
         ) : (
           <LayoutPicker
             title={
-              segmented
+              (segmented
                 ? `Layout: page 1 of ${segPages.length} in part ${selSeg + 1} of this entry`
                 : pages.length > 1
                   ? `Layout: page 1 of ${pages.length} in this entry`
-                  : 'Layout'
+                  : 'Layout') + leftOutNote(segPages)
             }
             seg={selSeg}
             view={view}
@@ -509,6 +527,20 @@ export function ItemEditorPanel({
             Shows on Full photo and Navy framed portrait pages, and as the quote on Arch photo pages.
           </p>
         </Section>
+      )}
+
+      {view && !isChapter && (
+        <LeavePages
+          itemId={itemId}
+          draft={draft}
+          view={view}
+          pages={pages}
+          cover={cover}
+          onScreen={onScreen}
+          custom={isCustom}
+          onShowPage={onShowPage}
+          onUndoable={onUndoable}
+        />
       )}
 
       <Section title="In the book" name="in-book">

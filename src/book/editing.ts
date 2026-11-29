@@ -36,6 +36,8 @@ export function placementOf(slot: BookPhotoSlot): BookPhotoSlot {
   if (slot.bleed) out.bleed = true
   // Kept with the item, off the page (Remove from this page): where it is, not its crop.
   if (slot.off) out.off = true
+  // On a page left out of the printed book (050): where it is, not its crop.
+  if (slot.out) out.out = true
   return out
 }
 
@@ -73,9 +75,12 @@ export function itemPages(pagination: Pagination | null, itemId: string): BookPa
 
 /**
  * An item's flags with DPI and crop loss read from the given pages (which
- * carry the draft's crops), the rest from the pagination.
+ * carry the draft's crops), the rest from the pagination. `pages` may hold
+ * left-out pages (050): DPI, crop loss and empty space are read from the
+ * pages that print, "Photo sizes not used" from them all.
  */
-export function itemFlags(book: Book, pagination: Pagination | null, itemId: string, pages: BookPage[], sizes?: BookPhotoSize[]): ItemFlag[] {
+export function itemFlags(book: Book, pagination: Pagination | null, itemId: string, all: BookPage[], sizes?: BookPhotoSize[]): ItemFlag[] {
+  const pages = all.filter((p) => !p.leftOut)
   // With the draft's photo sizes (049), "Photo sizes not used" and "Empty photo space" are read from them, not from the saved row.
   const base = (pagination?.flagsByItem.get(itemId) ?? []).filter(
     (f) => f.kind !== 'low-dpi' && f.kind !== 'crop-loss' && (sizes === undefined || (f.kind !== 'sizes-unused' && f.kind !== 'empty-slot')),
@@ -96,7 +101,7 @@ export function itemFlags(book: Book, pagination: Pagination | null, itemId: str
   const d = dpi < Infinity ? dpiFlag(dpi) : null
   if (d) out.push(d)
   if (crop) out.push(crop)
-  if (sizes !== undefined && pages.length > 0 && sizesUnusedOn(sizes, pages)) out.push(SIZES_UNUSED_FLAG)
+  if (sizes !== undefined && all.length > 0 && sizesUnusedOn(sizes, all)) out.push(SIZES_UNUSED_FLAG)
   if (sizes !== undefined && hasEmptySpace(pages)) out.push(EMPTY_SLOT_FLAG)
   return out
 }

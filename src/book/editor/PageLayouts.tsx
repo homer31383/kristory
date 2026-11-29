@@ -31,6 +31,7 @@ export function PageLayoutPicker({
   auto,
   index,
   count,
+  note = '',
   part,
   cover,
   value,
@@ -44,6 +45,8 @@ export function PageLayoutPicker({
   auto: BookPage | null
   index: number
   count: number
+  /** Added to the title: the part's left-out pages (050), "(page 2 left out)". */
+  note?: string
   /** The segment's number (044) when the entry has page breaks. */
   part?: number
   cover: CoverData
@@ -63,7 +66,7 @@ export function PageLayoutPicker({
     ...fits.map((id) => ({ id, page: { ...page, layout: id } })),
   ]
   return (
-    <Section name="layout" title={`Layout: page ${index + 1} of ${count} in ${part !== undefined ? `part ${part + 1} of this entry` : 'this entry'}`}>
+    <Section name="layout" title={`Layout: page ${index + 1} of ${count} in ${part !== undefined ? `part ${part + 1} of this entry` : 'this entry'}${note}`}>
       {templates}
       {gallery ? (
         <>

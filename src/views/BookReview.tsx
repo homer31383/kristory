@@ -20,7 +20,7 @@ import type { NewPageType, Placement } from '../book/custom'
 import { paginate, photoFlagsByItem, type BookPage, type ItemFlag } from '../book/paginate'
 import { planBatch, type BatchPlan, type PickChoice } from '../book/layoutChoice'
 import { planFill } from '../book/sizeEdit'
-import { itemPages } from '../book/editing'
+import { itemAllPages, leftOutLine } from '../book/leaveOut'
 import { AddPhotosSheet, PhotoSheet, PhotoStrip } from '../book/ReviewPhotos'
 import { BookDefs } from '../book/layouts'
 import type { BookItem, BookPhotoSlot } from '../types'
@@ -113,7 +113,7 @@ export default function BookReview() {
   )
 
   const photoFlags = useMemo(
-    () => (book && pagination ? photoFlagsByItem(book, views, pagination.pages) : new Map<string, Map<string, ItemFlag[]>>()),
+    () => (book && pagination ? photoFlagsByItem(book, views, pagination.pages, pagination.leftOutPhotos) : new Map<string, Map<string, ItemFlag[]>>()),
     [book, views, pagination],
   )
 
@@ -125,7 +125,7 @@ export default function BookReview() {
 
   // Select pages for a layout: the selected items with their pages, and the whole book laid out with some of them changed (a preview).
   const chosenViews = useMemo(() => views.filter((v) => selected.has(v.item.id)), [views, selected])
-  const batchItems = useMemo(() => chosenViews.map((view) => ({ view, pages: itemPages(pagination ?? null, view.item.id) })), [chosenViews, pagination])
+  const batchItems = useMemo(() => chosenViews.map((view) => ({ view, pages: itemAllPages(pagination ?? null, view.item.id) })), [chosenViews, pagination])
   const paginateAll = useCallback(
     (changed: BookItem[]) => {
       if (!book || !pagination) return null
@@ -165,6 +165,10 @@ export default function BookReview() {
   const pageCount = pagination?.pages.length ?? 0
   const includedCount = pagination?.includedCount ?? 0
   const doneCount = views.filter((v) => v.item.included && v.item.done).length
+  // Left out of the printed book (050): whole entries and custom pages with Include off, and single pages.
+  const leftEntries = views.filter((v) => !v.item.included && !v.custom).length
+  const leftPages = views.filter((v) => !v.item.included && v.custom).length + (pagination?.leftOut.length ?? 0)
+  const leftParts = [leftEntries && `${leftEntries} entr${leftEntries === 1 ? 'y' : 'ies'}`, leftPages && `${leftPages} page${leftPages === 1 ? '' : 's'}`].filter(Boolean)
   const over = pageCount > book.page_limit
 
   const flagsOf = (v: ItemView): ItemFlag[] => pagination?.flagsByItem.get(v.item.id) ?? []
@@ -257,7 +261,7 @@ export default function BookReview() {
     })
   }
   const makeFull = (v: ItemView, photoId: string) => {
-    const next = makeFullPage(materialize(v.item.photo_ids, itemPages(pagination ?? null, v.item.id)), photoId)
+    const next = makeFullPage(materialize(v.item.photo_ids, itemAllPages(pagination ?? null, v.item.id)), photoId)
     if (!next) return
     const before = v.item.photo_ids
     setUndo({ message: 'Photo moved to a full page.', restore: () => setSlots(v.item.id, before) })
@@ -357,6 +361,16 @@ export default function BookReview() {
             </span>
             <span style={{ color: 'var(--text-secondary)' }}>{doneCount} of {includedCount} done</span>
           </div>
+          {leftParts.length > 0 && (
+            <button
+              onClick={() => navigate(`/book/${book.id}/preview?left=1`)}
+              className="text-xs mt-2 cursor-pointer hover:underline text-left"
+              style={{ color: 'var(--accent)', minHeight: 32 }}
+              data-leftout-link
+            >
+              Left out: {leftParts.join(', ')} (see them in the Preview)
+            </button>
+          )}
           {pagination && !measured && (
             <p className="text-xs mt-2" style={{ color: 'var(--text-muted)' }}>
               Loading the book fonts. Page counts are estimates until they load.
@@ -548,6 +562,9 @@ export default function BookReview() {
                   view={v}
                   flags={flagsOf(v)}
                   pages={pageRange(pagination?.pagesByItem.get(v.item.id))}
+                  leftOut={leftOutLine(pagination?.allByItem.get(v.item.id) ?? [])}
+                  leftWords={pagination?.leftOutWords.get(v.item.id) ?? 0}
+                  leftPhotos={pagination?.leftOutPhotos.get(v.item.id)?.size ?? 0}
                   changedBy={v.item.updated_by ? userName.get(v.item.updated_by) ?? null : null}
                   onToggleIncluded={() => setIncluded([v.item.id], !v.item.included)}
                   onToggleDone={() => updateItems.mutate({ ids: [v.item.id], patch: { done: !v.item.done } })}
@@ -608,7 +625,7 @@ export default function BookReview() {
           if (!placed || !coverData) return null
           let page: BookPage | null = null
           let index = 0
-          for (const pg of itemPages(pagination ?? null, v.item.id)) {
+          for (const pg of itemAllPages(pagination ?? null, v.item.id)) {
             const i = pg.photos.findIndex((p) => p.photo.id === sheet.photoId)
             if (i >= 0) {
               page = pg
@@ -841,6 +858,9 @@ const EntryRow = memo(EntryRowInner, (a, b) =>
   a.view === b.view &&
   a.flags === b.flags &&
   a.pages === b.pages &&
+  a.leftOut === b.leftOut &&
+  a.leftWords === b.leftWords &&
+  a.leftPhotos === b.leftPhotos &&
   a.changedBy === b.changedBy &&
   a.flagsByPhoto === b.flagsByPhoto &&
   a.canAddPhotos === b.canAddPhotos &&
@@ -857,6 +877,9 @@ function EntryRowInner({
   view,
   flags,
   pages,
+  leftOut,
+  leftWords,
+  leftPhotos,
   changedBy,
   onToggleIncluded,
   onToggleDone,
@@ -877,6 +900,11 @@ function EntryRowInner({
   view: ItemView
   flags: ItemFlag[]
   pages: string | null
+  /** "2 of 4 pages left out" (050), or null. */
+  leftOut: string | null
+  /** Words and photos on those pages: the counts below are what prints. */
+  leftWords: number
+  leftPhotos: number
   changedBy: string | null
   onToggleIncluded: () => void
   onToggleDone: () => void
@@ -1011,6 +1039,15 @@ function EntryRowInner({
                   Edited for book
                 </span>
               )}
+              {item.included && leftOut && (
+                <span
+                  className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded"
+                  style={{ backgroundColor: 'rgba(224,80,74,0.12)', color: '#B23A35' }}
+                  data-leftout-chip
+                >
+                  {leftOut}
+                </span>
+              )}
               {moved && (
                 <span className="inline-flex items-center gap-1.5" data-moved>
                   <span
@@ -1031,7 +1068,7 @@ function EntryRowInner({
               )}
             </div>
             <div className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              {view.photos.length} photo{view.photos.length === 1 ? '' : 's'} · {view.words} words
+              {view.photos.length - leftPhotos} photo{view.photos.length - leftPhotos === 1 ? '' : 's'} · {view.words - leftWords} words
               {item.included && pages ? ` · ${pages}` : ''}
               {view.trip ? ` · ${view.trip.title}` : ''}
             </div>

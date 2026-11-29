@@ -21,6 +21,7 @@ export type Fields = Pick<
   | 'page_breaks'
   | 'seg_captions'
   | 'photo_sizes'
+  | 'left_out'
   | 'heading_title'
   | 'heading_date'
   | 'heading_hide_date'
@@ -43,6 +44,7 @@ export const fieldsOf = (i: BookItem): Fields => ({
   page_breaks: i.page_breaks ?? [],
   seg_captions: i.seg_captions ?? [],
   photo_sizes: i.photo_sizes ?? [],
+  left_out: i.left_out ?? [],
   heading_title: i.heading_title ?? null,
   heading_date: i.heading_date ?? null,
   heading_hide_date: i.heading_hide_date ?? false,

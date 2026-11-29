@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import type { ItemView } from '../model'
 import { breakPoints } from '../breaks'
+import { insideLeftOut } from '../leftOutRanges'
 import { resolveHiddenRanges } from '../text'
 import type { BookHiddenRange, BookPageBreak } from '../../types'
 import { Section, smallButton } from './parts'
@@ -74,7 +75,11 @@ export function PageBreaks({
           const hidden = s.copy ? [] : resolveHiddenRanges(text, hiddenText.filter((r) => r.section_id === s.section.id))
           const inHidden = (i: number) => hidden.some((h) => i > h.start && i < h.end)
           const mine = applied.filter((b) => b.sectionId === s.section.id)
-          const points = [...new Set([...breakPoints(text, k > 0).filter((i) => !inHidden(i)), ...mine.map((b) => b.offset)])].sort((a, b) => a - b)
+          // No break inside text left out of the book (050): it would cut a left-out page.
+          const sec = view.sections.indexOf(s)
+          const points = [
+            ...new Set([...breakPoints(text, k > 0).filter((i) => !inHidden(i) && !insideLeftOut(view.leftOut, { sec, offset: i })), ...mine.map((b) => b.offset)]),
+          ].sort((a, b) => a - b)
           const cuts = [0, ...points.filter((i) => i > 0), text.length]
           const piece = (from: number, to: number) => {
             // Hidden passages are shown struck through, as in the text view.

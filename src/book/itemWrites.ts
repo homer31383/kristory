@@ -2,6 +2,8 @@ import type { supabase } from '../lib/supabase'
 import type { BookItem, BookPhotoSlot } from '../types'
 import type { Step } from './editor/baseline'
 import { remapSizes } from './sizes'
+import { renameLeftOutSection } from './leaveOut'
+import { customSectionId } from './model'
 
 /** What a book item save may change (useUpdateBookItems). */
 export type BookItemPatch = Partial<
@@ -18,6 +20,7 @@ export type BookItemPatch = Partial<
     | 'page_breaks'
     | 'seg_captions'
     | 'photo_sizes'
+    | 'left_out'
     | 'heading_title'
     | 'heading_date'
     | 'heading_hide_date'
@@ -58,9 +61,12 @@ export async function writeItemPatch(
  * the book-only text copies (text_copy), per-page layouts (page_layouts),
  * page breaks (page_breaks), segment captions (seg_captions), heading
  * overrides (heading_title, heading_date, heading_hide_date,
- * heading_source_hash) and photo sizes (photo_sizes) included, with book
- * photo ids remapped (in photo_sizes too), done reset and a new id from the
- * database.
+ * heading_source_hash), photo sizes (photo_sizes) and left-out pages
+ * (left_out, 050) included, with book photo ids remapped (in photo_sizes
+ * too), done reset and the new id `newId`. A custom page's text is the
+ * section `custom:<item id>`, so its hidden text, page breaks and left-out
+ * ranges are moved to `custom:<new id>` (before 050 the copy kept the old id
+ * there, and they were lost).
  */
 export function duplicateItemRow(
   item: BookItem,
@@ -68,17 +74,26 @@ export function duplicateItemRow(
   remapSlots: (slots: BookPhotoSlot[]) => BookPhotoSlot[],
   userId: string | null,
   now: string,
+  /** The copy's id, chosen by the caller: a custom page's text is keyed by it (custom:<id>). Without it the row gets no id. */
+  newId?: string,
 ) {
   const { id: _i, book_id: _bk, updated_at: _ua, updated_by: _ub, done: _d, ...rest } = item
   const remapId = (id: string) => remapSlots([{ photo_id: id }])[0]?.photo_id ?? id
+  const from = customSectionId(item.id)
+  const to = newId ? customSectionId(newId) : from
+  const custom = item.kind === 'custom'
+  const section = <T extends { section_id: string }>(x: T): T => (custom && x.section_id === from ? { ...x, section_id: to } : x)
   return {
     ...rest,
+    ...(newId ? { id: newId } : {}),
     photo_ids: remapSlots(rest.photo_ids),
+    hidden_text: (rest.hidden_text ?? []).map(section),
     text_copy: rest.text_copy ?? [],
     page_layouts: rest.page_layouts ?? [],
-    page_breaks: rest.page_breaks ?? [],
+    page_breaks: (rest.page_breaks ?? []).map(section),
     seg_captions: rest.seg_captions ?? [],
     photo_sizes: remapSizes(rest.photo_sizes, remapId),
+    left_out: custom ? renameLeftOutSection(rest.left_out, from, to) : rest.left_out ?? [],
     heading_title: rest.heading_title ?? null,
     heading_date: rest.heading_date ?? null,
     heading_hide_date: rest.heading_hide_date ?? false,

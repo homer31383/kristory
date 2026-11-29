@@ -5,7 +5,8 @@ import { DEFAULT_THEME, authorMarks, bookTheme } from './tokens'
 import { cleanText } from './str'
 import type { BookWording } from '../hooks/useBooks'
 import type { BookPhoto, ItemView } from './model'
-import type { PagePhoto } from './paginate'
+import type { PagePhoto, Pagination } from './paginate'
+import { tokensText } from './text'
 import { edgeSafety } from './edge'
 
 /** One cover's photo look with every default filled in. */
@@ -44,9 +45,19 @@ function asSlot(photo: BookPhoto | undefined, look: CoverLook): PagePhoto | unde
   return photo && !look.none ? { photo, focalX: look.focalX, focalY: look.focalY, zoom: 1 } : undefined
 }
 
-function heroOf(v: ItemView | undefined): BookPhoto | undefined {
+/** Pages left out of the book (050), from the pagination: their photos and words print nowhere, so automatic covers never use them. */
+export type CoverLeftOut = Pick<Pagination, 'leftOutPhotos' | 'leftOutWords' | 'allByItem'>
+
+/** An item's photos that print (all of them when nothing of it is left out). */
+const printedPhotos = (v: ItemView, left?: CoverLeftOut) => {
+  const out = left?.leftOutPhotos.get(v.item.id)
+  return out ? v.photos.filter((p) => !out.has(p.photo.id)) : v.photos
+}
+
+function heroOf(v: ItemView | undefined, left?: CoverLeftOut): BookPhoto | undefined {
   if (!v) return undefined
-  return v.photos.find((p) => p.photo.id === v.item.hero_photo_id)?.photo ?? v.photos[0]?.photo
+  const photos = printedPhotos(v, left)
+  return photos.find((p) => p.photo.id === v.item.hero_photo_id)?.photo ?? photos[0]?.photo
 }
 
 function lastSentence(text: string): string {
@@ -90,12 +101,13 @@ export function coverPhotos(
   choice: BookCoverChoice | null | undefined,
   views: ItemView[],
   photoById: Map<string, BookPhoto>,
+  left?: CoverLeftOut,
 ): { front?: BookPhoto; back?: BookPhoto; autoFront: boolean; autoBack: boolean } {
-  const withPhotos = views.filter((v) => v.item.included && v.photos.length > 0)
+  const withPhotos = views.filter((v) => v.item.included && printedPhotos(v, left).length > 0)
   const chosenFront = choice?.photo_id ? photoById.get(choice.photo_id) : undefined
-  const front = chosenFront ?? heroOf(withPhotos[0])
+  const front = chosenFront ?? heroOf(withPhotos[0], left)
   const chosenBack = choice?.back_photo_id ? photoById.get(choice.back_photo_id) : undefined
-  const back = chosenBack ?? heroOf([...withPhotos].reverse().find((v) => heroOf(v)?.id !== front?.id)) ?? front
+  const back = chosenBack ?? heroOf([...withPhotos].reverse().find((v) => heroOf(v, left)?.id !== front?.id), left) ?? front
   return { front, back, autoFront: !chosenFront, autoBack: !chosenBack }
 }
 
@@ -106,13 +118,28 @@ export function coverPhotos(
  * cover's focal point, strength and "No photo" come from cover_choice.front
  * and .back (defaults: centered, 15 percent, a photo).
  */
-export function buildCoverData(book: Book, views: ItemView[], photoById: Map<string, BookPhoto>): { cover: CoverData; style: CoverStyle } {
+export function buildCoverData(
+  book: Book,
+  views: ItemView[],
+  photoById: Map<string, BookPhoto>,
+  left?: CoverLeftOut,
+): { cover: CoverData; style: CoverStyle } {
   const choice = book.cover_choice ?? {}
   const included = views.filter((v) => v.item.included)
-  const { front, back } = coverPhotos(choice, views, photoById)
+  const { front, back } = coverPhotos(choice, views, photoById, left)
   const frontLook = coverLook(choice.front)
   const backLook = coverLook(choice.back)
-  const lastText = [...included].reverse().find((v) => v.words > 0)
+  // The back line: the last sentence that prints (050: not from a left-out page).
+  const printedWords = (v: ItemView) => v.words - (left?.leftOutWords.get(v.item.id) ?? 0)
+  const lastText = [...included].reverse().find((v) => printedWords(v) > 0)
+  const lastWords = !lastText
+    ? ''
+    : left?.leftOutWords.get(lastText.item.id)
+      ? (left.allByItem.get(lastText.item.id) ?? [])
+          .filter((p) => !p.leftOut)
+          .flatMap((p) => p.blocks.map((b) => tokensText(b.tokens)))
+          .join(' ')
+      : lastText.sections.map((s) => s.visible).join(' ')
   return {
     style: choice.style === 'a' || choice.style === 'b' ? choice.style : bookTheme(book.theme).coverStyle,
     cover: {
@@ -121,7 +148,7 @@ export function buildCoverData(book: Book, views: ItemView[], photoById: Map<str
       backPhoto: asSlot(back, backLook),
       frontStrength: frontLook.strength,
       backStrength: backLook.strength,
-      backQuote: choice.back_quote || (lastText ? lastSentence(lastText.sections.map((s) => s.visible).join(' ')) : ''),
+      backQuote: choice.back_quote || (lastWords ? lastSentence(lastWords) : ''),
       edge: edgeSafety(book.edge_safety),
     },
   }

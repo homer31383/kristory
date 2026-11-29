@@ -208,6 +208,7 @@ export function PhotoSelector({
   photoById,
   selectedId,
   onSelect,
+  leftOut,
   onMove,
   onRemove,
   onPutBack,
@@ -216,6 +217,8 @@ export function PhotoSelector({
   photoById: Map<string, BookPhoto>
   selectedId: string | null
   onSelect: (id: string) => void
+  /** Photos on pages left out of the book (050): shown dimmed, not selectable (Pages adds them back). */
+  leftOut?: Set<string>
   /** Indexes in `slots` (photos off the page included). */
   onMove: (from: number, to: number) => void
   onRemove: (index: number) => void
@@ -235,6 +238,7 @@ export function PhotoSelector({
         {shown.map(({ s, i }, k) => {
           const photo = photoById.get(s.photo_id)
           const isSel = s.photo_id === selectedId
+          const out = !!leftOut?.has(s.photo_id)
           return (
             <div
               key={s.photo_id}
@@ -248,16 +252,23 @@ export function PhotoSelector({
               className="flex flex-col items-center gap-1"
             >
               <button
-                onClick={() => onSelect(s.photo_id)}
-                className="cursor-pointer rounded-lg"
-                style={{ outline: isSel ? '3px solid #D4A24C' : 'none', outlineOffset: 2 }}
-                title="Crop this photo"
+                onClick={() => !out && onSelect(s.photo_id)}
+                className={out ? 'rounded-lg cursor-default' : 'cursor-pointer rounded-lg'}
+                style={{ outline: isSel ? '3px solid #D4A24C' : 'none', outlineOffset: 2, opacity: out ? 0.45 : 1 }}
+                title={out ? 'On a page left out of the book (add it back under Pages)' : 'Crop this photo'}
                 aria-pressed={isSel}
+                aria-disabled={out || undefined}
+                data-left-out-photo={out ? s.photo_id : undefined}
               >
                 <Thumb photo={photo}>
-                  {k === 0 && (
+                  {k === 0 && !out && (
                     <span className="absolute top-1 left-1 text-[10px] px-1.5 rounded-full text-white" style={{ backgroundColor: 'var(--accent)' }}>
                       Hero
+                    </span>
+                  )}
+                  {out && (
+                    <span className="absolute bottom-1 left-1 text-[10px] px-1.5 rounded-full text-white" style={{ backgroundColor: '#B23A35' }}>
+                      Left out
                     </span>
                   )}
                 </Thumb>

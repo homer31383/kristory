@@ -315,12 +315,18 @@ export function Facts({
   )
 }
 
+const NBSP = '\u00a0'
+
 /** Page number and chapter: number first on left pages, last on right pages. */
 export function Folio({ page, color, align }: { page: BookPage; color: string; align?: 'left' | 'right' | 'center' }) {
   const side = align ?? page.side
   const sep = ' · '
-  const text =
-    side === 'center'
+  // A page left out of the book (050) has no number: the chapter alone, or a space so the line keeps its height.
+  const text = page.leftOut
+    ? page.chapter && side !== 'center'
+      ? page.chapter
+      : NBSP
+    : side === 'center'
       ? String(page.number)
       : side === 'left'
         ? `${page.number}${sep}${page.chapter}`

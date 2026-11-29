@@ -447,7 +447,7 @@ export function planBatch(
   items: BatchItem[],
   layout: LayoutId,
   choice: PickChoice,
-  paginateAll: (changed: BookItem[]) => { pagesByItem: Map<string, number[]>; pages: BookPage[] } | null,
+  paginateAll: (changed: BookItem[]) => { allByItem: Map<string, BookPage[]> } | null,
 ): BatchPlan[] | null {
   const staged = items.map((b) => {
     const ids = firstPageIds(b)
@@ -458,8 +458,8 @@ export function planBatch(
       : { ...before, layout_override: layout, photo_sizes: fit === 'more' ? withEmpty(before.photo_sizes, { layout, photoIds: ids }, choice.empty) : before.photo_sizes }
     return { b, ids, before, fit, f }
   })
-  const pagesIn = (p: { pagesByItem: Map<string, number[]>; pages: BookPage[] }, id: string) =>
-    (p.pagesByItem.get(id) ?? []).map((n) => p.pages[n - 1]).filter((x): x is BookPage => !!x)
+  // Every page of the item, printed and left out (050): picks count them all.
+  const pagesIn = (p: { allByItem: Map<string, BookPage[]> }, id: string) => p.allByItem.get(id) ?? []
   const first = paginateAll(staged.map((x) => ({ ...x.b.view.item, ...x.f })))
   if (!first) return null
   const finals = staged.map((x) => (x.b.view.item.included ? finishPick(x.f, FIRST, x.b.pages, pagesIn(first, x.b.view.item.id)) : { fields: x.f, paused: [] }))

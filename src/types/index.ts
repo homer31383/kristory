@@ -448,6 +448,14 @@ export interface BookPhotoSlot {
    * is kept as a place between pages (a .5 number).
    */
   off?: boolean
+  /**
+   * On a photo page left out of the printed book (050, "Leave out", no
+   * migration for the mark): the page is still laid out in its place, so
+   * nothing around it moves, but it prints nowhere; the Preview's Left out
+   * area shows it with Add back (src/book/leaveOut.ts). Every photo of the
+   * page carries it; the page is placed by hand first.
+   */
+  out?: boolean
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */
@@ -524,6 +532,21 @@ export interface BookPhotoSize {
   empty?: 'share' | 'blank'
 }
 
+/**
+ * A text page left out of the printed book (050, book_items.left_out;
+ * src/book/leaveOut.ts): the text from `from` up to `to`, each an anchor
+ * like a page break's (found again the same way when the text changes), or
+ * null for the start or the end of the item's text. Pagination ends the page
+ * before at `from`, lays the range out on pages that do not print, and starts
+ * the next page at `to`, so no other page changes. An end that cannot be
+ * found again: the range is not used (its text prints) and the item is
+ * flagged "Left-out page lost its place".
+ */
+export interface BookLeftOut {
+  from: BookPageBreak | null
+  to: BookPageBreak | null
+}
+
 /** An optional caption for segment `seg` (1 and up; segment 0 uses caption_override). */
 export interface BookSegCaption {
   seg: number
@@ -569,6 +592,8 @@ export interface BookItem {
   seg_captions: BookSegCaption[]
   /** 049: photo sizes picked by hand, per page (src/book/sizes.ts). */
   photo_sizes: BookPhotoSize[]
+  /** 050: text pages left out of the printed book (photo pages: `out` on their slots). */
+  left_out: BookLeftOut[]
   /**
    * 045: book-only heading for a journal entry (src/book/heading.ts). null:
    * the journal's (no title); text: printed as the title.

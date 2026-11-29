@@ -29,6 +29,7 @@ import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
 import { applySizes, unusedSizes, type EmptySlots, type PageSizes } from './sizes'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
+import { cmpPos, inLeftOut, stopsOf, type TextPos } from './leftOutRanges'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -126,6 +127,12 @@ export interface BookPage {
    * Set with the sizes (applySizes()).
    */
   emptySlots?: EmptySlots | null
+  /**
+   * Left out of the printed book (050, src/book/leaveOut.ts): laid out in its
+   * place, so no other page changes, but never printed, numbered or counted.
+   * Only Pagination.leftOut holds these; `number` is 0.
+   */
+  leftOut?: boolean
 }
 
 /**
@@ -141,7 +148,7 @@ export type FitFn = ((page: BookPage) => number) & {
   room?: (page: BookPage) => number
 }
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot' | 'leftout-lost'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -164,6 +171,18 @@ export interface Pagination {
   includedCount: number
   /** True when text was flowed with real measurements, not estimates. */
   measured: boolean
+  /**
+   * Pages left out of the printed book (050), in book order: laid out where
+   * they would print, never in `pages`, numbered, printed or counted. The
+   * Preview's Left out area shows them.
+   */
+  leftOut: BookPage[]
+  /** Every page of each item in order, printed and left out (left-out pages carry `leftOut`). */
+  allByItem: Map<string, BookPage[]>
+  /** Words on an item's left-out pages, for items that have any. */
+  leftOutWords: Map<string, number>
+  /** An item's photos that print on none of its pages (only on left-out ones), for items that have any. */
+  leftOutPhotos: Map<string, Set<string>>
 }
 
 const LONG_TEXT_WORDS = 180
@@ -301,8 +320,18 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   const badgesFor = (blocks: PageBlock[], fallback: AuthorKey[]) => (withBadges ? badgesOf(blocks, fallback) : [])
   const pages: BookPage[] = []
   const pagesByItem = new Map<string, number[]>()
+  const leftOut: BookPage[] = []
+  // Every item page in book order, printed and left out (050).
+  const seq: BookPage[] = []
+  // The book as it would be with nothing left out (050): its page count and last page. Layout choices and
+  // side rules for what follows read it, so leaving a page out never changes another page's layout.
+  let vcount = 0
+  let vlast: Pick<BookPage, 'layout'> | null = null
+  // The pages of the segment being placed, printed and left out (placeEntry()).
+  let collect: BookPage[] | null = null
 
-  const push = (p: Omit<BookPage, 'number' | 'side'>) => {
+  // A page that prints, numbered (the book as it would be is counted by push()).
+  const pushReal = (p: Omit<BookPage, 'number' | 'side'>) => {
     const number = pages.length + 1
     const page: BookPage = { ...p, number, side: number % 2 === 1 ? 'right' : 'left', edge }
     pages.push(page)
@@ -313,12 +342,41 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     }
     return page
   }
+  const push = (p: Omit<BookPage, 'number' | 'side'>) => {
+    const page = pushReal(p)
+    vcount++
+    vlast = page
+    if (page.itemIds.length) seq.push(page)
+    collect?.push(page)
+    return page
+  }
+  // A page left out (050): laid out where it would print, on the side it would have, never numbered.
+  const pushOut = (p: Omit<BookPage, 'number' | 'side'>) => {
+    const page: BookPage = { ...p, number: 0, side: vcount % 2 === 0 ? 'right' : 'left', edge, leftOut: true }
+    leftOut.push(page)
+    vcount++
+    vlast = page
+    seq.push(page)
+    collect?.push(page)
+    return page
+  }
   const nextSide = () => ((pages.length + 1) % 2 === 1 ? 'right' : 'left')
   const blank = (): Omit<BookPage, 'number' | 'side'> => ({
     kind: 'blank', layout: 'blank', itemIds: [], photoIds: [], photos: [], blocks: [], badges: [], facts: [], chapter: '', auto: true,
   })
+  // A blank where the side needs one: in the printed pages, and in the book as it would be (they differ only when pages are left out).
   const ensureSide = (side: 'left' | 'right') => {
-    if (nextSide() !== side) push(blank())
+    const vside = vcount % 2 === 0 ? 'right' : 'left'
+    if (nextSide() !== side) {
+      const b = pushReal(blank())
+      if (vside !== side) {
+        vcount++
+        vlast = b
+      }
+    } else if (vside !== side) {
+      vcount++
+      vlast = { layout: 'blank' }
+    }
   }
   // A page about to be pushed, with the number and side it will get.
   const draft = (p: Omit<BookPage, 'number' | 'side'>): BookPage => ({
@@ -328,13 +386,14 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     edge,
   })
 
-  const lastLayout = () => pages[pages.length - 1]?.layout ?? null
+  const lastLayout = () => vlast?.layout ?? null
 
   // Fills a body page from the cursor (its blocks already hold the rest of
   // the text). A short leftover is pulled onto the page at a slightly
   // smaller size; a longer one continues on the next page.
-  const fillBody = (page: BookPage, cursor: Cursor, atLeastOne: boolean) => {
-    const total = remainingCount(cursor)
+  // `cap` stops the page at the end of a left-out range (050), as if the text ended there.
+  const fillBody = (page: BookPage, cursor: Cursor, atLeastOne: boolean, cap = Infinity) => {
+    const total = Math.min(remainingCount(cursor), cap)
     const n = Math.min(fitWords(page), total)
     if (n < total && total - n <= SHRINK_MAX_WORDS) {
       for (const scale of SHRINK_SCALES) {
@@ -353,6 +412,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
   // Photo pages of up to `max` photos (layouts chosen as for any page); `full` forces one full photo.
   const photoPages = (photos: BookPhoto[], v: ItemView, base: PageBase, badges: AuthorKey[], grids: boolean, full: boolean) => {
+    // A photo page whose photos are all marked `out` is left out (050).
+    const out = new Set(v.photos.filter((p) => p.slot.out).map((p) => p.photo.id))
     let rest = photos
     while (rest.length > 0) {
       const chunk = rest.slice(0, grids ? 6 : 4)
@@ -365,7 +426,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
             )
       const n = LAYOUTS[next].slots.length
       const more = rest.slice(0, n)
-      push({
+      ;(more.length > 0 && more.every((p) => out.has(p.id)) ? pushOut : push)({
         ...base,
         kind: 'continued',
         layout: next,
@@ -404,6 +465,36 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     // Segment 0's first page uses layout_override; a later segment's, its page_layouts entry for page 0 (043).
     const firstPick = first ? v.item.layout_override : (v.item.page_layouts ?? []).find((pl) => pl.seg === S.seg && pl.page === 0)?.layout ?? null
     const caption = segCaption(v.item, S.seg)
+
+    // Pages left out (050): a text page whose words start in a left-out range, or a photo page whose photos are all
+    // marked `out`. Each end of a range starts a new text page, so the pages around a left-out one keep their words.
+    const secIdx = new Map(v.sections.map((x, i) => [x.section.id, i]))
+    const stops = stopsOf(v.leftOut)
+    const outPhotos = new Set(v.photos.filter((p) => p.slot.out).map((p) => p.photo.id))
+    const posOf = (c: Cursor): TextPos | null => {
+      const b = c.blocks[c.bi]
+      const t = b?.tokens[c.wi]
+      return b && t ? { sec: secIdx.get(b.sectionId) ?? 0, offset: t.at ?? 0 } : null
+    }
+    const capOf = (c: Cursor): number => {
+      const cur = stops.length ? posOf(c) : null
+      const stop = cur ? stops.find((x) => cmpPos(x, cur) > 0) : undefined
+      if (!stop) return Infinity
+      let n = 0
+      for (let bi = c.bi; bi < c.blocks.length; bi++) {
+        const b = c.blocks[bi]
+        const sec = secIdx.get(b.sectionId) ?? 0
+        for (let wi = bi === c.bi ? c.wi : 0; wi < b.tokens.length; wi++) {
+          if (cmpPos({ sec, offset: b.tokens[wi].at ?? 0 }, stop) >= 0) return n
+          n++
+        }
+      }
+      return n
+    }
+    const place = (page: BookPage, start: TextPos | null) => {
+      const out = page.blocks.length > 0 ? inLeftOut(v.leftOut, start) : page.photos.length > 0 && page.photoIds.every((id) => outPhotos.has(id))
+      return (out ? pushOut : push)(page)
+    }
 
     parts.forEach((part, k) => {
       const cursor: Cursor = {
@@ -449,8 +540,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         dropCap: layout === 'text-day' && k === 0 && first,
         milestone: first && k === 0 && v.milestone ? { title: v.milestone.title } : null,
       })
-      if (def.text === 'body' && firstPage.blocks.length) fillBody(firstPage, cursor, false)
-      push(firstPage)
+      const firstStart = posOf(cursor)
+      if (def.text === 'body' && firstPage.blocks.length) fillBody(firstPage, cursor, false, capOf(cursor))
+      place(firstPage, firstStart)
 
       // Text that does not fit continues on text pages.
       let guard = 0
@@ -466,8 +558,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
           facts: [],
           dropCap: false,
         })
-        fillBody(page, cursor, true)
-        push(page)
+        const start = posOf(cursor)
+        fillBody(page, cursor, true, capOf(cursor))
+        place(page, start)
       }
 
       // Photos that do not fit continue on photo pages.
@@ -491,9 +584,11 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     // Each segment in force (044) gets its own pages; layouts picked by hand (043) apply per segment and pause when its page count changed.
     const state: PageLayoutState = { count: 0, counts: {}, applied: [], paused: [] }
     v.segments.forEach((S, si) => {
-      const segStart = pages.length
+      // The segment's pages, printed and left out (050): picks and page positions count them all.
+      const segPages: BookPage[] = []
+      collect = segPages
       placeSegment(v, S, base, si === 0)
-      const segPages = pages.slice(segStart)
+      collect = null
       segPages.forEach((p, k) => {
         p.seg = S.seg
         p.segPage = k
@@ -576,7 +671,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // A short, photo-free day that could share a page.
   const quietCandidate = (v: ItemView) =>
     !v.custom && v.photos.length === 0 && !v.milestone && !v.item.layout_override && !v.item.split_authors && !v.item.pin_side && v.words > 0 &&
-    !(v.item.page_breaks?.length)
+    !(v.item.page_breaks?.length) && !(v.item.left_out?.length)
 
   for (let i = 0; i < included.length; i++) {
     const v = included[i]
@@ -642,11 +737,34 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // Photo sizes (049): applied after the pages are laid out, as crops are, so they never change the words on a page.
   // A page with fewer photos than its layout's slots gets them too: its photos share the empty slots' space by default.
   const viewById = new Map(included.map((v) => [v.item.id, v]))
-  pages.forEach((page, k) => {
-    if (page.itemIds.length !== 1 || page.quiet) return
-    const list = viewById.get(page.itemIds[0])?.item.photo_sizes
-    if ((list && list.length > 0) || page.photos.length < LAYOUTS[page.layout].slots.length) pages[k] = applySizes(page, list, fit?.room)
-  })
+  // Left-out pages (050) get them too, so they show as they would print.
+  const swapped = new Map<BookPage, BookPage>()
+  for (const list of [pages, leftOut]) {
+    list.forEach((page, k) => {
+      if (page.itemIds.length !== 1 || page.quiet) return
+      const sizes = viewById.get(page.itemIds[0])?.item.photo_sizes
+      if ((sizes && sizes.length > 0) || page.photos.length < LAYOUTS[page.layout].slots.length) {
+        list[k] = applySizes(page, sizes, fit?.room)
+        swapped.set(page, list[k])
+      }
+    })
+  }
+  const allByItem = new Map<string, BookPage[]>()
+  for (const p0 of seq) {
+    const p = swapped.get(p0) ?? p0
+    for (const id of p.itemIds) allByItem.set(id, [...(allByItem.get(id) ?? []), p])
+  }
+  // What left-out pages hold (050): their words, and the photos that print on none of the item's other pages.
+  const leftOutWords = new Map<string, number>()
+  const leftOutPhotos = new Map<string, Set<string>>()
+  for (const p of leftOut) {
+    const id = p.itemIds[0]
+    leftOutWords.set(id, (leftOutWords.get(id) ?? 0) + blockWords(p.blocks))
+    const printed = new Set((allByItem.get(id) ?? []).filter((q) => !q.leftOut).flatMap((q) => q.photoIds))
+    const set = leftOutPhotos.get(id) ?? new Set<string>()
+    for (const photoId of p.photoIds) if (!printed.has(photoId)) set.add(photoId)
+    if (set.size) leftOutPhotos.set(id, set)
+  }
 
   // An item that was not laid out on its own pages (a shared quiet page) uses none of its picks.
   for (const v of included) {
@@ -659,13 +777,20 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   return {
     pages,
     pagesByItem,
-    flagsByItem: flagItems(book, views, pages, layoutsByItem, !!fit),
+    flagsByItem: flagItems(book, views, pages, layoutsByItem, !!fit, { allByItem, leftOutWords, leftOutPhotos }),
     layoutsByItem,
     tripRepeats,
     includedCount: included.length,
     measured: !!fit,
+    leftOut,
+    allByItem,
+    leftOutWords,
+    leftOutPhotos,
   }
 }
+
+/** The hard flag for a left-out range whose text cannot be found (050): its text prints. */
+export const LEFT_OUT_LOST_FLAG: ItemFlag = { kind: 'leftout-lost', severity: 'hard', label: 'Left-out page lost its place' }
 
 /** The soft flag for photo sizes that no page of the item uses now (its photos or layout changed). */
 export const SIZES_UNUSED_FLAG: ItemFlag = { kind: 'sizes-unused', severity: 'soft', label: 'Photo sizes not used' }
@@ -750,6 +875,7 @@ function flagItems(
   pages: BookPage[],
   layoutsByItem: Map<string, PageLayoutState>,
   measured: boolean,
+  left: Pick<Pagination, 'allByItem' | 'leftOutWords' | 'leftOutPhotos'>,
 ): Map<string, ItemFlag[]> {
   // Lowest DPI and largest crop loss each item's photos get where they landed.
   const minDpi = new Map<string, number>()
@@ -766,11 +892,15 @@ function flagItems(
     }
   }
 
-  // Photos used by more than one included item.
+  // Photos printed by more than one included item (a photo only on a left-out page, 050, prints nowhere).
+  const printedIds = (v: ItemView) => {
+    const hidden = left.leftOutPhotos.get(v.item.id)
+    return v.photos.map((p) => p.photo.id).filter((id) => !hidden?.has(id))
+  }
   const uses = new Map<string, number>()
   for (const v of views) {
     if (!v.item.included) continue
-    for (const id of new Set(v.photos.map((p) => p.photo.id))) uses.set(id, (uses.get(id) ?? 0) + 1)
+    for (const id of new Set(printedIds(v))) uses.set(id, (uses.get(id) ?? 0) + 1)
   }
 
   const out = new Map<string, ItemFlag[]>()
@@ -781,21 +911,25 @@ function flagItems(
     if (v.custom && v.item.custom_style === 'page' && v.photos.length === 0 && v.words === 0) {
       flags.push({ kind: 'empty-page', severity: 'soft', label: 'Empty page' })
     }
-    if (v.words > LONG_TEXT_WORDS) flags.push({ kind: 'long-text', severity: 'soft', label: `${v.words} words` })
+    // The words that print: left-out pages (050) do not count.
+    const words = v.words - (left.leftOutWords.get(v.item.id) ?? 0)
+    if (words > LONG_TEXT_WORDS) flags.push({ kind: 'long-text', severity: 'soft', label: `${words} words` })
     const dpi = minDpi.get(v.item.id)
     const dpiF = dpi !== undefined ? dpiFlag(dpi) : null
     if (dpiF) flags.push(dpiF)
     const crop = worstCrop.get(v.item.id)
     const cropF = crop ? cropFlag(crop) : null
     if (cropF) flags.push(cropF)
-    if (v.item.included && v.photos.some((p) => (uses.get(p.photo.id) ?? 0) > 1)) {
+    if (v.item.included && printedIds(v).some((id) => (uses.get(id) ?? 0) > 1)) {
       flags.push({ kind: 'duplicate-photo', severity: 'soft', label: 'Duplicate photo' })
     }
     if (v.textChanged) flags.push({ kind: 'text-changed', severity: 'hard', label: 'Text changed since hiding' })
     if (v.copyChanged || v.heading.changed) flags.push({ kind: 'journal-changed', severity: 'hard', label: 'Journal changed since you edited' })
     if (v.breaks.lost.length > 0) flags.push({ kind: 'break-lost', severity: 'hard', label: 'Page break lost its place' })
+    if (v.leftOut.lost.length > 0) flags.push(LEFT_OUT_LOST_FLAG)
     if (cut.has(v.item.id)) flags.push({ kind: 'caption-cut', severity: 'soft', label: 'Caption shortened' })
-    if (v.item.included && sizesUnusedOn(v.item.photo_sizes, pages.filter((p) => p.itemIds.includes(v.item.id)))) flags.push(SIZES_UNUSED_FLAG)
+    // Sizes kept for a left-out page (050) are in use: the page comes back with them.
+    if (v.item.included && sizesUnusedOn(v.item.photo_sizes, left.allByItem.get(v.item.id) ?? [])) flags.push(SIZES_UNUSED_FLAG)
     if (v.item.included && hasEmptySpace(pages.filter((p) => p.itemIds.includes(v.item.id)))) flags.push(EMPTY_SLOT_FLAG)
     if (v.item.included && (layoutsByItem.get(v.item.id)?.paused.length ?? 0) > 0) {
       flags.push({ kind: 'layouts-paused', severity: 'hard', label: 'Page layouts paused' })
@@ -810,7 +944,12 @@ function flagItems(
  * loss where the photo landed, and a duplicate flag when another included
  * item uses the same photo. The review screen's thumbnails show these.
  */
-export function photoFlagsByItem(book: Book, views: ItemView[], pages: BookPage[]): Map<string, Map<string, ItemFlag[]>> {
+export function photoFlagsByItem(
+  book: Book,
+  views: ItemView[],
+  pages: BookPage[],
+  leftOutPhotos?: Map<string, Set<string>>,
+): Map<string, Map<string, ItemFlag[]>> {
   const out = new Map<string, Map<string, ItemFlag[]>>()
   const own = new Map(views.map((v) => [v.item.id, new Set(v.photos.map((p) => p.photo.id))]))
   const add = (itemId: string, photoId: string, flag: ItemFlag) => {
@@ -832,14 +971,16 @@ export function photoFlagsByItem(book: Book, views: ItemView[], pages: BookPage[
       if (crop) add(itemId, r.photoId, crop)
     }
   }
+  // Only photos that print count (a photo only on a left-out page, 050, prints nowhere).
+  const printed = (v: ItemView) => v.photos.filter((p) => !leftOutPhotos?.get(v.item.id)?.has(p.photo.id))
   const uses = new Map<string, number>()
   for (const v of views) {
     if (!v.item.included) continue
-    for (const id of new Set(v.photos.map((p) => p.photo.id))) uses.set(id, (uses.get(id) ?? 0) + 1)
+    for (const id of new Set(printed(v).map((p) => p.photo.id))) uses.set(id, (uses.get(id) ?? 0) + 1)
   }
   for (const v of views) {
     if (!v.item.included) continue
-    for (const p of v.photos) {
+    for (const p of printed(v)) {
       if ((uses.get(p.photo.id) ?? 0) > 1) add(v.item.id, p.photo.id, { kind: 'duplicate-photo', severity: 'soft', label: 'Also in another entry' })
     }
   }

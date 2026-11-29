@@ -21,6 +21,7 @@ import type { PanelUndo } from '../book/editor/panelUndo'
 import { regionOf, selectorsFor, targetFor, type Attrs, type PanelTarget } from '../book/editor/regions'
 import { lazyRetry } from '../lib/lazyRetry'
 import { SafeLine } from '../book/SafeLine'
+import { leftOutCount } from '../book/leaveOut'
 
 // The edit panel (photo selector, crop, layout, caption, text) loads only when a page is edited.
 const ItemEditorPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.ItemEditorPanel })))
@@ -30,6 +31,8 @@ const PageEditsBar = lazyRetry(() => import('../book/editor/ItemEditorPanel').th
 const BookWordingPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.BookWordingPanel })))
 const PageNote = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.PageNote })))
 const SizeHandles = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.SizeHandles })))
+// The Left out area (050): loads only when it is shown.
+const LeftOutArea = lazyRetry(() => import('../book/LeftOutArea').then((m) => ({ default: m.LeftOutArea })))
 
 type Slot = { key: string; label: string; node: ReactNode; page: BookPage | null } | null
 
@@ -213,14 +216,19 @@ export default function BookPreview() {
     return out
   }, [pagination, coverData, wide, pages])
 
-  const last = Math.max(0, spreads.length - 1)
+  // The Left out area (050) comes after the back cover, as one more step, when anything is left out. Screen only.
+  const leftCount = leftOutCount(views, pagination)
+  const areaAt = leftCount > 0 && spreads.length > 0 ? spreads.length : -1
+  const last = Math.max(0, areaAt >= 0 ? areaAt : spreads.length - 1)
   const at = Math.min(index, last)
-  const spread = spreads[at] ?? []
+  const inArea = areaAt >= 0 && at === areaAt
+  const spread = inArea ? [] : spreads[at] ?? []
 
   const spreadOf = (pageNo: number) => spreads.findIndex((sp) => sp.some((s) => s?.page?.number === pageNo))
 
-  // ?page=N opens on that page's spread once the book is laid out; ?edit alone opens on the item's first page.
+  // ?page=N opens on that page's spread once the book is laid out; ?edit alone opens on the item's first page; ?left=1 the Left out area.
   const wanted = params.get('page')
+  const wantLeft = params.get('left') === '1'
   const opened = useRef(false)
   // An item opened from elsewhere in the panel (Previous, Next): show its first page once.
   const jumpTo = useRef<string | null>(null)
@@ -229,9 +237,11 @@ export default function BookPreview() {
   useEffect(() => {
     if (opened.current || spreads.length === 0) return
     // A page just added in the review may not be in the items yet.
-    if (editingId && !wanted && !items?.some((i) => i.id === editingId)) return
+    if (editingId && !wanted && !wantLeft && !items?.some((i) => i.id === editingId)) return
     opened.current = true
-    if (wanted) {
+    if (wantLeft) {
+      if (areaAt >= 0) setIndex(areaAt)
+    } else if (wanted) {
       const i = spreadOf(Number(wanted))
       if (i >= 0) setIndex(i)
     } else if (editingId) jumpTo.current = editingId
@@ -259,10 +269,11 @@ export default function BookPreview() {
   useEffect(() => {
     if (!opened.current) return
     const next = new URLSearchParams()
-    if (shownPage) next.set('page', String(shownPage))
+    if (inArea) next.set('left', '1')
+    else if (shownPage) next.set('page', String(shownPage))
     if (editingId) next.set('edit', editingId)
     if (next.toString() !== params.toString()) setParams(next, { replace: true })
-  }, [shownPage, editingId, params, setParams])
+  }, [shownPage, editingId, params, setParams, inArea])
 
   const go = (d: number) => setIndex(Math.max(0, Math.min(last, at + d)))
   const open = (itemId: string, photoId: string | null = null) => {
@@ -340,7 +351,7 @@ export default function BookPreview() {
     if (next === style) return
     updateBook.mutate({ id: book.id, patch: { cover_choice: { ...(book.cover_choice ?? {}), style: next } } })
   }
-  const labels = spread.map((s) => s?.label).filter(Boolean).join(' and ')
+  const labels = inArea ? 'Left out (not printed)' : spread.map((s) => s?.label).filter(Boolean).join(' and ')
 
   // The selected photo: the one tapped, else the edited item's first.
   const editSlots = draft.current?.photo_ids ?? []
@@ -489,9 +500,23 @@ export default function BookPreview() {
               <rect x="1.5" y="1.5" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2" />
             </svg>
           </button>
-          <span style={{ fontSize: 12, opacity: 0.7 }}>Cover</span>
+          {/* A phone keeps one toolbar row: the word Cover gives way to Left out. */}
+          <span className={areaAt >= 0 ? 'hidden md:inline' : undefined} style={{ fontSize: 12, opacity: 0.7 }}>
+            Cover
+          </span>
           <button onClick={() => setStyle('a')} style={chip(style === 'a')}>A</button>
           <button onClick={() => setStyle('b')} style={chip(style === 'b')}>B</button>
+          {areaAt >= 0 && (
+            <button
+              onClick={() => setIndex(inArea ? Math.max(0, spreads.length - 1) : areaAt)}
+              style={chip(inArea)}
+              aria-pressed={inArea}
+              title="Entries and pages left out of the printed book"
+              data-leftout-toggle
+            >
+              Left out ({leftCount})
+            </button>
+          )}
           <button onClick={() => navigate(`/book/${book.id}/print`)} className="hidden md:inline-block" style={chip(false)}>
             Print
           </button>
@@ -500,7 +525,15 @@ export default function BookPreview() {
 
       <div
         ref={stageRef}
-        style={{ flex: 1, minHeight: 0, margin: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          margin: '0 16px',
+          display: 'flex',
+          alignItems: inArea ? 'flex-start' : 'center',
+          justifyContent: 'center',
+          overflow: inArea ? 'auto' : 'hidden',
+        }}
         onTouchStart={(e) => {
           // A touch on the selected photo drags its crop, not the spread.
           const onSelected = !!selectedId && (e.target as Element).closest?.('[data-photo-id]')?.getAttribute('data-photo-id') === selectedId
@@ -513,7 +546,29 @@ export default function BookPreview() {
           if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1)
         }}
       >
-        {scale > 0 && (
+        {inArea && pagination && coverData && (
+          <BookThemeContext.Provider value={bookTheme(book.theme)}>
+            <Suspense fallback={<p style={{ fontSize: 13, opacity: 0.8 }}>Loading...</p>}>
+              <LeftOutArea
+                book={book}
+                views={views}
+                items={items ?? []}
+                pagination={pagination}
+                cover={coverData.cover}
+                fit={fit}
+                photoById={photoById}
+                draft={draft}
+                editingId={editingId}
+                onOpen={(id, section) => {
+                  open(id)
+                  setFocus((f) => ({ selectors: [`[data-panel-section="${section}"]`], n: (f?.n ?? 0) + 1 }))
+                }}
+                onUndoable={showPanelUndo}
+              />
+            </Suspense>
+          </BookThemeContext.Provider>
+        )}
+        {!inArea && scale > 0 && (
           // The screen only needs the display copies, not the print copies.
           <PhotoSourceContext.Provider value="screen">
             <style>{pageStyleCss}</style>
@@ -715,6 +770,11 @@ export default function BookPreview() {
                 onSizeHandles={setSizeHandles}
                 onUndoable={showPanelUndo}
                 paginateWith={paginateWith}
+                onScreen={spread.map((s) => s?.page?.number ?? 0).filter(Boolean)}
+                onShowPage={(n) => {
+                  const i = spreadOf(n)
+                  if (i >= 0) setIndex(i)
+                }}
               />
             ) : null}
           </Suspense>

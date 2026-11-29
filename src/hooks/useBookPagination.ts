@@ -65,6 +65,7 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
     const bookTrip =
       book?.trip_id ? entries?.flatMap((e) => e.trip_entries).find((te) => te.trip?.id === book.trip_id)?.trip ?? null : null
     const ready = !!book && !!entries && !!items
+    const pagination = ready ? paginate(book, views, bookTrip, fit) : null
     return {
       views,
       viewById: new Map(views.map((v) => [v.item.id, v])),
@@ -72,8 +73,9 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
       entryById,
       milestoneByEntry,
       bookTrip,
-      pagination: ready ? paginate(book, views, bookTrip, fit) : null,
-      coverData: ready ? buildCoverData(book, views, photoById) : null,
+      pagination,
+      // Automatic cover photos and the back line never come from a page left out of the book (050).
+      coverData: ready && pagination ? buildCoverData(book, views, photoById, pagination) : null,
     }
   }, [book, entries, items, milestones, fit, extraPhotos, bookPhotoRows])
 

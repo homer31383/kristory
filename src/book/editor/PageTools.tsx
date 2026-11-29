@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react'
 import { heroIdFor } from '../model'
-import { itemPages } from '../editing'
+import { itemAllPages } from '../leaveOut'
 import type { BookPage, Pagination } from '../paginate'
 import {
   addToItem,
   isPhotoPage,
+  leftOutGroups,
   makeFullPage,
   materialize,
   mergeWithNext,
@@ -47,7 +48,7 @@ export function PageTools({
 }: {
   itemId: string
   draft: ItemDraft
-  /** This item's pages, in order. */
+  /** This item's pages, in order, printed and left out (050). */
   pages: BookPage[]
   pagination: Pagination | null
   selectedId: string | null
@@ -79,10 +80,15 @@ export function PageTools({
   const sel = placed.find((s) => s.photo_id === selectedId)
   if (!sel) return null
   const g = pageOf(sel)
-  const onPage = segPages.find((p) => p.photoIds.includes(selectedId)) ?? null
-  const first = pages[0]
-  const last = pages[pages.length - 1]
-  const segLast = segPages[segPages.length - 1]
+  // Pages left out of the book (050) are passed over: moves, merges and the page's neighbours are among the pages that print.
+  const skip = leftOutGroups(placed, segPages)
+  const printedPages = pages.filter((p) => !p.leftOut)
+  const printedSeg = segPages.filter((p) => !p.leftOut)
+  if (printedSeg.length === 0 || printedPages.length === 0) return null
+  const onPage = printedSeg.find((p) => p.photoIds.includes(selectedId)) ?? null
+  const first = printedPages[0]
+  const last = printedPages[printedPages.length - 1]
+  const segLast = printedSeg[printedSeg.length - 1]
   const onLastPage = !!onPage && onPage.number === segLast.number
   const firstSeg = seg === segs[0]
   const lastSeg = seg === segs[segs.length - 1]
@@ -114,15 +120,15 @@ export function PageTools({
 
   const within0 = {
     split: splitAt(placed, selectedId),
-    merge: mergeWithNext(placed, g),
-    prev: movePhoto(placed, selectedId, -1, false),
-    next: movePhoto(placed, selectedId, 1, !onLastPage),
+    merge: mergeWithNext(placed, g, skip),
+    prev: movePhoto(placed, selectedId, -1, false, skip),
+    next: movePhoto(placed, selectedId, 1, !onLastPage, skip),
     full: sel.full && onPage?.photos.length === 1 ? null : makeFullPage(placed, selectedId),
   }
   const within = {
     split: within0.split && put(within0.split),
     merge: within0.merge && put(within0.merge),
-    prev: within0.prev ? put(within0.prev) : prevSeg !== null && onPage?.number === segPages[0].number ? toSeg(prevSeg, 'end') : null,
+    prev: within0.prev ? put(within0.prev) : prevSeg !== null && onPage?.number === printedSeg[0].number ? toSeg(prevSeg, 'end') : null,
     next: within0.next ? put(within0.next) : nextSeg !== null && onLastPage ? toSeg(nextSeg, 'start') : null,
     full: within0.full && put(within0.full),
   }
@@ -189,7 +195,7 @@ export function PageTools({
       run: within.prev
         ? () => setSlots(within.prev!)
         : crossPrev
-          ? () => void crossSave(crossPrev, addToItem(crossPrev.photo_ids, itemPages(pagination, crossPrev.id), selBare, 'end'), without(selectedId))
+          ? () => void crossSave(crossPrev, addToItem(crossPrev.photo_ids, itemAllPages(pagination, crossPrev.id), selBare, 'end'), without(selectedId))
           : null,
     },
     {
@@ -198,7 +204,7 @@ export function PageTools({
       run: within.next
         ? () => setSlots(within.next!)
         : crossNext
-          ? () => void crossSave(crossNext, addToItem(crossNext.photo_ids, itemPages(pagination, crossNext.id), selBare, 'start'), without(selectedId))
+          ? () => void crossSave(crossNext, addToItem(crossNext.photo_ids, itemAllPages(pagination, crossNext.id), selBare, 'start'), without(selectedId))
           : null,
     },
     {

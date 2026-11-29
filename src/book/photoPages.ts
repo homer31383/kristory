@@ -91,6 +91,26 @@ export function materialize(slots: BookPhotoSlot[], pages: BookPage[]): BookPhot
 
 const indexOf = (slots: BookPhotoSlot[], photoId: string) => slots.findIndex((s) => s.photo_id === photoId)
 
+/**
+ * The photo pages (page numbers of `placed`, slots placed by hand) whose page
+ * is left out of the book (050): a photo page marked `out`, or a first page
+ * left out with its text. Moves and merges pass over them, so a photo never
+ * lands on a page that does not print. `pages` are the part's pages in
+ * order, printed and left out.
+ */
+export function leftOutGroups(placed: BookPhotoSlot[], pages: BookPage[]): Set<number> {
+  const out = new Set<number>()
+  for (const s of placed) if (s.out && !s.off) out.add(pageOf(s))
+  for (const p of pages) {
+    if (!p.leftOut) continue
+    for (const id of p.photoIds) {
+      const s = placed.find((x) => x.photo_id === id)
+      if (s) out.add(pageOf(s))
+    }
+  }
+  return out
+}
+
 /** A new page just after page g, before normalize(): .25, never the .5 of a place kept for a photo off the page. */
 const NEW_PAGE = 0.25
 
@@ -114,9 +134,9 @@ export function splitAt(slots: BookPhotoSlot[], photoId: string): BookPhotoSlot[
   return normalize(slots.map((s, k) => (moving.has(k) ? { ...s, page: g + NEW_PAGE, full: undefined } : k === onPage[0].k ? { ...s, full: undefined } : s)))
 }
 
-/** The next photo page of the same item joins page `g`. Null when there is none. */
-export function mergeWithNext(slots: BookPhotoSlot[], g: number): BookPhotoSlot[] | null {
-  const next = slotGroups(slots).find((x) => x.index > g && x.slots.length > 0)
+/** The next photo page of the same item joins page `g` (pages in `skip`, left out of the book, are passed over). Null when there is none. */
+export function mergeWithNext(slots: BookPhotoSlot[], g: number, skip: Set<number> = new Set()): BookPhotoSlot[] | null {
+  const next = slotGroups(slots).find((x) => x.index > g && x.slots.length > 0 && !skip.has(x.index))
   if (!next) return null
   return normalize(slots.map((s) => (pageOf(s) === g || pageOf(s) === next.index ? { ...s, page: g, full: undefined } : s)))
 }
@@ -125,13 +145,14 @@ export function mergeWithNext(slots: BookPhotoSlot[], g: number): BookPhotoSlot[
  * Moves a photo to the item's previous or next photo page (end of the
  * previous one, start of the next one). `newPageAfter` makes a new photo page
  * after the text when there is no next photo page but the item has pages
- * after this one. Null when the move has to leave the item.
+ * after this one. Pages in `skip` (left out of the book, leftOutGroups())
+ * are passed over. Null when the move has to leave the item.
  */
-export function movePhoto(slots: BookPhotoSlot[], photoId: string, dir: -1 | 1, newPageAfter: boolean): BookPhotoSlot[] | null {
+export function movePhoto(slots: BookPhotoSlot[], photoId: string, dir: -1 | 1, newPageAfter: boolean, skip: Set<number> = new Set()): BookPhotoSlot[] | null {
   const i = indexOf(slots, photoId)
   if (i < 0) return null
   const g = pageOf(slots[i])
-  const groups = slotGroups(slots).filter((x) => x.slots.length > 0 || x.index === 0)
+  const groups = slotGroups(slots).filter((x) => (x.slots.length > 0 || x.index === 0) && !skip.has(x.index))
   const targets = dir < 0 ? groups.filter((x) => x.index < g) : groups.filter((x) => x.index > g && x.slots.length > 0)
   const target = dir < 0 ? targets[targets.length - 1] : targets[0]
   const moved: BookPhotoSlot = { ...slots[i], full: undefined }
@@ -153,14 +174,19 @@ export function movePhoto(slots: BookPhotoSlot[], photoId: string, dir: -1 | 1, 
 export function addToItem(slots: BookPhotoSlot[], pages: BookPage[], slot: BookPhotoSlot, where: 'start' | 'end'): BookPhotoSlot[] {
   const placed = materialize(slots, pages)
   const moved: BookPhotoSlot = { ...slot, full: undefined }
+  // Never onto a page left out of the book (050): its first or last page that prints.
+  const skip = leftOutGroups(placed, pages)
   if (where === 'start') {
-    const first = placed.findIndex((s) => !s.off && pageOf(s) === 0)
+    const target = placed.find((s) => !s.off && !skip.has(pageOf(s)))
+    const page = target ? pageOf(target) : 0
+    const first = placed.findIndex((s) => !s.off && pageOf(s) === page)
     const out = [...placed]
-    out.splice(first < 0 ? 0 : first, 0, { ...moved, page: 0 })
+    out.splice(first < 0 ? 0 : first, 0, { ...moved, page })
     return normalize(out)
   }
   // The last page holds photos: join it. Otherwise (it is text) start a new photo page after it.
-  const last = pages[pages.length - 1]
+  const printedPages = pages.filter((p) => !p.leftOut)
+  const last = printedPages[printedPages.length - 1]
   const lastIds = new Set(last?.photoIds ?? [])
   const lastPage = placed.find((s) => !s.off && lastIds.has(s.photo_id))
   const page = lastPage ? pageOf(lastPage) : Math.max(0, ...onSlots(placed).map(pageOf)) + 1

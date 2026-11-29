@@ -1,7 +1,7 @@
 import type { BookPhotoSlot } from '../types'
 import { segOf, sortBySeg } from './breaks'
 import type { BookPage } from './paginate'
-import { isPlacedByHand, materialize, movePhoto, normalize, onSlots } from './photoPages'
+import { isPlacedByHand, leftOutGroups, materialize, movePhoto, normalize, onSlots, pageOf } from './photoPages'
 
 /**
  * "Remove from this page" in the edit panel, the pure part: where the
@@ -35,8 +35,10 @@ export type RemoveResult =
 function inPart(slots: BookPhotoSlot[], pages: BookPage[], seg: number) {
   const mine = slots.filter((s) => segOf(s) === seg)
   const others = slots.filter((s) => segOf(s) !== seg)
-  const placed = materialize(mine, pages.filter((p) => (p.seg ?? 0) === seg))
-  return { placed, put: (next: BookPhotoSlot[]) => sortBySeg([...others, ...next]) }
+  const partPages = pages.filter((p) => (p.seg ?? 0) === seg)
+  const placed = materialize(mine, partPages)
+  // Pages left out of the book (050) are passed over.
+  return { placed, skip: leftOutGroups(placed, partPages), put: (next: BookPhotoSlot[]) => sortBySeg([...others, ...next]) }
 }
 
 const same = (a: BookPhotoSlot[], b: BookPhotoSlot[]) => JSON.stringify(a) === JSON.stringify(b)
@@ -58,7 +60,7 @@ export function removeFromPage(
   const slot = slots.find((s) => s.photo_id === photoId)
   if (!slot || slot.off) return { ok: false, reason: 'This photo is not on a page.' }
   if (!pages.some((p) => p.photoIds.includes(photoId))) return { ok: false, reason: 'This photo is not on a page (the entry is skipped).' }
-  const { placed, put } = inPart(slots, pages, seg)
+  const { placed, skip, put } = inPart(slots, pages, seg)
   const lastOne = onSlots(slots).length === 1
   if (dest === 'off') {
     if (photoPage && lastOne) return { ok: false, reason: "It is this photo page's only photo, and a photo page with no photo is deleted." }
@@ -69,9 +71,9 @@ export function removeFromPage(
   }
   // Alone on the last page with photos (or on a first page that does not print without them): nothing would change.
   const k = placed.find((s) => s.photo_id === photoId)?.page ?? 0
-  const printed = onSlots(placed)
+  const printed = onSlots(placed).filter((s) => !skip.has(pageOf(s)))
   const alone = printed.filter((s) => (s.page ?? 0) === k).length === 1 && !printed.some((s) => (s.page ?? 0) > k)
-  const moved = movePhoto(placed, photoId, 1, true)
+  const moved = movePhoto(placed, photoId, 1, true, skip)
   if (!moved || (alone && (k > 0 || partWords === 0)) || same(moved, normalize(placed))) {
     return { ok: false, reason: 'It is already alone on the last page of this entry.' }
   }

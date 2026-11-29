@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import type { BookPhotoSize } from '../types'
+import type { BookLeftOut, BookPageBreak, BookPhotoSize } from '../types'
 import { supabase } from './supabase'
 import { getStorageUrl } from './helpers'
 import { getMediaUrl } from './media'
@@ -416,6 +416,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             bleed: slot.bleed,
             // Kept with the item but not printed (Remove from this page: Keep with this entry).
             off: slot.off,
+            // On a photo page left out of the printed book (050), laid out in its place.
+            out: slot.out,
           })),
           hidden_text: (i.hidden_text ?? []).map((r: any) => ({
             author: sectionAuthorById.get(r.section_id) ?? null,
@@ -444,6 +446,13 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             source_hash: b.source_hash,
           })),
           seg_captions: (i.seg_captions ?? []).map((c: any) => ({ seg: c.seg, caption: c.caption })),
+          // 050: text pages left out of the printed book, each from where its words start to where the next text page's
+          // start (null: the start or the end of the item's text), anchored like page breaks.
+          left_out: ((i.left_out ?? []) as BookLeftOut[]).map((r) => {
+            const end = (a: BookPageBreak | null) =>
+              a ? { section_id: a.section_id, author: sectionAuthorById.get(a.section_id) ?? null, offset: a.offset, snippet: a.snippet, source_hash: a.source_hash } : null
+            return { from: end(r.from), to: end(r.to) }
+          }),
           // 049: photo sizes picked by hand, per page (the page's photos in slot order and its layout).
           photo_sizes: ((i.photo_sizes ?? []) as BookPhotoSize[]).map((z) => ({
             photos: z.photos ?? [],
@@ -1158,6 +1167,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   page_breaks jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_breaks_array CHECK (jsonb_typeof(page_breaks) = 'array'),
   seg_captions jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_seg_captions_array CHECK (jsonb_typeof(seg_captions) = 'array'),
   photo_sizes jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_photo_sizes_array CHECK (jsonb_typeof(photo_sizes) = 'array'),
+  left_out jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_left_out_array CHECK (jsonb_typeof(left_out) = 'array'),
   heading_title text,
   heading_date text,
   heading_hide_date boolean NOT NULL DEFAULT false,

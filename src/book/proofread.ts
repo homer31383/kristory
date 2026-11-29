@@ -1,4 +1,4 @@
-import type { Book, BookItem, BookPageBreak } from '../types'
+import type { Book, BookItem, BookLeftOut, BookPageBreak } from '../types'
 import type { ItemSectionView, ItemView } from './model'
 import type { BookPage } from './paginate'
 import type { BookItemPatch } from './itemWrites'
@@ -8,6 +8,7 @@ import { setDateLine, setTitle } from './heading'
 import { withPhotoCaption } from './captions'
 import { sectionRich, tokensText, visibleTokens, type Seg, type Token } from './text'
 import { saveCopy, tokensToHtml } from './textCopy'
+import { inLeftOut } from './leftOutRanges'
 
 /**
  * Proofread (Batch C item 14): finds words the spelling dictionary does not
@@ -182,6 +183,8 @@ export interface ProofPlace {
   label: string
   text: string
   readOnly: boolean
+  /** Spans of `text` on pages left out of the book (050): they print nowhere, so their words are not checked. */
+  skip?: [number, number][]
 }
 
 export interface ProofIssue {
@@ -277,9 +280,9 @@ const dayLabel = (date: string) => {
  */
 export function proofPlaces(book: Book, views: ItemView[], pages: BookPage[] | null): ProofGroup[] {
   const groups: ProofGroup[] = []
-  const place = (g: ProofGroup, source: ProofSource, label: string, text: string | null | undefined, readOnly = false) => {
+  const place = (g: ProofGroup, source: ProofSource, label: string, text: string | null | undefined, readOnly = false, skip?: [number, number][]) => {
     if (!text || !text.trim()) return
-    g.places.push({ key: `${g.key}|${g.places.length}|${label}`, source, label, text, readOnly })
+    g.places.push({ key: `${g.key}|${g.places.length}|${label}`, source, label, text, readOnly, ...(skip?.length ? { skip } : {}) })
   }
 
   const wording: ProofGroup = { key: 'book', itemId: null, title: 'Cover and opening pages', subtitle: 'Book settings', edited: false, places: [], issues: [] }
@@ -326,19 +329,25 @@ export function proofPlaces(book: Book, views: ItemView[], pages: BookPage[] | n
       place(g, { kind: 'title', itemId: item.id }, 'Title (book only)', item.heading_title)
       if (!item.heading_hide_date) place(g, { kind: 'date-line', itemId: item.id }, 'Date line (book only)', item.heading_date)
     }
-    for (const sv of v.sections) {
+    v.sections.forEach((sv, sec) => {
       const label = v.custom ? 'Page text' : `${sv.name ? `${sv.name}'s text` : 'Text'}${sv.copy ? ' (edited for book)' : ''}`
-      place(g, { kind: v.custom ? 'body' : 'text', itemId: item.id, sectionId: sv.section.id }, label, tokensText(sv.tokens))
-    }
+      place(g, { kind: v.custom ? 'body' : 'text', itemId: item.id, sectionId: sv.section.id }, label, tokensText(sv.tokens), false, leftOutSpans(v, sec, sv.tokens))
+    })
+    // What prints of this item (050: pages left out print nothing); null before the book is laid out.
+    // Only for an item with pages left out, and once the book is laid out.
+    const hasLeftOut = v.leftOut.applied.length > 0 || item.photo_ids.some((s) => s.out && !s.off)
+    const mine = pages && hasLeftOut ? pages.filter((p) => p.itemIds.includes(item.id)) : null
+    const printedPhotos = mine ? new Set(mine.flatMap((p) => p.photoIds)) : null
     if (!chapter) {
-      // Segment captions print only for segments in force (a lost break's caption does not).
+      // Segment captions print only for segments in force (a lost break's caption does not), and not when every page of the part is left out.
       for (const sg of v.segments) {
+        if (mine && !mine.some((p) => (p.seg ?? 0) === sg.seg)) continue
         const text = sg.seg === 0 ? item.caption_override : (item.seg_captions ?? []).find((c) => c.seg === sg.seg)?.caption
         place(g, { kind: 'page-caption', itemId: item.id, seg: sg.seg }, sg.seg === 0 ? 'Page caption' : `Page caption: part ${sg.seg + 1}`, text)
       }
     }
-    // A chapter divider prints only its first photo.
-    const photos = chapter ? v.photos.slice(0, 1) : v.photos
+    // A chapter divider prints only its first photo; a photo only on a left-out page (050) prints nowhere.
+    const photos = (chapter ? v.photos.slice(0, 1) : v.photos).filter((p) => !printedPhotos || printedPhotos.has(p.photo.id))
     photos.forEach(({ slot }, i) => place(g, { kind: 'photo-caption', itemId: item.id, photoId: slot.photo_id }, `Caption on photo ${i + 1}`, slot.caption))
     if (v.milestone) place(g, { kind: 'journal', itemId: item.id, what: 'milestone' }, 'Milestone (from the journal)', v.milestone.title, true)
     for (const [key, label] of factsByItem.get(item.id) ?? []) {
@@ -359,7 +368,7 @@ export function proofread(groups: ProofGroup[], known: (word: string) => boolean
       for (const w of wordsIn(p.text)) {
         const nth = seen.get(w.word) ?? 0
         seen.set(w.word, nth + 1)
-        if (known(w.word)) continue
+        if (known(w.word) || p.skip?.some(([a, b]) => w.start >= a && w.start < b)) continue
         issues.push({
           key: `${p.key}|${w.start}`,
           placeKey: p.key,
@@ -464,6 +473,37 @@ export function breaksAfterFix(
   })
 }
 
+/** Left-out ranges (050) after one word changed: each end in the section stays before the same word, as page breaks do. */
+export function leftOutAfterFix(
+  list: BookLeftOut[],
+  sectionId: string,
+  oldText: string,
+  oldTokens: Token[],
+  newHtml: string,
+  index: number,
+  added: number,
+): BookLeftOut[] {
+  const end = (a: BookPageBreak | null) => (a && a.section_id === sectionId ? breaksAfterFix([a], sectionId, oldText, oldTokens, newHtml, index, added)[0] : a)
+  return list.map((r) => ({ from: end(r.from), to: end(r.to) }))
+}
+
+/** Spans of a section's printed text (tokensText(tokens)) that are on left-out pages (050). */
+function leftOutSpans(v: ItemView, sec: number, tokens: Token[]): [number, number][] {
+  if (v.leftOut.applied.length === 0) return []
+  const out: [number, number][] = []
+  let pos = 0
+  tokens.forEach((t, i) => {
+    const len = t.segs.reduce((n, s) => n + s.t.length, 0) + (i === tokens.length - 1 ? 0 : t.ws.length)
+    if (inLeftOut(v.leftOut, { sec, offset: t.at ?? 0 })) {
+      const last = out[out.length - 1]
+      if (last && last[1] === pos) last[1] = pos + len
+      else out.push([pos, pos + len])
+    }
+    pos += len
+  })
+  return out
+}
+
 export type FixResult =
   | { target: 'item'; itemId: string; patch: BookItemPatch }
   | { target: 'book'; patch: Partial<Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'cover_date_line' | 'dedication' | 'cover_choice'>> }
@@ -510,9 +550,11 @@ export function fixFor(
       const done = replaceInTokens(sv.tokens, at.start, at.end, repl)
       if (!done) return { target: 'none', reason: 'This word could not be changed here. Open the page to edit it.' }
       const page_breaks = breaksAfterFix(item.page_breaks ?? [], sv.section.id, sv.text, sv.tokens, done.html, done.index, done.added)
-      if (source.kind === 'body') return { target: 'item', itemId: id, patch: { custom_body: done.html, page_breaks } }
+      // Left-out pages (050) keep their words too.
+      const left = item.left_out?.length ? { left_out: leftOutAfterFix(item.left_out, sv.section.id, sv.text, sv.tokens, done.html, done.index, done.added) } : {}
+      if (source.kind === 'body') return { target: 'item', itemId: id, patch: { custom_body: done.html, page_breaks, ...left } }
       const copy = saveCopy({ hidden_text: item.hidden_text ?? [], text_copy: item.text_copy ?? [] }, sv.section.id, done.html, sv.journalText, ctx.userId, ctx.now)
-      return { target: 'item', itemId: id, patch: { text_copy: copy.text_copy, page_breaks } }
+      return { target: 'item', itemId: id, patch: { text_copy: copy.text_copy, page_breaks, ...left } }
     }
     case 'title':
     case 'date-line': {

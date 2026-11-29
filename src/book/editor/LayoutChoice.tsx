@@ -4,7 +4,7 @@ import { LAYOUTS, type LayoutId } from '../catalog'
 import type { CoverData } from '../layouts'
 import type { ItemView } from '../model'
 import type { BookPage, Pagination } from '../paginate'
-import { itemPages } from '../editing'
+import { itemAllPages } from '../leaveOut'
 import { ScaledPage } from '../ScaledPage'
 import type { useTextFitter } from '../fit'
 import {
@@ -258,8 +258,9 @@ export function PickPreview({
     const staged = stagePick(f, pages, t, list, layout, choice)
     const first = paginateWith({ ...view.item, ...staged })
     if (!first) return null
-    const { fields: final, paused } = finishPick(staged, t, pages, itemPages(first, itemId))
-    const after = itemPages(paginateWith({ ...view.item, ...final }) ?? first, itemId)
+    // Every page of the item, printed and left out (050): picks count them all.
+    const { fields: final, paused } = finishPick(staged, t, pages, itemAllPages(first, itemId))
+    const after = itemAllPages(paginateWith({ ...view.item, ...final }) ?? first, itemId)
     return { final, ...describePick({ book, layout, choice, ids: list, t, before: pages, after, paused }) }
   }, [layout, choice, photo_ids, hero_photo_id, layout_override, page_layouts, photo_sizes, pages, seg, at, idsKey, paginateWith, itemId, book, view])
 

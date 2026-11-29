@@ -109,12 +109,13 @@ function SettingsForm({
   const entrySource = entryPick ?? (switchesToInclude(book, false, rangeTyped) ? 'journal' : book.entry_source)
   const showEntries = rangeOk || !!(book.date_from && book.date_to)
 
+  const laidOut = pagination.pagination
   const preview = useMemo(() => {
     if (!coverData) return null
-    const drawn = buildCoverData({ ...book, cover_choice: withCoverPhotos(book.cover_choice, coverPick) }, views, allPhotos)
+    const drawn = buildCoverData({ ...book, cover_choice: withCoverPhotos(book.cover_choice, coverPick) }, views, allPhotos, laidOut ?? undefined)
     const words = bookWording({ ...book, ...wording, title: title.trim() || book.title, date_from: draftFrom, date_to: draftTo })
     return { cover: { ...drawn.cover, ...words, edge }, style: drawn.style }
-  }, [coverData, book, coverPick, views, allPhotos, wording, title, draftFrom, draftTo, edge])
+  }, [coverData, book, coverPick, views, allPhotos, laidOut, wording, title, draftFrom, draftTo, edge])
 
   const save = () => {
     setError(null)

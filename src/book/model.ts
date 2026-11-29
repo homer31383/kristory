@@ -3,6 +3,7 @@ import { hiddenTextChanged, sectionRich, tokensText, visibleTokens, wordCount, t
 import { journalChangedSince } from './textCopy'
 import { resolveBreaks, splitSegments, type BreakState } from './breaks'
 import { PLAIN_HEADING, headingView, type HeadingView } from './heading'
+import { resolveLeftOut, type LeftOutState } from './leftOutRanges'
 
 // ── What the book reads from the journal ────────────────────────────────────
 
@@ -75,9 +76,13 @@ export function bookPhotoAsPhoto(row: BookPhotoRow): BookPhoto {
   }
 }
 
-/** hero_photo_id references entry_photos, so a book photo hero is stored as null. A photo kept off the page is never the hero. */
+/**
+ * hero_photo_id references entry_photos, so a book photo hero is stored as
+ * null. A photo kept off the page, or on a page left out of the book (050),
+ * is never the hero.
+ */
 export function heroIdFor(slots: BookPhotoSlot[]): string | null {
-  const first = slots.find((s) => !s.off)?.photo_id ?? null
+  const first = slots.find((s) => !s.off && !s.out)?.photo_id ?? null
   return first && !isBookPhotoId(first) ? first : null
 }
 
@@ -167,7 +172,11 @@ export interface ItemView {
   sections: ItemSectionView[]
   authors: AuthorKey[]
   words: number
-  /** The photos that print, in order; a photo kept off the page (slot `off`) is not here. */
+  /**
+   * The photos that print, in order; a photo kept off the page (slot `off`)
+   * is not here. A photo on a page left out of the book (slot `out`, 050) is:
+   * its page is laid out in place and only left out of the printed pages.
+   */
   photos: { slot: BookPhotoSlot; photo: BookPhoto }[]
   portraitCount: number
   trip: BookTrip | null
@@ -184,6 +193,8 @@ export interface ItemView {
   breaks: BreakState
   /** A journal entry's book-only heading (045); custom pages use their own title. */
   heading: HeadingView
+  /** Text pages left out of the printed book (050), against the sections' active texts: in force, and lost. */
+  leftOut: LeftOutState
   /**
    * The text of each segment in force, in reading order (segment 0 first,
    * always present). Without breaks, one segment with every section.
@@ -287,7 +298,13 @@ export function withItem(view: ItemView, item: BookItem, photoById?: Map<string,
     .filter((slot) => !slot.off)
     .map((slot) => ({ slot, photo: photoById?.get(slot.photo_id) ?? own.get(slot.photo_id) }))
     .filter((x): x is { slot: BookPhotoSlot; photo: BookPhoto } => !!x.photo)
-  return { ...view, item, photos, portraitCount: photos.filter((p) => isPortrait(p.photo)).length }
+  return {
+    ...view,
+    item,
+    photos,
+    portraitCount: photos.filter((p) => isPortrait(p.photo)).length,
+    leftOut: resolveLeftOut(item.left_out, view.sections.map((x) => ({ id: x.section.id, text: x.text }))),
+  }
 }
 
 export function buildItemView(
@@ -324,7 +341,8 @@ export function buildItemView(
   })
 
   // Page breaks (044) cut the sections into segments.
-  const breaks = resolveBreaks(item.page_breaks, sections.map((x) => ({ id: x.section.id, text: x.text })))
+  const texts = sections.map((x) => ({ id: x.section.id, text: x.text }))
+  const breaks = resolveBreaks(item.page_breaks, texts)
   const segments: ItemSegment[] = splitSegments(sections, breaks.applied).map((sg) => {
     const segSections = sg.parts.map(({ view: x, tokens }) => ({ ...x, tokens, visible: tokensText(tokens), words: tokens.length }))
     return { seg: sg.seg, sections: segSections, words: segSections.reduce((n, x) => n + x.words, 0) }
@@ -357,6 +375,7 @@ export function buildItemView(
     breaks,
     segments,
     heading: custom ? PLAIN_HEADING : headingView(item, entry.entry_date),
+    leftOut: resolveLeftOut(item.left_out, texts),
   }
 }
 

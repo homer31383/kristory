@@ -1,6 +1,6 @@
 import { format, parse } from 'date-fns'
 import { LAYOUTS, type LayoutId } from '../catalog'
-import type { BookItem, BookPhotoSlot } from '../../types'
+import type { BookItem, BookLeftOut, BookPhotoSlot } from '../../types'
 
 /**
  * Accept and Revert page edits (the preview panel). When the panel opens on
@@ -32,6 +32,7 @@ export const REVERT_FIELDS = [
   'caption_override',
   'seg_captions',
   'photo_sizes',
+  'left_out',
   'custom_date',
   'custom_title',
   'custom_show_date',
@@ -61,6 +62,7 @@ export function snapshotOf(i: BookItem): Snapshot {
     caption_override: i.caption_override ?? null,
     seg_captions: i.seg_captions ?? [],
     photo_sizes: i.photo_sizes ?? [],
+    left_out: i.left_out ?? [],
     custom_date: i.custom_date ?? null,
     custom_title: i.custom_title ?? null,
     custom_show_date: i.custom_show_date ?? true,
@@ -186,6 +188,8 @@ export interface ItemChange {
   remade: boolean
   /** The photo changes since the baseline that Revert undoes, in words ("2 crops, 1 photo moved"). */
   photos: string | null
+  /** Left-out text pages (050) since the baseline, in words ("1 page left out"). */
+  leftOut?: string | null
 }
 
 export interface RevertPlan {
@@ -236,7 +240,14 @@ export function planRevert(s: Session, fresh: BookItem[]): RevertPlan {
       if (!(f in t.mine) || !sameValue(t.mine[f], now[f])) conflicts.push({ id, field: f, before: t.before[f], now: now[f], by: row.updated_by ?? null })
     }
     updates.push({ do: { kind: 'update', id, patch }, undo: { kind: 'update', id, patch: back } })
-    changes.push({ id, row: t.row, fields, remade: false, photos: fields.includes('photo_ids') ? photoChanges(t.before.photo_ids, now.photo_ids) : null })
+    changes.push({
+      id,
+      row: t.row,
+      fields,
+      remade: false,
+      photos: fields.includes('photo_ids') ? photoChanges(t.before.photo_ids, now.photo_ids) : null,
+      leftOut: fields.includes('left_out') ? leftOutChanges(t.before.left_out, now.left_out) : null,
+    })
   }
   return { steps: [...creates, ...updates], changes, conflicts, gone }
 }
@@ -320,6 +331,7 @@ export const FIELD_LABEL: Record<RevertField, string> = {
   caption_override: 'Page caption',
   seg_captions: 'Page caption',
   photo_sizes: 'Photo sizes',
+  left_out: 'Left-out pages',
   custom_date: 'Date',
   custom_title: 'Title',
   custom_show_date: 'Show date',
@@ -327,12 +339,19 @@ export const FIELD_LABEL: Record<RevertField, string> = {
   custom_body: 'Text',
 }
 
-/** The changed fields in words, once each ("Photos (2 crops)", "Layout", ...). */
-export function changeLabels(fields: RevertField[], photos: string | null = null): string[] {
+/** The changed fields in words, once each ("Photos (2 crops)", "Layout", "1 page left out", ...). */
+export function changeLabels(fields: RevertField[], photos: string | null = null, leftOut: string | null = null): string[] {
   const out: string[] = []
   for (const f of fields) {
     if (f === 'heading_source_hash' && fields.some((g) => g === 'heading_title' || g === 'heading_date' || g === 'heading_hide_date')) continue
-    const label = f === 'photo_ids' || f === 'hero_photo_id' ? (photos ? `Photos (${photos})` : 'Photos') : FIELD_LABEL[f]
+    const label =
+      f === 'photo_ids' || f === 'hero_photo_id'
+        ? photos
+          ? `Photos (${photos})`
+          : 'Photos'
+        : f === 'left_out' && leftOut
+          ? leftOut.charAt(0).toUpperCase() + leftOut.slice(1)
+          : FIELD_LABEL[f]
     if (!out.some((l) => l === label || (label.startsWith('Photos') && l.startsWith('Photos')))) out.push(label)
   }
   return out
@@ -341,6 +360,22 @@ export function changeLabels(fields: RevertField[], photos: string | null = null
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const cropOfSlot = (s: BookPhotoSlot) => canonJson([s.focal_x ?? 0.5, s.focal_y ?? 0.5, s.zoom ?? 1])
 const placeOfSlot = (s: BookPhotoSlot) => canonJson([s.page ?? null, s.full ?? null, s.seg ?? null])
+
+/**
+ * Left-out text pages (050) from `from` to `to`, in words: ranges only added
+ * ("1 page left out"), only removed ("1 page added back"), or both (pages
+ * next to each other merged or split: "left-out pages changed").
+ */
+export function leftOutChanges(from: BookLeftOut[] | null | undefined, to: BookLeftOut[] | null | undefined): string | null {
+  const a = (from ?? []).map((r) => canonJson(r))
+  const b = (to ?? []).map((r) => canonJson(r))
+  const added = b.filter((x) => !a.includes(x)).length
+  const removed = a.filter((x) => !b.includes(x)).length
+  if (added && removed) return 'left-out pages changed'
+  if (added) return `${plural(added, 'page')} left out`
+  if (removed) return `${plural(removed, 'page')} added back`
+  return null
+}
 
 /** How the photos differ from `from` to `to`, in words: added, removed, moved, taken off the page or put back, crops, captions, times, bleed marks. */
 export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string | null {
@@ -355,6 +390,11 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
   let bleeds = 0
   let takenOff = 0
   let putBack = 0
+  // Photo pages left out or added back (050), counted by page.
+  const pagesOut = new Set<string>()
+  const pagesBack = new Set<string>()
+  const pageKey = (s: BookPhotoSlot) => `${s.seg ?? 0}:${s.page ?? 0}`
+  const outChanged = from.some((s) => !!s.out !== !!b.get(s.photo_id)?.s.out)
   const keptA = from.filter((s) => b.has(s.photo_id)).map((s) => s.photo_id)
   const keptB = to.filter((s) => a.has(s.photo_id)).map((s) => s.photo_id)
   for (const [id, { s }] of a) {
@@ -364,6 +404,11 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     if (!!s.off !== !!t.off) {
       if (t.off) takenOff++
       else putBack++
+    } else if (!!s.out !== !!t.out) {
+      if (t.out) pagesOut.add(pageKey(t))
+      else pagesBack.add(pageKey(s))
+    } else if (outChanged && s.page == null && t.page != null && !t.full) {
+      // Placed by hand so a page could be left out (materialize()): where it prints did not change.
     } else if (placeOfSlot(s) !== placeOfSlot(t) || keptA.indexOf(id) !== keptB.indexOf(id)) moved++
     if (cropOfSlot(s) !== cropOfSlot(t)) crops++
     if ((s.caption ?? '') !== (t.caption ?? '') || (s.show_time ?? null) !== (t.show_time ?? null)) captions++
@@ -376,6 +421,8 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     moved && `${plural(moved, 'photo')} moved`,
     takenOff && `${plural(takenOff, 'photo')} taken off the page`,
     putBack && `${plural(putBack, 'photo')} put back on the page`,
+    pagesOut.size && `${plural(pagesOut.size, 'photo page')} left out`,
+    pagesBack.size && `${plural(pagesBack.size, 'photo page')} added back`,
     crops && plural(crops, 'crop'),
     captions && plural(captions, 'caption'),
     times && `${plural(times, 'time')} set`,
