@@ -1,6 +1,6 @@
 import type { Book, BookPhotoSize } from '../../types'
 import { FlagChip } from '../components'
-import { cropFlag, dpiFlag, photoReadings, SIZES_UNUSED_FLAG, type BookPage } from '../paginate'
+import { cropFlag, cropLimit, dpiFlag, photoReadings, SIZES_UNUSED_FLAG, type BookPage } from '../paginate'
 import { findSize, snapTo, unusedSizes, type Divider } from '../sizes'
 import { hasPageSize, inches, pageCanGrow, pageDividers, pageSnaps, resizable, valueText, withDivider, withFill, withoutPageSize } from '../sizeEdit'
 import { Section, smallButton } from './parts'
@@ -187,7 +187,7 @@ function Readings({ book, page }: { book: Book; page: BookPage }) {
     <ul className="text-[11px] space-y-0.5" data-sizes-readings>
       {readings.map((r) => {
         const dpi = r.dpi !== null ? dpiFlag(r.dpi) : null
-        const crop = r.crop ? cropFlag(r.crop) : null
+        const crop = r.crop ? cropFlag(r.crop, cropLimit(page)) : null
         return (
           <li key={r.photoId} className="flex flex-wrap items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
             <span>

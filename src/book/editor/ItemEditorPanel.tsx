@@ -42,6 +42,7 @@ import { PhotoSizes } from './PhotoSizes'
 import { itemAllPages, leftOutNote, leftOutPhotoIds, reanchorLeftOut } from '../leaveOut'
 import { LeavePages } from './LeavePages'
 import { CombineDays } from './CombineDays'
+import { groupOf } from '../combine'
 import { applySizes, withEmpty } from '../sizes'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 
@@ -186,8 +187,10 @@ export function ItemEditorPanel({
   const segPages = pages.filter((p) => (p.seg ?? 0) === selSeg)
   const segmented = (view?.segments.length ?? 1) > 1
   const pageIndex = selPage?.segPage ?? 0
-  // Combined days (051): the day's first page is a combined page, whose layout is the group's.
-  const onCombined = pages[0]?.layout === 'combined-days'
+  // Combined days (051): the day's first page is a combined page, whose layout is the group's; a day's other photos
+  // (and a photo page that joins a day) print after it with automatic layouts.
+  const combinedGroup = groupOf(pagination?.combined, itemId)
+  const onCombined = pages[0]?.layout === 'combined-days' || (!!combinedGroup && combinedGroup.days.length >= 2 && combinedGroup.members.includes(itemId))
   const laterPage = pageIndex >= 1 && segPages[pageIndex] && isPhotoOnlyPage(segPages[pageIndex]) ? segPages[pageIndex] : null
   const laterPick = laterPage ? pageLayoutAt(layoutState, selSeg, pageIndex)?.layout ?? null : null
   const autoPage = (() => {
@@ -424,7 +427,15 @@ export function ItemEditorPanel({
         />
       )}
 
-      {selected && selectedSlot && (
+      {selected && selPage?.layout === 'combined-days' && (
+        <Section title="This photo" name="photo-caption">
+          <p className="text-xs" style={{ color: 'var(--text-secondary)' }} data-combined-photo-note>
+            This photo is on a combined page: it prints with its day's date and no caption. Choose the page's photos in Days on this page.
+          </p>
+        </Section>
+      )}
+
+      {selected && selectedSlot && selPage?.layout !== 'combined-days' && (
         <PhotoCaption
           slot={selectedSlot}
           photo={photoById.get(selected) ?? null}
@@ -435,7 +446,7 @@ export function ItemEditorPanel({
         />
       )}
 
-      {!isChapter && (
+      {!isChapter && selPage?.layout !== 'combined-days' && (
         <PageTools itemId={itemId} draft={draft} pages={pages} pagination={pagination} selectedId={selected} onOpenItem={onOpenItem} seg={selSeg} />
       )}
 
@@ -450,6 +461,7 @@ export function ItemEditorPanel({
           onSelect={onSelect}
           onDeleted={onDeleted}
           onUndoable={onUndoable}
+          combined={selPage?.layout === 'combined-days'}
         />
       )}
 
@@ -457,7 +469,7 @@ export function ItemEditorPanel({
         onCombined ? (
           <Section title="Layout" name="layout">
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }} data-combined-layout-note>
-              This day shares a combined page (Days on this page). Its own layout is kept for when the days are separated.
+              This day shares a combined page (Days on this page): its photos there follow the page's look, and its other photos print after it with automatic layouts. Its own layout is kept for when the days are separated.
             </p>
           </Section>
         ) : laterPage ? (

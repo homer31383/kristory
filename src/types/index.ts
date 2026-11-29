@@ -580,8 +580,16 @@ export type BookCustomAuthor = 'chris' | 'krista' | 'both' | 'none'
 export interface BookCombine {
   with: string[]
   overflow?: 'continue' | null
+  /**
+   * The photos on the combined page, picked by hand: each the day's item and
+   * its photo id (journal id or b:<book photo id>), printed in day order.
+   * Missing: automatic (each day's first photo). An empty list: no photos.
+   */
   photos?: { item: string; photo: string }[]
+  /** 'a' (missing, the default): the photo band on top; 'b': a row per day with its photo on the outer side (3 days at most). */
   layout?: string | null
+  /** The days' other photos: missing, on photo pages after the combined page; 'off', left off while the days are combined. */
+  rest?: 'off' | null
 }
 
 export interface BookItem {

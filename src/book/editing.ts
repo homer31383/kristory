@@ -4,6 +4,7 @@ import {
   EMPTY_SLOT_FLAG,
   SIZES_UNUSED_FLAG,
   cropFlag,
+  cropLimit,
   dpiFlag,
   hasEmptySpace,
   photoReadings,
@@ -112,11 +113,13 @@ export function itemFlags(book: Book, pagination: Pagination | null, itemId: str
   let crop: ItemFlag | null = null
   let lost = -1
   for (const page of pages) {
+    // A photo template picked by shape flags crops from a lower share (cropLimit()).
+    const limit = cropLimit(page)
     for (const r of photoReadings(book, page)) {
       if (r.dpi !== null) dpi = Math.min(dpi, r.dpi)
-      if (r.crop && r.crop.lost > lost) {
+      if (r.crop && r.crop.lost > limit && r.crop.lost > lost) {
         lost = r.crop.lost
-        crop = cropFlag(r.crop)
+        crop = cropFlag(r.crop, limit)
       }
     }
   }

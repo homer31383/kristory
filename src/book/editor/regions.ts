@@ -110,9 +110,11 @@ export function targetFor(
       : { view: 'note', kind: 'blank', title: null, page: page.number }
   }
   const owns = (id: string, photoId: string) => !!info(id)?.photoIds.includes(photoId)
+  // A photo opens its own item: on a combined page (051) a day's row may show a photo of the photo page that joins it.
+  const ownerOf = region.photoId ? page.itemIds.find((id) => owns(id, region.photoId!)) : undefined
   const itemId =
-    (region.itemId && page.itemIds.includes(region.itemId) && region.itemId) ||
-    (region.photoId && page.itemIds.find((id) => owns(id, region.photoId!))) ||
+    (region.itemId && page.itemIds.includes(region.itemId) && (!ownerOf || owns(region.itemId, region.photoId!)) && region.itemId) ||
+    ownerOf ||
     page.itemIds[0]
   const it = info(itemId)
   if (!it) return null

@@ -31,6 +31,7 @@ import TextDay from './TextDay'
 import Title from './Title'
 import TwoAuthors from './TwoAuthors'
 import TwoQuiet from './TwoQuiet'
+import CombinedDays from './CombinedDays'
 import WhiteMosaic from './WhiteMosaic'
 import { WhiteFive, WhiteSix } from './WhiteGrid'
 
@@ -42,8 +43,8 @@ const PAGE_COMPONENTS: Partial<Record<LayoutId, ComponentType<LayoutProps>>> = {
   opener: Opener,
   blank: Blank,
   'two-quiet': TwoQuiet,
-  // Combined days (051) stack like Two quiet days, for 2 to 4 days.
-  'combined-days': TwoQuiet,
+  // Combined days (051, Stage 2): the photo band, a row per day, or a page the text runs onto (combinedLook.ts).
+  'combined-days': CombinedDays,
   'text-day': TextDay,
   'photo-day': PhotoDay,
   'two-authors': TwoAuthors,

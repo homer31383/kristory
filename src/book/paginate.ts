@@ -1,5 +1,5 @@
 import { format, parse } from 'date-fns'
-import type { Book, BookItem, BookPhotoSlot } from '../types'
+import type { Book, BookCombine, BookItem, BookPhotoSlot } from '../types'
 import {
   DPI_HARD,
   DPI_SOFT,
@@ -10,12 +10,13 @@ import {
   chooseLayout,
   isEntryLayout,
   slotInches,
+  templatesFor,
   trimInches,
   type LayoutId,
 } from './catalog'
 import { tokensText, type Token } from './text'
 import { TYPE, authorMarks } from './tokens'
-import { CROP_HARD, CROP_SOFT, DEFAULT_FOCAL, clampZoom, cropLabel, cropReading, shownDpi, type CropReading } from './crop'
+import { CROP_HARD, CROP_SOFT, DEFAULT_FOCAL, clampZoom, cropLabel, cropReading, shownDpi, visibleRegion, type CropReading } from './crop'
 import {
   isPortrait,
   photoPixels,
@@ -25,15 +26,17 @@ import {
   type ItemSegment,
   type ItemView,
 } from './model'
-import { pageOf } from './photoPages'
+import { isPhotoPage, pageOf } from './photoPages'
 import { printedSeg, segCaption, segOf } from './breaks'
 import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
 import { applySizes, unusedSizes, type EmptySlots, type PageSizes } from './sizes'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
 import { cmpPos, inLeftOut, rangeAt, stopsOf, type TextPos } from './leftOutRanges'
-import { MAX_COMBINED_DAYS, runFrom, tripsInForce, type CombinedGroup } from './combine'
+import { apartGroup, runFrom, tripsInForce, type CombinedGroup, type CombinedPhoto } from './combine'
+import { bandCap, combinedRectsPx, lookOf, type CombinedLook } from './combinedLook'
 import { focalOf, type FaceBox } from './faceCrop'
+import { AUTO_CROP_LIMIT, bestTemplate, facesShow, type SlotScore } from './templateChoice'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -70,6 +73,8 @@ export interface PagePhoto {
    * focalOf()), and focalX and focalY are not used.
    */
   face?: FaceBox | null
+  /** On a combined page (051): the day the photo belongs to, printed as a chip on it ("Jul 17"). */
+  chip?: string
 }
 
 /** One day on a two-quiet page. */
@@ -81,8 +86,12 @@ export interface QuietHalf {
   dateLine?: string | null
   badges: AuthorKey[]
   blocks: PageBlock[]
-  /** Combined days (051): the day's text runs on from the page before ("continued" by its header). */
+  /** Combined days (051): the day's text runs on from the page before ("continued" after its weekday). */
   continued?: boolean
+  /** Combined days, style B: the day's photo (an index into the page's photos), printed beside its text. */
+  photo?: number
+  /** Combined days: a photo page that is a day of its own (no title, no words): no heading, only its photos. */
+  bare?: boolean
 }
 
 export interface BookPage {
@@ -112,6 +121,8 @@ export interface BookPage {
   milestone?: { title: string } | null
   trip?: BookTrip
   quiet?: QuietHalf[]
+  /** A combined page's look (051, combinedLook.ts): the photo band, a row per day, or a page the text runs onto. */
+  combo?: CombinedLook
   /**
    * Body type scale under 1 when the page was set slightly smaller so a
    * short overflow fits (never under TYPE.bodyMinSize).
@@ -119,6 +130,12 @@ export interface BookPage {
   textScale?: number
   /** True for blanks the paginator added for side rules or an even count. */
   auto?: boolean
+  /**
+   * A photo template picked automatically by shape (templateChoice.ts, with
+   * "Use the new templates automatically", 052): a photo cut by more than
+   * AUTO_CROP_LIMIT gets the crop flag (elsewhere CROP_SOFT).
+   */
+  autoTemplate?: boolean
   /** The item's segment this page belongs to (044, page breaks; 0 without breaks). */
   seg?: number
   /** The page's position within its segment, 0 based (per-page layouts key on it, 043). */
@@ -204,11 +221,38 @@ const LONG_TEXT_WORDS = 180
 const SECOND_AUTHOR_WORDS = 15
 const QUIET_MAX_WORDS = LAYOUTS['two-quiet'].textWords
 /**
- * Combined days (051), for estimates: the room each day's heading after the
- * first takes, in words (with textWords 280: about 207, 134 and 61 words for
- * 2, 3 and 4 days, as measured with the book fonts: 206, 132 and 60).
+ * Combined days (051), for estimates before the book fonts load: the words a
+ * page holds in all with one day, by look, and the room each day after the
+ * first takes (its heading and the rule), in words. Measured with the book
+ * fonts and the real fitter on 2026-11-29 (see combinedEstimate()).
  */
-const COMBINED_HEADING_WORDS = 73
+const COMBINED_EST: Record<string, { words: number; day: number }> = {
+  // Two or three days, no photos (measured, Safe margins: 1 day 323, 2 days 266; 3 days 282 on the A3 sizes).
+  a2: { words: 323, day: 57 },
+  a3: { words: 380, day: 55 },
+  // Four days in two columns: the rows share the room, so a day costs little (2 days 410, 4 days 372).
+  a4: { words: 400, day: 10 },
+  // With the band: two days 191 and 146, three days 240, 186 and 138.
+  a2p: { words: 191, day: 45 },
+  a3p: { words: 240, day: 51 },
+  // Four days, one band row (up to 3 photos): 282 for 2 days, 244 for 4; two band rows: 170 and 124.
+  a4p: { words: 260, day: 5 },
+  a4pp: { words: 180, day: 18 },
+  // Style B: 232, 196 and 150 for 1, 2 and 3 days.
+  b: { words: 236, day: 42 },
+  // A page the text runs onto: 323, 264 and 177.
+  cont: { words: 330, day: 72 },
+}
+
+/** The estimate's key for a combined page: its look, its day count, and whether it has a band (and two band rows). */
+function combinedEstimate(page: BookPage): { words: number; day: number } {
+  const look = page.combo ?? { style: 'a', days: page.quiet?.length ?? 2 }
+  if (look.style === 'cont') return COMBINED_EST.cont
+  if (look.style === 'b') return COMBINED_EST.b
+  const d = Math.min(4, Math.max(2, look.days))
+  const n = page.photos.length
+  return COMBINED_EST[`a${d}${n === 0 ? '' : d === 4 && n === 4 ? 'pp' : 'p'}`]
+}
 /** Combined days (051): a day is not started at the foot of a page with room for fewer words than this. */
 const COMBINED_MIN_START_WORDS = 12
 /** An overflow this short is pulled back onto its page with smaller type. */
@@ -229,7 +273,8 @@ function estimateFit(page: BookPage): number {
   const scale = page.textScale ?? 1
   // Combined days (051): the page's words in all, less a few lines for each day's heading after the first.
   if (page.layout === 'combined-days') {
-    const cap = Math.floor(LAYOUTS['combined-days'].textWords / (scale * scale)) - COMBINED_HEADING_WORDS * ((page.quiet?.length ?? 1) - 1)
+    const est = combinedEstimate(page)
+    const cap = Math.floor(est.words / (scale * scale)) - est.day * ((page.quiet?.length ?? 1) - 1)
     return Math.max(0, Math.min(total, cap))
   }
   if (page.quiet) return page.quiet.every((q) => blockWords(q.blocks) <= QUIET_MAX_WORDS) ? total : 0
@@ -441,6 +486,14 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // The title of the last custom chapter divider, used as the folio label after it.
   let customChapter: string | null = null
 
+  // A photo template for these photos (2 or more; the first 6 print): the one that crops them least where they print (templateChoice.ts).
+  const templateFor = (v: ItemView, photos: BookPhoto[]): LayoutId => {
+    const k = Math.min(photos.length, MAX_PAGE_PHOTOS)
+    const placed = photos.slice(0, k).map((p) => slotFor(v, p, bookTimes))
+    const side = nextSide()
+    return bestTemplate(templatesFor(k, placed.filter((p) => isPortrait(p.photo)).length), (layout) => slotScores(book, layout, placed, side, edge))
+  }
+
   // Photo pages of up to `max` photos (layouts chosen as for any page); `full` forces one full photo.
   const photoPages = (photos: BookPhoto[], v: ItemView, base: PageBase, badges: AuthorKey[], grids: boolean, full: boolean) => {
     // A photo page whose photos are all marked `out` is left out (050).
@@ -449,19 +502,23 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     while (rest.length > 0) {
       // Up to 6 photos a page when placed by hand or with the photo templates on (052), else 4 as before.
       const chunk = rest.slice(0, grids || fresh ? MAX_PAGE_PHOTOS : 4)
+      const shaped = !(full && rest.length === 1) && fresh && chunk.length >= 2
       const next: LayoutId =
         full && rest.length === 1
           ? 'full-bleed'
-          : chooseLayout(
-              { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false, grids, fresh },
-              lastLayout(),
-            )
+          : shaped
+            ? templateFor(v, chunk)
+            : chooseLayout(
+                { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false, grids, fresh },
+                lastLayout(),
+              )
       const n = LAYOUTS[next].slots.length
       const more = rest.slice(0, n)
       ;(more.length > 0 && more.every((p) => out.has(p.id)) ? pushOut : push)({
         ...base,
         kind: 'continued',
         layout: next,
+        ...(shaped ? { autoTemplate: true } : {}),
         photoIds: more.map((p) => p.id),
         photos: more.map((p) => slotFor(v, p, bookTimes)),
         blocks: [],
@@ -537,21 +594,25 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       const words = remainingCount(cursor)
       const override = k === 0 && isEntryLayout(firstPick) ? (firstPick as LayoutId) : null
       const fullFirst = k === 0 && !!firstGroup?.full && part.photos.length === 1 && words === 0
+      // With the photo templates on (052): a page of 2 or more photos and no words gets the template that crops them least.
+      const shaped = !override && !fullFirst && fresh && words === 0 && part.photos.length >= 2 && !(first && k === 0 && v.milestone)
       const layout: LayoutId =
         override ??
         (fullFirst
           ? 'full-bleed'
-          : chooseLayout(
-              {
-                photoCount: part.photos.length,
-                portraitCount: part.photos.filter(isPortrait).length,
-                words,
-                milestone: first && k === 0 && !!v.milestone,
-                grids: byHand,
-                fresh,
-              },
-              lastLayout(),
-            ))
+          : shaped
+            ? templateFor(v, part.photos)
+            : chooseLayout(
+                {
+                  photoCount: part.photos.length,
+                  portraitCount: part.photos.filter(isPortrait).length,
+                  words,
+                  milestone: first && k === 0 && !!v.milestone,
+                  grids: byHand,
+                  fresh,
+                },
+                lastLayout(),
+              ))
       const def = LAYOUTS[layout]
       const placed = part.photos.slice(0, def.slots.length)
       const rest = part.photos.slice(def.slots.length)
@@ -572,6 +633,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         quote: def.text === 'quote' ? caption || firstSentence(tokensText(remainingBlocks(cursor)[0]?.tokens ?? [])) : null,
         dropCap: layout === 'text-day' && k === 0 && first,
         milestone: first && k === 0 && v.milestone ? { title: v.milestone.title } : null,
+        ...(shaped ? { autoTemplate: true } : {}),
       })
       const firstStart = posOf(cursor)
       if (def.text === 'body' && firstPage.blocks.length) fillBody(firstPage, cursor, false, capOf(cursor))
@@ -658,7 +720,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       .filter((b) => b.tokens.length > 0)
     return { blocks, bi: 0, wi: 0 }
   }
-  const halfOf = (v: ItemView, blocks: PageBlock[], continued: boolean): QuietHalf => ({
+  const halfOf = (v: ItemView, blocks: PageBlock[], continued: boolean, bare = false): QuietHalf => ({
     itemId: v.item.id,
     entryDate: printedDate(v) ?? '',
     heading: v.custom ? v.item.custom_title?.trim() || null : v.heading.title,
@@ -666,32 +728,127 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     badges: badgesFor(blocks, v.authors),
     blocks,
     ...(continued ? { continued: true } : {}),
+    ...(bare ? { bare: true } : {}),
   })
+  // A day's photos that can go on its combined page: its printed photos before any page break (044), none on a left-out photo page (050).
+  type Pooled = { v: ItemView; photo: BookPhoto }
+  const poolOf = (unit: ItemView[]): Pooled[] =>
+    unit.flatMap((m) => m.photos.filter((p) => !p.slot.out && printedSeg(segOf(p.slot), m.breaks) === 0).map((p) => ({ v: m, photo: p.photo })))
+  const pickOf = (q: Pooled): CombinedPhoto => ({ item: q.v.item.id, photo: q.photo.id })
+  // The photos on the combined page, per day, in the days' order: those picked by hand that are still there, else
+  // automatic (style A: each day's first photo, then another of each day's, until the band holds one photo a day; style
+  // B: each day's first photo). After its first photo a day gives the one whose shape suits the band's slots best (the
+  // least cropped; ties in the day's order), so a wide band does not take a portrait while a landscape is free.
+  const pagePhotosFor = (pools: Pooled[][], c: BookCombine, look: 'a' | 'b', cap: number): { per: Pooled[][]; auto: boolean } => {
+    const manual = c.photos
+    if (manual) {
+      if (manual.length === 0) return { per: pools.map(() => []), auto: false }
+      const has = (q: Pooled) => manual.some((m) => m.item === q.v.item.id && m.photo === q.photo.id)
+      const picked = pools.map((pool) => pool.filter(has))
+      if (picked.some((l) => l.length > 0)) {
+        let left = cap
+        const per = picked.map((l) => {
+          const kept = l.slice(0, look === 'b' ? 1 : Math.max(0, left))
+          left -= kept.length
+          return kept
+        })
+        return { per, auto: false }
+      }
+    }
+    if (look === 'b') return { per: pools.map((pool) => pool.slice(0, 1)), auto: true }
+    const target = Math.min(cap, pools.length)
+    const slots = combinedRectsPx({ style: 'a', days: pools.length }, target, 'left')
+    const slotRatio = slots.length ? slots.reduce((n, r) => n + r.w / r.h, 0) / slots.length : 1
+    const misfit = (q: Pooled) => {
+      const px = photoPixels(q.photo)
+      return px && px.w > 0 && px.h > 0 ? Math.abs(Math.log(px.w / px.h / slotRatio)) : 0
+    }
+    const per: Pooled[][] = pools.map(() => [])
+    const left = pools.map((pool) => [...pool])
+    let count = 0
+    for (let r = 0; count < target && left.some((l) => l.length > 0); r++) {
+      left.forEach((l, k) => {
+        if (count >= target || l.length === 0) return
+        let at = 0
+        if (r > 0) l.forEach((q, i) => (misfit(q) < misfit(l[at]) - 1e-9 ? (at = i) : null))
+        per[k].push(l[at])
+        l.splice(at, 1)
+        count++
+      })
+    }
+    // A day's photos print in the day's order.
+    per.forEach((list, k) => list.sort((a, b) => pools[k].indexOf(a) - pools[k].indexOf(b)))
+    return { per, auto: true }
+  }
   // The pages a run of days prints on, not yet pushed: everything on one page when it fits (a short leftover at a
-  // smaller size, as on any page), else whole days while they fit and as much of the next as fits, the rest on more pages.
-  const layoutCombined = (run: ItemView[]): BookPage[] => {
-    const days = run.map((v) => ({ v, cursor: dayCursor(v), started: false }))
-    const chapter = chapterLabel(run[0], customChapter)
-    const make = (halves: QuietHalf[], first: boolean, scale?: number): BookPage =>
-      draft({
+  // smaller size, as on any page), else whole days while they fit and as much of the next as fits, the rest on more pages
+  // (no photos, "continued" by a day that runs on). The photos are on the first page only.
+  const layoutCombined = (units: ItemView[][], c: BookCombine) => {
+    const look = lookOf(c.layout, units.length)
+    const cap = bandCap(units.length, look)
+    const pools = units.map(poolOf)
+    const { per, auto } = pagePhotosFor(pools, c, look, cap)
+    const chipFor = (key: ItemView): string | undefined => {
+      const d = printedDate(key)
+      return d ? format(parse(d, 'yyyy-MM-dd', new Date()), 'MMM d') : undefined
+    }
+    // A photo on the combined page prints with its day's chip and no caption.
+    const onPage = (q: Pooled, key: ItemView): PagePhoto => {
+      const { caption: _caption, ...rest } = slotFor(q.v, q.photo, bookTimes)
+      void _caption
+      const chip = chipFor(key)
+      return { ...rest, ...(chip ? { chip } : {}) }
+    }
+    const perPhotos = per.map((list, k) => list.map((q) => onPage(q, units[k][0])))
+    const keyIds = units.map((u) => u[0].item.id)
+    const members = units.flat().map((v) => v.item.id)
+    const owner = new Map(per.flat().map((q) => [q.photo.id, q.v.item.id]))
+    const days = units.map((u) => ({ v: u[0], cursor: dayCursor(u[0]), started: false, bare: u[0].custom && isPhotoPage(u[0].item) }))
+    const chapter = chapterLabel(units[0][0], customChapter)
+    const make = (halves: QuietHalf[], first: boolean, scale?: number): BookPage => {
+      const photos: PagePhoto[] = []
+      let quiet = halves
+      let combo: CombinedLook
+      if (!first) combo = { style: 'cont', days: units.length }
+      else if (look === 'a') {
+        photos.push(...perPhotos.flat())
+        combo = { style: 'a', days: units.length }
+      } else {
+        const rows: number[] = []
+        quiet = halves.map((h, row) => {
+          const p = perPhotos[keyIds.indexOf(h.itemId)]?.[0]
+          if (!p) return h
+          rows.push(row)
+          photos.push(p)
+          return { ...h, photo: photos.length - 1 }
+        })
+        combo = { style: 'b', days: units.length, rows }
+      }
+      return draft({
         kind: first ? 'entry' : 'continued',
         layout: 'combined-days',
-        itemIds: halves.map((h) => h.itemId),
-        photoIds: [],
-        photos: [],
+        // The first page: every item whose text or photos are on it (a photo page that joins a day, by its photos).
+        itemIds: first ? members.filter((id) => quiet.some((h) => h.itemId === id) || photos.some((p) => owner.get(p.photo.id) === id)) : quiet.map((h) => h.itemId),
+        photoIds: photos.map((p) => p.photo.id),
+        photos,
         blocks: [],
         badges: [],
         facts: [],
         chapter,
-        quiet: halves,
+        quiet,
+        combo,
         ...(scale ? { textScale: scale } : {}),
       })
+    }
     const out: BookPage[] = []
     let k = 0
     let guard = 0
     while (k < days.length && guard++ < 200) {
       const first = out.length === 0
-      const all = days.slice(k).map((d) => halfOf(d.v, remainingBlocks(d.cursor), d.started))
+      // A photo page that is a day of its own has only its photos, which are on the first page.
+      while (!first && k < days.length && days[k].bare) k++
+      if (k >= days.length) break
+      const all = days.slice(k).filter((d) => first || !d.bare).map((d) => halfOf(d.v, remainingBlocks(d.cursor), d.started, d.bare))
       const total = blockWords(all.flatMap((h) => h.blocks))
       const whole = make(all, first)
       const n = fitWords(whole)
@@ -710,11 +867,12 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       let placed = 0
       for (; k < days.length; k++) {
         const d = days[k]
+        if (!first && d.bare) continue
         const rest = remainingBlocks(d.cursor)
         const want = blockWords(rest)
-        const room = fitWords(make([...halves, halfOf(d.v, rest, d.started)], first)) - placed
+        const room = fitWords(make([...halves, halfOf(d.v, rest, d.started, d.bare)], first)) - placed
         if (room >= want) {
-          halves.push(halfOf(d.v, take(d.cursor, want), d.started))
+          halves.push(halfOf(d.v, take(d.cursor, want), d.started, d.bare))
           d.started = true
           placed += want
           continue
@@ -728,8 +886,18 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       }
       out.push(make(halves, first))
     }
-    return out
+    // What the first page holds: its photos, by the day's item each belongs to.
+    const firstPage = out[0]
+    const shown: CombinedPhoto[] = (firstPage?.photos ?? []).map((p) => ({ item: owner.get(p.photo.id) ?? keyIds[0], photo: p.photo.id }))
+    return { pages: out, look, cap, auto, shown, pools: units.map((u, j) => ({ day: u[0].item.id, photos: pools[j].map(pickOf) })) }
   }
+  const baseOf = (v: ItemView): PageBase => ({
+    itemIds: [v.item.id],
+    entryDate: printedDate(v),
+    chapter: chapterLabel(v, customChapter),
+    heading: v.custom ? v.item.custom_title?.trim() || null : v.heading.title,
+    dateLine: v.custom ? null : v.heading.dateLine,
+  })
   // A combined day's left-out text (050) stays out: laid out on left-out pages of its own after the combined page,
   // one run of pages per range, so the Left out area lists them and Add back puts the text back on the combined page.
   const leftOutOfDay = (v: ItemView) => {
@@ -747,13 +915,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         ranges.set(r.index, list)
       }
     }
-    const base: PageBase = {
-      itemIds: [v.item.id],
-      entryDate: printedDate(v),
-      chapter: chapterLabel(v, customChapter),
-      heading: v.custom ? v.item.custom_title?.trim() || null : v.heading.title,
-      dateLine: v.custom ? null : v.heading.dateLine,
-    }
+    const base = baseOf(v)
     for (const blocks of ranges.values()) {
       const cursor: Cursor = { blocks, bi: 0, wi: 0 }
       let guard = 0
@@ -765,39 +927,66 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       }
     }
   }
-  // Places the group led by included[i], when it has one: returns how many days it took (0 or 1: none, place as usual).
+  // Places the group led by included[i], when it has one: returns how many items it took (0 or 1: none, place as usual).
   const combineAt = (i: number): number => {
     const lead = included[i]
-    const listed = lead.item.combine?.with ?? []
-    if (listed.length === 0) return 0
-    const run = runFrom(included, i, sameTrip).slice(0, MAX_COMBINED_DAYS)
-    const ids = run.map((v) => v.item.id)
-    const record: CombinedGroup = { lead: lead.item.id, days: ids, apart: listed.filter((id) => !ids.includes(id)), pages: 0, overflow: false, fitsFirst: null }
+    const c = lead.item.combine
+    const listed = c?.with ?? []
+    if (!c || listed.length === 0) return 0
+    const run = runFrom(included, i, sameTrip)
+    const members = run.flat().map((v) => v.item.id)
+    const record = apartGroup(
+      lead.item.id,
+      listed.filter((id) => !members.includes(id)),
+      run.map((u) => u[0].item.id),
+    )
+    record.members = members
     combined.set(lead.item.id, record)
     if (run.length < 2) return 1
-    const list = layoutCombined(run)
-    record.pages = list.length
-    record.overflow = list.length > 1
+    const laid = layoutCombined(run, c)
+    record.pages = laid.pages.length
+    record.overflow = laid.pages.length > 1
+    record.look = laid.look
+    record.photos = laid.shown
+    record.pools = laid.pools
+    record.cap = laid.cap
+    record.auto = laid.auto
+    record.rest = c.rest === 'off' ? 'off' : 'page'
     if (record.overflow) {
       for (let k = run.length - 1; k >= 2; k--) {
-        if (layoutCombined(run.slice(0, k)).length === 1) {
+        if (layoutCombined(run.slice(0, k), c).pages.length === 1) {
           record.fitsFirst = k
           break
         }
       }
     }
-    for (const p of list) push(p)
-    for (const v of run) leftOutOfDay(v)
+    for (const p of laid.pages) push(p)
+    // The days' other photos (before any page break) follow on photo pages, by the item each belongs to, unless they
+    // are left off while the days are combined; a left-out photo page (050) stays left out either way.
+    const shownKeys = new Set(laid.shown.map((p) => `${p.item}|${p.photo}`))
+    let restCount = 0
+    for (const m of run.flat()) {
+      const list = m.photos.filter((p) => printedSeg(segOf(p.slot), m.breaks) === 0 && !shownKeys.has(`${m.item.id}|${p.photo.id}`))
+      restCount += list.filter((p) => !p.slot.out).length
+      const after = record.rest === 'off' ? list.filter((p) => p.slot.out) : list
+      if (after.length === 0) continue
+      const badges = badgesFor([], m.authors)
+      if (after.some((p) => p.slot.page != null)) {
+        for (const g of photoGroupsOf(after, 0)) if (g.photos.length) photoPages(g.photos, m, baseOf(m), badges, true, g.full)
+      } else photoPages(after.map((p) => p.photo), m, baseOf(m), badges, false, false)
+    }
+    record.restCount = restCount
+    for (const u of run) leftOutOfDay(u[0])
     // The last day's text after its first page break follows on its own pages.
-    const last = run[run.length - 1]
+    const last = run[run.length - 1][0]
     if (last.segments.length > 1) placeEntry(last, 1)
     // The days' own layouts are kept, unused while they are combined: none is paused.
-    for (const v of run) {
+    for (const v of run.flat()) {
       if (layoutsByItem.has(v.item.id)) continue
       const count = pagesByItem.get(v.item.id)?.length ?? 0
       layoutsByItem.set(v.item.id, { count, counts: { 0: count }, applied: [], paused: [] })
     }
-    return run.length
+    return members.length
   }
 
   push({ kind: 'title', layout: 'title', itemIds: [], photoIds: [], photos: [], blocks: [], badges: [], facts: [], chapter: '' })
@@ -939,7 +1128,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // Groups whose lead does not print, or prints inside another group: their days print on their own.
   for (const v of views) {
     const listed = v.item.combine?.with ?? []
-    if (listed.length > 0 && !combined.has(v.item.id)) combined.set(v.item.id, { lead: v.item.id, days: [], apart: [...listed], pages: 0, overflow: false, fitsFirst: null })
+    if (listed.length > 0 && !combined.has(v.item.id)) combined.set(v.item.id, apartGroup(v.item.id, [...listed]))
   }
 
   // Photo sizes (049): applied after the pages are laid out, as crops are, so they never change the words on a page.
@@ -1103,15 +1292,50 @@ export function photoReadings(book: Book, page: BookPage): PhotoReading[] {
   })
 }
 
+/**
+ * How each photo would print in a layout's slots, for the automatic choice
+ * of a photo template (templateChoice.ts): the share it loses where it
+ * prints (as the crop flag reads it, centered on its faces when it has
+ * them) and whether the crop cuts into its faces.
+ */
+export function slotScores(book: Book, layout: LayoutId, photos: PagePhoto[], side: 'left' | 'right', edge: EdgeSafety): SlotScore[] {
+  const page: BookPage = {
+    number: 0,
+    side,
+    kind: 'continued',
+    layout,
+    itemIds: [],
+    photoIds: photos.map((p) => p.photo.id),
+    photos,
+    blocks: [],
+    badges: [],
+    facts: [],
+    chapter: '',
+    edge,
+  }
+  return photos.map((p, i) => {
+    const px = photoPixels(p.photo)
+    const inches = printedSlotInches(book, page, i)
+    if (!px || !inches) return { lost: 0, facesCut: false }
+    const f = focalOf(p, inches.w, inches.h)
+    const lost = cropReading(px, inches, f.focalX, f.focalY, p.zoom).lost
+    const facesCut = !!p.face && !facesShow(p.face, visibleRegion(px, inches, f.focalX, f.focalY, p.zoom))
+    return { lost, facesCut }
+  })
+}
+
+/** The share of a photo the crop flag starts at on this page: AUTO_CROP_LIMIT on a photo template picked by shape, else CROP_SOFT. */
+export const cropLimit = (page: Pick<BookPage, 'autoTemplate'> | null | undefined): number => (page?.autoTemplate ? AUTO_CROP_LIMIT : CROP_SOFT)
+
 /** The low-DPI flag for a DPI, or null when it prints well. */
 export function dpiFlag(dpi: number): ItemFlag | null {
   if (dpi >= DPI_SOFT) return null
   return { kind: 'low-dpi', severity: dpi < DPI_HARD ? 'hard' : 'soft', label: `${Math.round(dpi)} DPI` }
 }
 
-/** The crop-loss flag for a reading, or null when little is cut off. */
-export function cropFlag(r: CropReading): ItemFlag | null {
-  if (r.lost <= CROP_SOFT) return null
+/** The crop-loss flag for a reading, or null when little is cut off (`limit`: cropLimit() of its page). */
+export function cropFlag(r: CropReading, limit: number = CROP_SOFT): ItemFlag | null {
+  if (r.lost <= limit) return null
   return { kind: 'crop-loss', severity: r.lost > CROP_HARD ? 'hard' : 'soft', label: cropLabel(r) }
 }
 
@@ -1131,14 +1355,22 @@ function flagItems(
   const cut = new Set<string>()
   // The smallest short side each item's photos print at (a page shared by two items counts for both).
   const smallest = new Map<string, number>()
+  // A photo's readings count for its own item on a page several items share (combined days with photos), else for the page's items.
+  const own = new Map(views.map((v) => [v.item.id, new Set(v.photos.map((p) => p.photo.id))]))
+  const owners = (page: BookPage, photoId: string): string[] =>
+    page.itemIds.length > 1 ? page.itemIds.filter((id) => own.get(id)?.has(photoId)).slice(0, 1) : page.itemIds
   for (const page of pages) {
-    if (cutCaptions(page, measured).length > 0) for (const itemId of page.itemIds) cut.add(itemId)
-    const least = smallestPrinted([page])
-    if (least < Infinity) for (const itemId of page.itemIds) smallest.set(itemId, Math.min(smallest.get(itemId) ?? Infinity, least))
+    for (const i of cutCaptions(page, measured)) for (const itemId of owners(page, page.photos[i].photo.id)) cut.add(itemId)
+    page.photos.forEach((p, i) => {
+      const px = printedShortPx(page, i)
+      if (px !== null) for (const itemId of owners(page, p.photo.id)) smallest.set(itemId, Math.min(smallest.get(itemId) ?? Infinity, px))
+    })
+    // A photo template picked by shape flags crops from AUTO_CROP_LIMIT (templateChoice.ts), every other page from CROP_SOFT.
+    const limit = cropLimit(page)
     for (const r of photoReadings(book, page)) {
-      for (const itemId of page.itemIds) {
+      for (const itemId of owners(page, r.photoId)) {
         if (r.dpi !== null) minDpi.set(itemId, Math.min(minDpi.get(itemId) ?? Infinity, r.dpi))
-        if (r.crop && r.crop.lost > (worstCrop.get(itemId)?.lost ?? -1)) worstCrop.set(itemId, r.crop)
+        if (r.crop && r.crop.lost > limit && r.crop.lost > (worstCrop.get(itemId)?.lost ?? -1)) worstCrop.set(itemId, r.crop)
       }
     }
   }
@@ -1168,8 +1400,9 @@ function flagItems(
     const dpi = minDpi.get(v.item.id)
     const dpiF = dpi !== undefined ? dpiFlag(dpi) : null
     if (dpiF) flags.push(dpiF)
+    // Only readings over their page's limit are kept.
     const crop = worstCrop.get(v.item.id)
-    const cropF = crop ? cropFlag(crop) : null
+    const cropF = crop ? cropFlag(crop, 0) : null
     if (cropF) flags.push(cropF)
     const least = smallest.get(v.item.id)
     const smallF = least !== undefined ? smallFlag(least) : null
@@ -1225,7 +1458,7 @@ export function photoFlagsByItem(
       if (!itemId) continue
       const dpi = r.dpi !== null ? dpiFlag(r.dpi) : null
       if (dpi) add(itemId, r.photoId, dpi)
-      const crop = r.crop ? cropFlag(r.crop) : null
+      const crop = r.crop ? cropFlag(r.crop, cropLimit(page)) : null
       if (crop) add(itemId, r.photoId, crop)
       const px = printedShortPx(page, r.index)
       const small = px !== null ? smallFlag(px) : null

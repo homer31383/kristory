@@ -459,7 +459,9 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             return { from: end(r.from), to: end(r.to) }
           }),
           // 051: combined days, on the group's first day: the days after it on the same page (by their place in the book,
-          // as items have no id here), and whether the text runs on by choice.
+          // as items have no id here), and whether the text runs on by choice. Stage 2 (2026-11-29): the look ('b': a row
+          // per day), the photos picked by hand for the page (each with its day's place and its storage path; none:
+          // automatic) and where the days' other photos go ('off': left off while combined).
           combine: i.combine
             ? {
                 days: ((i.combine.with ?? []) as string[]).map((id) => {
@@ -467,6 +469,17 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
                   return d ? { sort_key: d.sort_key, entry_date: d.entry_id ? entryDateById.get(d.entry_id) ?? null : null, custom_title: d.custom_title ?? null } : null
                 }),
                 overflow: i.combine.overflow ?? null,
+                layout: i.combine.layout ?? null,
+                photos: Array.isArray(i.combine.photos)
+                  ? (i.combine.photos as { item: string; photo: string }[]).map((c) => {
+                      const d = raw.bookItems.find((x: { id: string }) => x.id === c.item)
+                      return {
+                        day: d ? { sort_key: d.sort_key, entry_date: d.entry_id ? entryDateById.get(d.entry_id) ?? null : null, custom_title: d.custom_title ?? null } : null,
+                        storage_path: (c.photo.startsWith('b:') ? bookPhotoPathById.get(c.photo.slice(2)) : photoPathById.get(c.photo)) ?? null,
+                      }
+                    })
+                  : null,
+                rest: i.combine.rest ?? null,
               }
             : null,
           // 049: photo sizes picked by hand, per page (the page's photos in slot order and its layout).

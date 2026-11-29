@@ -387,13 +387,22 @@ export function leftOutChanges(from: BookLeftOut[] | null | undefined, to: BookL
 
 /**
  * Combined days (051) from `from` to `to` on a group's first day, in words:
- * what Revert undoes ("Days combined", "Days separated", "Combined days changed").
+ * what Revert undoes ("Days combined", "Days separated", "Combined days
+ * changed"; with only the photos, the look or the other photos' choice
+ * changed: "Combined page photos changed", "Combined page look changed",
+ * "Other photos changed").
  */
 export function combineChanges(from: BookItem['combine'] | null | undefined, to: BookItem['combine'] | null | undefined): string | null {
   if (sameValue(from, to)) return null
   if (!from) return 'Days combined'
   if (!to) return 'Days separated'
-  return 'Combined days changed'
+  const days = (c: NonNullable<BookItem['combine']>) => ({ with: c.with ?? [], overflow: c.overflow ?? null })
+  if (!sameValue(days(from), days(to))) return 'Combined days changed'
+  const parts: string[] = []
+  if (!sameValue(from.photos ?? null, to.photos ?? null)) parts.push('Combined page photos changed')
+  if ((from.layout ?? null) !== (to.layout ?? null)) parts.push('Combined page look changed')
+  if ((from.rest ?? null) !== (to.rest ?? null)) parts.push('Other photos changed')
+  return parts.length ? parts.join(', ') : 'Combined days changed'
 }
 
 /** How the photos differ from `from` to `to`, in words: added, removed, moved, taken off the page or put back, crops, captions, times, bleed marks. */

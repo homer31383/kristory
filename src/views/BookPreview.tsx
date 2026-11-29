@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { format, parse } from 'date-fns'
+import { groupOf } from '../book/combine'
 import { useBookPagination } from '../hooks/useBookPagination'
 import { useBookItemsRealtime, useUpdateBook } from '../hooks/useBooks'
 import { BookCoverView, BookDefs, BookPageView, type CoverStyle } from '../book/layouts'
@@ -465,11 +466,15 @@ export default function BookPreview() {
     (editItem?.kind === 'custom' && draft.current?.custom_title?.trim()) ||
     (editDay ? format(parse(editDay, 'yyyy-MM-dd', new Date()), 'EEE, MMM d, yyyy') : editItem?.kind === 'custom' ? 'Custom page' : 'Entry')
   const editPages = editingId ? pagination?.pagesByItem.get(editingId) ?? [] : []
-  const siblings = editPages.length ? (pages[editPages[0] - 1]?.itemIds ?? []) : []
-  // The items on the edited page: Entry 1 and 2 on a Two quiet days page, Day 1 to 4 on a combined page (051).
+  const sibPage = editPages.length ? pages[editPages[0] - 1] : undefined
+  const siblings = sibPage?.itemIds ?? []
+  // The items on the edited page: Entry 1 and 2 on a Two quiet days page, Day 1 to 4 on a combined page (051, numbered
+  // by the group's days, so a day whose text starts on the next page keeps its number), where a photo page that joins
+  // a day is "Photos".
+  const dayIds = sibPage?.layout === 'combined-days' ? (groupOf(pagination?.combined, siblings[0] ?? '')?.days ?? (sibPage.quiet ?? []).map((h) => h.itemId)) : null
   const siblingButtons = siblings.map((id, k) => (
     <button key={id} onClick={() => open(id)} className="px-2 py-1 rounded-lg border text-[11px] cursor-pointer" style={{ borderColor: id === editingId ? 'var(--accent)' : 'var(--border-card)' }}>
-      {pages[editPages[0] - 1]?.layout === 'combined-days' ? 'Day' : 'Entry'} {k + 1}
+      {dayIds ? (dayIds.includes(id) ? `Day ${dayIds.indexOf(id) + 1}` : 'Photos') : `Entry ${k + 1}`}
     </button>
   ))
 

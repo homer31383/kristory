@@ -2,6 +2,7 @@ import type { BookPhotoSlot } from '../types'
 import { LAYOUTS, PAGE_WIDTH_PX, type LayoutId, type SlotRect } from './catalog'
 import { LABEL_INSET_PX } from './captions'
 import { sizedRects, type PageSizes } from './sizes'
+import { combinedRectsPx, type CombinedLook } from './combinedLook'
 
 /**
  * Edge safety (book_books.edge_safety, 048): how close photos, text and
@@ -183,10 +184,18 @@ export interface EdgePage {
   photos: { bleed?: boolean }[]
   /** Photo sizes picked by hand, resolved (sizes.ts); missing or null: as designed. */
   sizes?: PageSizes | null
+  /** A combined page's look (051, combinedLook.ts): its photos are placed by it, not by the catalog. */
+  combo?: CombinedLook | null
 }
+
+/** A combined page's photos (combinedLook.ts), or null for any other page. */
+const comboRects = (page: EdgePage): RectPx[] | null =>
+  page.layout === 'combined-days' && page.combo ? combinedRectsPx(page.combo, page.photos.length, page.side) : null
 
 /** Every slot of the page's layout where it prints as designed (Edge safety, side, bleed marks), before photo sizes. */
 export function designRectsPx(page: EdgePage): RectPx[] {
+  const combo = comboRects(page)
+  if (combo) return combo
   const n = LAYOUTS[page.layout]?.slots.length ?? 0
   const edge = edgeSafety(page.edge)
   return Array.from({ length: n }, (_, i) => photoRectPx(page.layout, i, page.side, edge, !!page.photos[i]?.bleed) ?? { x: 0, y: 0, w: 0, h: 0 })
@@ -194,6 +203,8 @@ export function designRectsPx(page: EdgePage): RectPx[] {
 
 /** Where the photo in slot `index` of this page prints, in px: as designed, or with the page's photo sizes. */
 export function pagePhotoPx(page: EdgePage, index: number): RectPx {
+  const combo = comboRects(page)
+  if (combo) return combo[index] ?? { x: 0, y: 0, w: 0, h: 0 }
   if (page.sizes) {
     const sized = sizedRects(page.layout, designRectsPx(page), page.sizes)
     if (sized?.[index]) return sized[index]
@@ -206,6 +217,11 @@ export function pagePhotoPx(page: EdgePage, index: number): RectPx {
 
 /** The same as a fraction of the page, or null for a slot the layout does not have. */
 export function pageSlot(page: EdgePage, index: number): SlotRect | null {
+  const combo = comboRects(page)
+  if (combo) {
+    const r = combo[index]
+    return r ? { x: r.x / P, y: r.y / P, w: r.w / P, h: r.h / P } : null
+  }
   if (page.sizes && LAYOUTS[page.layout]?.slots[index]) {
     const r = pagePhotoPx(page, index)
     return { x: r.x / P, y: r.y / P, w: r.w / P, h: r.h / P }

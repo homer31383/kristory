@@ -9,7 +9,7 @@ import { cropOf, type Size } from '../book/crop'
 import { FlagChip } from '../book/components'
 import { SlotThumb } from '../book/ScaledPage'
 import { pageSlotInches } from '../book/editing'
-import { cropFlag, dpiFlag, photoReadings, type BookPage, type ItemFlag } from '../book/paginate'
+import { cropFlag, cropLimit, dpiFlag, photoReadings, type BookPage, type ItemFlag } from '../book/paginate'
 import type { BookPhoto } from '../book/model'
 import { previewEditUrl } from '../book/editor/url'
 
@@ -51,7 +51,7 @@ export default function BookCrops() {
         const slotIn = pageSlotInches(book, page, index)
         if (!itemId || !slotIn) return
         const r = readings[index]
-        const flags = [r?.dpi != null ? dpiFlag(r.dpi) : null, r?.crop ? cropFlag(r.crop) : null].filter((f): f is ItemFlag => !!f)
+        const flags = [r?.dpi != null ? dpiFlag(r.dpi) : null, r?.crop ? cropFlag(r.crop, cropLimit(page)) : null].filter((f): f is ItemFlag => !!f)
         const rank = flags.some((f) => f.severity === 'hard') ? 0 : flags.length ? 1 : 2
         out.push({ key: `${itemId}:${p.photo.id}`, page, index, itemId, photo: p.photo, slotIn, flags, rank })
       })

@@ -37,6 +37,7 @@ export function RemovePhoto({
   onSelect,
   onDeleted,
   onUndoable,
+  combined = false,
 }: {
   itemId: string
   draft: ItemDraft
@@ -51,6 +52,8 @@ export function RemovePhoto({
   /** This item was deleted (a photo page whose last photo went out). */
   onDeleted: () => void
   onUndoable: (undo: PanelUndo) => void
+  /** The photo is on a combined page (051): no Next page (the page's photos are chosen in Days on this page). */
+  combined?: boolean
 }) {
   const queryClient = useQueryClient()
   const { user } = useUser()
@@ -63,8 +66,9 @@ export function RemovePhoto({
   const page = pages.find((p) => p.photoIds.includes(selectedId)) ?? null
   const photoPage = isPhotoPage({ ...saved, ...current })
   const book = isBookPhotoId(selectedId)
+  const choices = combined ? CHOICES.filter((c) => c.dest !== 'next') : CHOICES
   const results = new Map<RemoveDest, RemoveResult>(
-    CHOICES.map((c) => [c.dest, removeFromPage(slots, pages, selectedId, c.dest, { seg, photoPage, partWords })]),
+    choices.map((c) => [c.dest, removeFromPage(slots, pages, selectedId, c.dest, { seg, photoPage, partWords })]),
   )
   const out = results.get('out')
   const emptied = !!out?.ok && out.emptied
@@ -135,7 +139,7 @@ export function RemovePhoto({
           : 'The selected photo is not on a page (this entry is skipped).'}
       </p>
       <div className="grid gap-2" data-remove-choices>
-        {CHOICES.map((c) => {
+        {choices.map((c) => {
           const r = results.get(c.dest)!
           return (
             <button

@@ -35,7 +35,7 @@ export type Resizable = { ok: true } | { ok: false; reason: string }
 
 export function resizable(page: BookPage | null | undefined): Resizable {
   if (!page || page.photos.length === 0) return { ok: false, reason: 'This page has no photos.' }
-  if (page.quiet) return { ok: false, reason: 'Two short days share this page; its photos are not resized.' }
+  if (page.quiet) return { ok: false, reason: page.layout === 'combined-days' ? 'Combined days keep the photo sizes of their look.' : 'Two short days share this page; its photos are not resized.' }
   if (!isResizable(page.layout)) return { ok: false, reason: NOT_RESIZABLE[page.layout] ?? `${LAYOUTS[page.layout]?.label ?? 'This layout'} keeps its photos at the sizes it was designed with.` }
   return { ok: true }
 }

@@ -118,7 +118,9 @@ export const LAYOUTS: Record<LayoutId, LayoutDef> = {
   blank: { id: 'blank', label: 'Blank page', file: null, slots: [], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'white' },
   'two-quiet': { id: 'two-quiet', label: 'Two quiet days', file: null, slots: [], textBox: px(60, 40, 564, 592), text: 'body', facts: false, textWords: 90, tone: 'navy' },
   // Days combined by hand (051, src/book/combine.ts): Two quiet days' stacking for 2 to 4 days; textWords is the whole page's estimate.
-  'combined-days': { id: 'combined-days', label: 'Combined days', file: null, slots: [], textBox: px(60, 40, 564, 592), text: 'body', facts: false, textWords: 280, tone: 'navy' },
+  // Combined days (051): CombinedA2, A3, A4, B and Cont in docs/book-layouts/kristory-new-layouts/; its photos are placed by
+  // combinedLook.ts, not by slots, and its estimates are COMBINED_EST in paginate.ts.
+  'combined-days': { id: 'combined-days', label: 'Combined days', file: null, slots: [], textBox: px(48, 40, 564, 592), text: 'body', facts: false, textWords: 280, tone: 'white' },
   'text-day': { id: 'text-day', label: 'Text day', file: 'TextDay.dc.html', slots: [px(60, 380, 564, 190)], textBox: px(60, 118, 564, 250), text: 'body', facts: true, textWords: 120, tone: 'navy' },
   'photo-day': {
     id: 'photo-day', label: 'Photo day', file: 'PhotoDay.dc.html',
@@ -291,8 +293,13 @@ export interface LayoutNeeds {
   fresh?: boolean
 }
 
-/** Photo templates for a page of photos and no words, best first, by count and orientation (portrait-heavy: more than half portrait). */
-function rankTemplates(n: number, p: number): LayoutId[] {
+/**
+ * Photo templates for a page of photos and no words, by count and
+ * orientation (portrait-heavy: more than half portrait). Automatic layout
+ * scores them by how much they crop (templateChoice.ts, in paginate());
+ * this order breaks ties there and orders the pickers.
+ */
+export function templatesFor(n: number, p: number): LayoutId[] {
   const portraitHeavy = p * 2 > n
   if (n === 2) return p === 2 ? ['tall-pair', 'inset', 'wide-stack'] : p === 0 ? ['wide-stack', 'inset', 'tall-pair'] : ['inset', 'tall-pair', 'wide-stack']
   if (n === 3) return portraitHeavy ? ['three-cols', 'hero-two'] : ['hero-two', 'three-cols']
@@ -311,7 +318,7 @@ export function rankLayouts({ photoCount: n, portraitCount: p, words, milestone,
   if (milestone) return ['milestone', ...rankLayouts({ photoCount: n, portraitCount: p, words, milestone: false, grids, fresh })]
   if (fresh && words === 0 && n >= 2) {
     const k = Math.min(n, MAX_PAGE_PHOTOS)
-    return [...rankTemplates(k, Math.min(p, k)), ...rankLayouts({ photoCount: n, portraitCount: p, words, milestone: false, grids })]
+    return [...templatesFor(k, Math.min(p, k)), ...rankLayouts({ photoCount: n, portraitCount: p, words, milestone: false, grids })]
   }
   if (grids && n >= 6) return ['white-six', ...rankLayouts({ photoCount: 4, portraitCount: Math.min(p, 4), words, milestone: false })]
   if (grids && n === 5) return ['white-five', ...rankLayouts({ photoCount: 4, portraitCount: Math.min(p, 4), words, milestone: false })]

@@ -90,6 +90,8 @@ export function headerText(
   heading: string | null | undefined,
   /** A journal entry's book-only date line (045): replaces the date; '' prints none. */
   dateLine?: string | null,
+  /** The weekday's form: 'EEEE' (Thursday) or 'EEE' (Thu, combined four-day pages). */
+  weekday = 'EEEE',
 ): { big: string; small: string } {
   const title = heading?.trim() || ''
   if (dateLine != null) {
@@ -98,7 +100,7 @@ export function headerText(
   }
   return {
     big: title || scriptDate(entryDate),
-    small: title ? scriptDate(entryDate, 'MMMM d, yyyy') : scriptDate(entryDate, 'EEEE'),
+    small: title ? scriptDate(entryDate, 'MMMM d, yyyy') : scriptDate(entryDate, weekday),
   }
 }
 
@@ -107,17 +109,17 @@ function badgeColor(COLOR: BookPalette, tone: Tone, author: AuthorKey): string {
   return author === 'krista' ? COLOR.kristaLight : COLOR.chrisLight
 }
 
-function badgeStyle(color: string): CSSProperties {
+function badgeStyle(color: string, size = 22): CSSProperties {
   return {
-    width: 22,
-    height: 22,
+    width: size,
+    height: size,
     boxSizing: 'border-box',
     border: `1.5px solid ${color}`,
     borderRadius: '50%',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    fontSize: 12,
+    fontSize: size / 2 + 1,
     fontWeight: 600,
     color,
   }
@@ -131,10 +133,13 @@ export function EntryHeader({
   badges,
   tone,
   marginBottom = 12,
-  note,
   size = 58,
   smallSize = 12,
   gap = 14,
+  badgeSize = 22,
+  weekday = 'long',
+  smallSpacing = '0.22em',
+  continued = false,
 }: {
   entryDate?: string
   /** A custom page's title: set in the date's place, with the date small beside it. */
@@ -144,21 +149,27 @@ export function EntryHeader({
   badges: AuthorKey[]
   tone: Tone
   marginBottom?: number
-  /** Printed in place of the small line beside the date (combined days' "continued", 051). */
-  note?: string
   /** The script date's size in px (58 as on most pages; the photo templates' 38). */
   size?: number
   /** The weekday's size in px. */
   smallSize?: number
   /** Between the date and the weekday. */
   gap?: number
+  /** The author badges' size (22; combined pages 20, four days 18). */
+  badgeSize?: number
+  /** "Thursday" or "Thu" (combined four-day pages). */
+  weekday?: 'long' | 'short'
+  /** The weekday's letter spacing. */
+  smallSpacing?: string
+  /** Combined days (051): the day runs on from the page before, "continued" in italics after the weekday. */
+  continued?: boolean
 }) {
   const { color: COLOR } = useBookTheme()
   const light = tone === 'light'
   const initial = (a: AuthorKey) => (a === 'chris' ? 'C' : 'K')
-  const text = headerText(entryDate, heading, dateLine)
+  const text = headerText(entryDate, heading, dateLine, weekday === 'short' ? 'EEE' : 'EEEE')
   const big = text.big
-  const small = note && text.big ? note : text.small
+  const small = text.small
   // Words typed for the book (a title or a date line) wrap and step down like a title; a date never breaks.
   const typed = !!heading?.trim() || dateLine != null
   // Nothing to say: no header at all, so the text starts at the top with no
@@ -168,7 +179,7 @@ export function EntryHeader({
     return (
       <div data-region="heading" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom }}>
         {badges.map((a) => (
-          <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a))}>{initial(a)}</span>
+          <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a), badgeSize)}>{initial(a)}</span>
         ))}
       </div>
     )
@@ -191,16 +202,17 @@ export function EntryHeader({
         {big}
       </h1>
       {small && (
-        <span style={{ fontSize: smallSize, letterSpacing: '0.22em', textTransform: 'uppercase', color: light ? COLOR.slate : COLOR.creamSoft }}>
+        <span style={{ fontSize: smallSize, letterSpacing: smallSpacing, textTransform: 'uppercase', color: light ? COLOR.slate : COLOR.creamSoft }}>
           {small}
         </span>
       )}
+      {continued && <span style={{ fontSize: 13, fontStyle: 'italic', color: light ? COLOR.slate : COLOR.creamSoft }}>continued</span>}
       {badges.length === 1 ? (
-        <span style={{ ...badgeStyle(badgeColor(COLOR, tone, badges[0])), marginLeft: 'auto', alignSelf: 'center' }}>{initial(badges[0])}</span>
+        <span style={{ ...badgeStyle(badgeColor(COLOR, tone, badges[0]), badgeSize), marginLeft: 'auto', alignSelf: 'center' }}>{initial(badges[0])}</span>
       ) : badges.length > 1 ? (
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignSelf: 'center' }}>
           {badges.map((a) => (
-            <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a))}>{initial(a)}</span>
+            <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a), badgeSize)}>{initial(a)}</span>
           ))}
         </div>
       ) : null}

@@ -336,8 +336,10 @@ export function proofPlaces(book: Book, views: ItemView[], pages: BookPage[] | n
     // What prints of this item (050: pages left out print nothing); null before the book is laid out.
     // Only for an item with pages left out, and once the book is laid out.
     const hasLeftOut = v.leftOut.applied.length > 0 || item.photo_ids.some((s) => s.out && !s.off)
-    const mine = pages && hasLeftOut ? pages.filter((p) => p.itemIds.includes(item.id)) : null
-    const printedPhotos = mine ? new Set(mine.flatMap((p) => p.photoIds)) : null
+    // A day on a combined page (051): its photos there print no caption, and its other photos may be left off.
+    const combinedDay = !!pages?.some((p) => p.layout === 'combined-days' && p.itemIds.includes(item.id))
+    const mine = pages && (hasLeftOut || combinedDay) ? pages.filter((p) => p.itemIds.includes(item.id)) : null
+    const printedPhotos = mine ? new Set(mine.filter((p) => p.layout !== 'combined-days').flatMap((p) => p.photoIds)) : null
     if (!chapter) {
       // Segment captions print only for segments in force (a lost break's caption does not), and not when every page of the part is left out.
       for (const sg of v.segments) {
