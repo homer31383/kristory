@@ -46,6 +46,19 @@ export type LayoutId =
   | 'white-five'
   | 'white-six'
   | 'navy-panel'
+  // Photo templates (2026-11-29, docs/book-layouts/kristory-new-layouts/): white pages, the date, photos, the folio.
+  | 'tall-pair'
+  | 'wide-stack'
+  | 'inset'
+  | 'hero-two'
+  | 'three-cols'
+  | 'hero-three'
+  | 'side-strip'
+  | 'two-three'
+  | 'pano-four'
+  | 'grid-six'
+  | 'grid-wide'
+  | 'mosaic-six'
 
 export interface SlotRect {
   x: number
@@ -75,6 +88,24 @@ export interface LayoutDef {
 export const PAGE_WIDTH_PX = 672
 
 const px = (x: number, y: number, w: number, h: number): SlotRect => ({ x: x / 672, y: y / 672, w: w / 672, h: h / 672 })
+
+/** Where a photo template's photo area sits on the page, in px (the design files' left and top). */
+export const TEMPLATE_AREA = { x: 48, y: 92, w: 564, h: 510 }
+
+/** A photo template's entry: its slots given in px inside the photo area, as the design files place them. */
+function template(id: LayoutId, label: string, file: string, slots: [number, number, number, number][]): LayoutDef {
+  return {
+    id,
+    label,
+    file: `kristory-new-layouts/${file}.dc.html`,
+    slots: slots.map(([x, y, w, h]) => px(TEMPLATE_AREA.x + x, TEMPLATE_AREA.y + y, w, h)),
+    textBox: null,
+    text: 'none',
+    facts: false,
+    textWords: 0,
+    tone: 'white',
+  }
+}
 
 export const LAYOUTS: Record<LayoutId, LayoutDef> = {
   'cover-a': { id: 'cover-a', label: 'Front cover A', file: 'Main.dc.html', slots: [], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'indigo' },
@@ -137,6 +168,22 @@ export const LAYOUTS: Record<LayoutId, LayoutDef> = {
     textBox: px(48, 574, 576, 40), text: 'body', facts: false, textWords: 15, tone: 'white',
   },
   'navy-panel': { id: 'navy-panel', label: 'Photo with navy panel', file: 'NavyPanel.dc.html', slots: [px(0, 0, 672, 672)], textBox: px(60, 430, 564, 170), text: 'body', facts: false, textWords: 45, tone: 'photo' },
+  // Photo templates: every one a white page with the date at the top, a 564 x 510 px photo area at (48, 92) and the
+  // folio, no text (an entry's words continue on Text day pages, as after Full photo). Slots measured from the files.
+  'tall-pair': template('tall-pair', 'Tall pair', 'LayTallPair', [[0, 0, 278, 510], [286, 0, 278, 510]]),
+  'wide-stack': template('wide-stack', 'Wide stack', 'LayWideStack', [[0, 0, 564, 251], [0, 259, 564, 251]]),
+  // The inset's photo is 214 x 182 inside a 5 px white frame at (340, 318) of the photo area.
+  inset: template('inset', 'Large with inset', 'LayInset', [[0, 0, 564, 510], [345, 323, 214, 182]]),
+  'hero-two': template('hero-two', 'Hero over two', 'LayHeroTwo', [[0, 0, 564, 300], [0, 308, 278, 202], [286, 308, 278, 202]]),
+  'three-cols': template('three-cols', 'Three tall columns', 'LayThreeCols', [[0, 0, 182, 510], [191, 0, 182, 510], [382, 0, 182, 510]]),
+  'hero-three': template('hero-three', 'Hero with a row of three', 'LayHeroThree', [[0, 0, 564, 330], [0, 338, 182, 172], [191, 338, 182, 172], [382, 338, 182, 172]]),
+  'side-strip': template('side-strip', 'Hero with a side strip', 'LaySideStrip', [[0, 0, 340, 510], [348, 0, 216, 164], [348, 173, 216, 164], [348, 346, 216, 164]]),
+  // LayHeroFour.dc.html draws two photos over three (the catalog's name).
+  'two-three': template('two-three', 'Two over three', 'LayHeroFour', [[0, 0, 278, 250], [286, 0, 278, 250], [0, 258, 182, 252], [191, 258, 182, 252], [382, 258, 182, 252]]),
+  'pano-four': template('pano-four', 'Panorama and four', 'LayPanoFour', [[0, 0, 564, 160], [0, 168, 278, 164], [286, 168, 278, 164], [0, 340, 278, 170], [286, 340, 278, 170]]),
+  'grid-six': template('grid-six', 'Even grid, 3 by 2', 'LayGridSix', [[0, 0, 182, 251], [191, 0, 182, 251], [382, 0, 182, 251], [0, 259, 182, 251], [191, 259, 182, 251], [382, 259, 182, 251]]),
+  'grid-wide': template('grid-wide', 'Even grid, 2 by 3', 'LayGridWide', [[0, 0, 278, 164], [286, 0, 278, 164], [0, 173, 278, 164], [286, 173, 278, 164], [0, 346, 278, 164], [286, 346, 278, 164]]),
+  'mosaic-six': template('mosaic-six', 'Mixed mosaic', 'LayMosaicSix', [[0, 0, 278, 300], [286, 0, 278, 146], [286, 154, 278, 146], [0, 308, 182, 202], [191, 308, 182, 202], [382, 308, 182, 202]]),
 }
 
 /** The mat a zoomed-out photo sits on: white on light pages, navy on dark ones. */
@@ -149,7 +196,26 @@ export function matTone(layout: LayoutId): MatTone {
 export const ENTRY_LAYOUTS: LayoutId[] = [
   'text-day', 'photo-day', 'two-authors', 'milestone', 'full-bleed', 'band-text', 'grid-day',
   'split-day', 'navy-top', 'navy-frame', 'navy-trio', 'mid-arch', 'white-mosaic', 'white-five', 'white-six', 'navy-panel',
+  'tall-pair', 'wide-stack', 'inset', 'hero-two', 'three-cols', 'hero-three', 'side-strip', 'two-three', 'pano-four', 'grid-six', 'grid-wide', 'mosaic-six',
 ]
+
+/**
+ * The photo templates (2026-11-29): 2 to 6 photos, no text. Every picker and
+ * the All templates gallery list them; automatic layout uses them only for a
+ * page with photos and no words, and only when the book's "Use the new
+ * templates automatically" is on (book_books.auto_templates, 052).
+ */
+export const PHOTO_TEMPLATES: LayoutId[] = [
+  'tall-pair', 'wide-stack', 'inset', 'hero-two', 'three-cols', 'hero-three', 'side-strip', 'two-three', 'pano-four', 'grid-six', 'grid-wide', 'mosaic-six',
+]
+
+export const isPhotoTemplate = (id: LayoutId | string | null | undefined): boolean => !!id && (PHOTO_TEMPLATES as string[]).includes(id)
+
+/** The most photos a page holds: no layout has more slots. */
+export const MAX_PAGE_PHOTOS = 6
+
+/** The smallest a photo may print on its short side in any layout a picker offers: 1.5 in (144 px on the 672 px page). */
+export const MIN_PHOTO_PX = 144
 
 export function isLayoutId(v: string | null | undefined): v is LayoutId {
   return !!v && v in LAYOUTS
@@ -217,6 +283,22 @@ export interface LayoutNeeds {
    * uses them, so books laid out before they existed do not change.
    */
   grids?: boolean
+  /**
+   * The book's "Use the new templates automatically" (052): a page with 2 or
+   * more photos and no words gets a photo template. Off, every page is laid
+   * out as before.
+   */
+  fresh?: boolean
+}
+
+/** Photo templates for a page of photos and no words, best first, by count and orientation (portrait-heavy: more than half portrait). */
+function rankTemplates(n: number, p: number): LayoutId[] {
+  const portraitHeavy = p * 2 > n
+  if (n === 2) return p === 2 ? ['tall-pair', 'inset', 'wide-stack'] : p === 0 ? ['wide-stack', 'inset', 'tall-pair'] : ['inset', 'tall-pair', 'wide-stack']
+  if (n === 3) return portraitHeavy ? ['three-cols', 'hero-two'] : ['hero-two', 'three-cols']
+  if (n === 4) return portraitHeavy ? ['side-strip', 'hero-three'] : ['hero-three', 'side-strip']
+  if (n === 5) return ['two-three', 'pano-four']
+  return portraitHeavy ? ['grid-six', 'mosaic-six', 'grid-wide'] : ['grid-wide', 'mosaic-six', 'grid-six']
 }
 
 /**
@@ -225,8 +307,12 @@ export interface LayoutNeeds {
  * Only layouts with no more photo slots than photos are listed, so no slot
  * is left empty. Never includes MANUAL_ONLY_LAYOUTS.
  */
-export function rankLayouts({ photoCount: n, portraitCount: p, words, milestone, grids }: LayoutNeeds): LayoutId[] {
-  if (milestone) return ['milestone', ...rankLayouts({ photoCount: n, portraitCount: p, words, milestone: false, grids })]
+export function rankLayouts({ photoCount: n, portraitCount: p, words, milestone, grids, fresh }: LayoutNeeds): LayoutId[] {
+  if (milestone) return ['milestone', ...rankLayouts({ photoCount: n, portraitCount: p, words, milestone: false, grids, fresh })]
+  if (fresh && words === 0 && n >= 2) {
+    const k = Math.min(n, MAX_PAGE_PHOTOS)
+    return [...rankTemplates(k, Math.min(p, k)), ...rankLayouts({ photoCount: n, portraitCount: p, words, milestone: false, grids })]
+  }
   if (grids && n >= 6) return ['white-six', ...rankLayouts({ photoCount: 4, portraitCount: Math.min(p, 4), words, milestone: false })]
   if (grids && n === 5) return ['white-five', ...rankLayouts({ photoCount: 4, portraitCount: Math.min(p, 4), words, milestone: false })]
   if (n === 0) return ['text-day']

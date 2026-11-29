@@ -365,6 +365,20 @@ export interface Book {
   show_photo_times: boolean
   /** Edge safety (048): 'off', 'safe' (Safe margins) or 'strict'; see src/book/edge.ts. */
   edge_safety: 'off' | 'safe' | 'strict'
+  /**
+   * "Use the new templates automatically" (052): pages of photos with no
+   * words get a photo template (catalog.ts PHOTO_TEMPLATES). New books start
+   * with it on; books from before 052 have it off (read as off while the
+   * column is missing).
+   */
+  auto_templates: boolean
+  /**
+   * "Center crops on faces" (052): a photo nobody has cropped by hand is
+   * centred on the faces found in it (book_photo_faces). New books start
+   * with it on; books from before 052 have it off (read as off while the
+   * column is missing).
+   */
+  face_crops: boolean
   created_by: string | null
   created_at: string
   updated_at: string

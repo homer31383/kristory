@@ -4,6 +4,7 @@ import { journalChangedSince } from './textCopy'
 import { resolveBreaks, splitSegments, type BreakState } from './breaks'
 import { PLAIN_HEADING, headingView, type HeadingView } from './heading'
 import { resolveLeftOut, type LeftOutState } from './leftOutRanges'
+import type { FaceBox } from './faceCrop'
 
 // ── What the book reads from the journal ────────────────────────────────────
 
@@ -37,7 +38,12 @@ export interface BookEntry {
  * Book photos (book_photos, migration 037) use the same shape: id "b:<id>",
  * entry_id '', entry_date the day they were taken ('' when unknown).
  */
-export type BookPhoto = EntryPhoto & { entry_date: string; book_photo?: BookPhotoRow }
+/**
+ * A photo as the book uses it. `face`: the box around its faces (faceCrop.ts),
+ * set by useBookPagination only while the book's "Center crops on faces" is
+ * on (052) and the detector found faces in it.
+ */
+export type BookPhoto = EntryPhoto & { entry_date: string; book_photo?: BookPhotoRow; face?: FaceBox | null }
 
 /** Book photo ids in photo_ids and cover_choice carry this prefix; journal photo ids are bare uuids. */
 export const BOOK_PHOTO_PREFIX = 'b:'

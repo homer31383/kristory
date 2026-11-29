@@ -114,6 +114,13 @@ export interface CropValue {
   focalX: number
   focalY: number
   zoom: number
+  /**
+   * No focal point set by hand (the slot has no focal_x or focal_y): with
+   * "Center crops on faces" (052) the photo shows centered on its faces
+   * (faceCrop.ts resolveCrop()). withCrop() never stores the focal point of
+   * an auto crop, so changing only the zoom keeps it.
+   */
+  auto?: boolean
 }
 
 export const DEFAULT_CROP: CropValue = { focalX: DEFAULT_FOCAL, focalY: DEFAULT_FOCAL, zoom: DEFAULT_ZOOM }
@@ -124,5 +131,6 @@ export function cropOf(slot: { focal_x?: number; focal_y?: number; zoom?: number
     focalX: slot?.focal_x ?? DEFAULT_FOCAL,
     focalY: slot?.focal_y ?? DEFAULT_FOCAL,
     zoom: slot?.zoom ?? DEFAULT_ZOOM,
+    ...(slot?.focal_x == null && slot?.focal_y == null ? { auto: true } : {}),
   }
 }

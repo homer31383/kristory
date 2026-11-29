@@ -1,12 +1,12 @@
 import type { BookItem, BookPageLayout, BookPhotoSlot } from '../types'
-import { ENTRY_LAYOUTS, LAYOUTS, MANUAL_ONLY_LAYOUTS, type LayoutId } from './catalog'
+import { ENTRY_LAYOUTS, LAYOUTS, MANUAL_ONLY_LAYOUTS, MAX_PAGE_PHOTOS, MIN_PHOTO_PX, type LayoutId } from './catalog'
 import { segOf, sortBySeg } from './breaks'
 import { heroIdFor, type ItemView } from './model'
 import { dpiFlag, photoReadings, type BookPage } from './paginate'
 import { firstPageOptions, pageInSeg, photoPageOptions, setPageLayout } from './pageLayouts'
 import { isPlacedByHand, materialize, normalize, onSlots, slotGroups, splitAt } from './photoPages'
-import { designRectsPx, pagePhotoPx } from './edge'
-import { isResizable, NOT_RESIZABLE, withEmpty, type EmptySlots } from './sizes'
+import { designRectsPx, pagePhotoPx, type EdgeSafety, type PageSide } from './edge'
+import { isResizable, NOT_RESIZABLE, sizedRects, withEmpty, type EmptySlots } from './sizes'
 
 /**
  * Layouts that do not match a page's photo count (the panel's layout
@@ -61,16 +61,46 @@ export interface PickTarget {
   page: number
 }
 
-const slotCount = (id: LayoutId) => LAYOUTS[id].slots.length
+export const slotCount = (id: LayoutId) => LAYOUTS[id].slots.length
 
-/** How a layout matches a page with `n` photos; null when it is not offered. */
+/** How a layout matches a page with `n` photos; null when it is not offered. More slots: never past MAX_PAGE_PHOTOS. */
 export function slotFit(layout: LayoutId, n: number): SlotFit | null {
   const k = slotCount(layout)
   if (k === n || (n === 0 && layout === 'text-day')) return 'fits'
   if (k > 0 && k < n) return 'fewer'
-  if (n > 0 && k > n && isResizable(layout)) return 'more'
+  if (n > 0 && k > n && k <= MAX_PAGE_PHOTOS && isResizable(layout)) return 'more'
   return null
 }
+
+/**
+ * The smallest side, in px, of the photos a page with `n` photos prints in
+ * `layout`: each slot where it prints under Edge safety on this side, and
+ * with fewer photos than slots, as the photos share the space (the default
+ * choice). Infinity with no photo. A caption line is not counted (older
+ * layouts; the photo templates put a caption that would cut a photo under
+ * 1.5 in on the photo as a chip).
+ */
+export function smallestPhotoPx(layout: LayoutId, n: number, side: PageSide, edge: EdgeSafety | undefined): number {
+  const k = slotCount(layout)
+  if (k === 0 || n === 0) return Infinity
+  const base = designRectsPx({ layout, side, edge, photos: [] })
+  const rects = n < k && isResizable(layout) ? sizedRects(layout, base, { grow: 0, rows: null, cols: null, share: n }) ?? base : base
+  return Math.min(...rects.slice(0, Math.min(n, k)).map((r) => Math.min(r.w, r.h)))
+}
+
+/**
+ * Whether every photo of a page with `n` photos keeps 1.5 in (MIN_PHOTO_PX)
+ * on its short side in `layout`: what every picker, the gallery and Review
+ * offer (2026-11-29). Without a side, on either side. Automatic layout is
+ * not held to it, so pages laid out before keep their layouts.
+ */
+export function meetsMinimum(layout: LayoutId, n: number, side?: PageSide, edge?: EdgeSafety): boolean {
+  const sides: PageSide[] = side ? [side] : ['left', 'right']
+  return sides.every((s) => smallestPhotoPx(layout, n, s, edge) >= MIN_PHOTO_PX - 0.5)
+}
+
+/** Why a layout is not offered for this page's photos when it is too small for them; null otherwise. */
+export const TOO_SMALL = 'A photo would print under 1.5 in.'
 
 /** Layouts a later photo page can take (043): every entry layout but Milestone and the ones picked only by hand. */
 const LATER_PAGE_LAYOUTS = ENTRY_LAYOUTS.filter((id) => id !== 'milestone' && !MANUAL_ONLY_LAYOUTS.includes(id))
@@ -106,7 +136,8 @@ export function layoutGroups(view: ItemView, t: PickTarget, page: BookPage | und
   const ranked = t.page === 0 ? firstPageOptions(view, t.seg) : page ? photoPageOptions(page) : []
   const pool = t.page === 0 ? ENTRY_LAYOUTS.filter((id) => id !== 'milestone' || (t.seg === 0 && !!view.milestone)) : LATER_PAGE_LAYOUTS
   const order = [...ranked.filter((id) => pool.includes(id)), ...pool.filter((id) => !ranked.includes(id))]
-  const of = (kind: SlotFit) => order.filter((id) => slotFit(id, n) === kind)
+  // Every photo keeps 1.5 in on its short side (as it prints on this page's side and under its Edge safety).
+  const of = (kind: SlotFit) => order.filter((id) => slotFit(id, n) === kind && meetsMinimum(id, n, page?.side, page?.edge))
   return {
     fits: of('fits'),
     fewer: of('fewer').sort((a, b) => slotCount(b) - slotCount(a)),
@@ -350,27 +381,52 @@ export interface TemplateTile {
 }
 
 /** Why the target page cannot take a layout the gallery shows. */
-export function unavailableReason(view: ItemView, t: PickTarget, layout: LayoutId, n: number): string {
+export function unavailableReason(view: ItemView, t: PickTarget, layout: LayoutId, n: number, page?: BookPage): string {
   if (layout === 'milestone') return view.milestone ? "Only on the entry's first page." : 'Only for milestone entries.'
   if (t.page > 0 && MANUAL_ONLY_LAYOUTS.includes(layout)) return "Only on an entry's first page."
   if (n === 0) return 'Needs a photo on this page.'
+  if (slotFit(layout, n) && !meetsMinimum(layout, n, page?.side, page?.edge)) return TOO_SMALL
+  // More slots than photos, and its photos cannot share the space (Large with inset).
+  if (slotCount(layout) > n && !isResizable(layout)) return `Needs ${slotCount(layout)} photos.`
   return 'Not offered for this page.'
 }
 
 /**
- * Every photo layout (ENTRY_LAYOUTS) for the target page, in the picker's
- * order: those with a slot for every photo, those with fewer slots (most
- * first), those with more (fewest first), then the ones this page cannot
- * use, each with its reason. `n` is the number of photos meant for the page
- * (targetPhotos()); `page` the page as it prints now.
+ * Every photo layout (ENTRY_LAYOUTS) for the target page, grouped by photo
+ * count (slots): the page's own count first, then the others from fewest to
+ * most. Inside a group, the picker's order (those with a slot for every
+ * photo, fewer slots, more slots, layoutGroups()), then the ones this page
+ * cannot use, each with its reason. `n` is the number of photos meant for
+ * the page (targetPhotos()); `page` the page as it prints now.
  */
 export function templateTiles(view: ItemView, t: PickTarget, page: BookPage | undefined, n: number): TemplateTile[] {
+  const listed = pickerOrder(view, t, page, n)
+  const group = (x: TemplateTile) => (x.slots === n ? -1 : x.slots)
+  // A stable sort: the group, then whether this page can use it, then the picker's order.
+  return listed
+    .map((x, i) => ({ x, i }))
+    .sort((a, b) => group(a.x) - group(b.x) || Number(!a.x.fit) - Number(!b.x.fit) || a.i - b.i)
+    .map(({ x }) => x)
+}
+
+/** The gallery's heading over a group of templateTiles(): "3 photos". */
+export const groupLabel = (slots: number) => `${slots} photo${slots === 1 ? '' : 's'}`
+
+/** The badge on a gallery thumbnail whose layout has fewer or more slots than the page's photos: "1 more slot". Null when they match. */
+export function slotBadge(slots: number, n: number): string | null {
+  if (slots === n || n === 0) return null
+  const d = Math.abs(slots - n)
+  return `${d} ${slots > n ? 'more' : 'fewer'} slot${d === 1 ? '' : 's'}`
+}
+
+/** templateTiles() in the picker's order: Fits, Fewer slots (most first), More slots (fewest first), then the rest. */
+function pickerOrder(view: ItemView, t: PickTarget, page: BookPage | undefined, n: number): TemplateTile[] {
   const g = layoutGroups(view, t, page, n)
   const tile = (layout: LayoutId, fit: SlotFit | null): TemplateTile => ({
     layout,
     slots: slotCount(layout),
     fit,
-    unavailable: fit ? null : unavailableReason(view, t, layout, n),
+    unavailable: fit ? null : unavailableReason(view, t, layout, n, page),
     notResizable: isResizable(layout) ? null : NOT_RESIZABLE[layout] ?? 'This layout cannot be resized.',
     current: page?.layout === layout,
   })

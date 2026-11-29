@@ -10,6 +10,7 @@ import { useTextFitter } from '../book/fit'
 import { applyCrops } from '../book/editing'
 import { applySizes } from '../book/sizes'
 import { cropOf, photoBox, type CropValue, type Size } from '../book/crop'
+import { resolveCrop } from '../book/faceCrop'
 import { photoPixels, withItem } from '../book/model'
 import { BookThemeContext, bookTheme } from '../book/tokens'
 import { paginate, type BookPage } from '../book/paginate'
@@ -384,9 +385,10 @@ export default function BookPreview() {
     const photo = photoById.get(photoId)
     const px = photo ? photoPixels(photo) : null
     if (!px) return
-    const start = cropOf(editSlots.find((s) => s.photo_id === photoId))
     const r = el.getBoundingClientRect()
     const slot = { w: r.width, h: r.height }
+    // From where it shows (with no focal point set by hand, its faces' default, 052); a drag sets one by hand.
+    const start = { ...resolveCrop(cropOf(editSlots.find((s) => s.photo_id === photoId)), photo, slot), auto: false }
     const b = photoBox(px, slot, start.focalX, start.focalY, start.zoom)
     drag.current = { photoId, x: e.clientX, y: e.clientY, start, box: { w: b.w, h: b.h }, slot, moved: false }
     e.currentTarget.setPointerCapture(e.pointerId)

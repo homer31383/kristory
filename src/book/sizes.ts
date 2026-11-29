@@ -1,5 +1,5 @@
 import type { BookPhotoSize } from '../types'
-import { LAYOUTS, type LayoutId } from './catalog'
+import { LAYOUTS, MIN_PHOTO_PX, type LayoutId } from './catalog'
 
 /**
  * Photo sizes per page (049, book_items.photo_sizes). A page's photo area
@@ -62,13 +62,27 @@ export type EmptySlots = 'share' | 'blank'
  * How a layout's photo area divides:
  *  - rows: rows of photos, top to bottom (slot indices per row); `rows` are
  *    the dividers between rows, `cols[r]` the dividers inside row r.
- *  - grid: Photo grid, a large photo beside a column of two; `cols[0]` is
- *    the divider between the large photo and the column, `rows` the one
- *    between the two small photos.
+ *  - grid: a large photo beside a column of `column` photos (Photo grid: 2,
+ *    Hero with a side strip: 3); `cols[0]` is the divider between the large
+ *    photo and the column, `rows` the ones between the column's photos.
  *  - trio: Navy three photos, three columns (the middle one set lower);
  *    `cols[0]` are the dividers between them.
+ *  - mosaic: Mixed mosaic, a large photo beside a column of two above a row
+ *    of `bottom` photos; `rows[0]` is the divider between the top and the
+ *    row, `rows[1]` the one between the column's two photos, `cols[0]` the
+ *    one between the large photo and the column, `cols[1]` the row's.
+ * `min`: no photo smaller than this on a side (px; MIN_CELL_PX when left
+ * out; the photo templates keep MIN_PHOTO_PX, 1.5 in). `grow` false: the
+ * photo area keeps its height (the photo templates).
  */
-type Model = { kind: 'rows'; rows: number[][]; grow: boolean } | { kind: 'grid' } | { kind: 'trio' }
+type Model =
+  | { kind: 'rows'; rows: number[][]; grow: boolean; min?: number }
+  | { kind: 'grid'; column?: number; grow?: boolean; min?: number }
+  | { kind: 'trio'; min?: number }
+  | { kind: 'mosaic'; bottom: number; min?: number }
+
+/** The photo templates' models: as drawn, dividers only, every photo at 1.5 in or more. */
+const tmpl = (rows: number[][]): Model => ({ kind: 'rows', rows, grow: false, min: MIN_PHOTO_PX })
 
 const MODELS: Partial<Record<LayoutId, Model>> = {
   'photo-day': { kind: 'rows', rows: [[0], [1, 2]], grow: true },
@@ -83,6 +97,17 @@ const MODELS: Partial<Record<LayoutId, Model>> = {
   'navy-top': { kind: 'rows', rows: [[0]], grow: true },
   // The band runs the page's height: only the divider between its two photos moves.
   'band-text': { kind: 'rows', rows: [[0], [1]], grow: false },
+  'tall-pair': tmpl([[0, 1]]),
+  'wide-stack': tmpl([[0], [1]]),
+  'hero-two': tmpl([[0], [1, 2]]),
+  'three-cols': tmpl([[0, 1, 2]]),
+  'hero-three': tmpl([[0], [1, 2, 3]]),
+  'side-strip': { kind: 'grid', column: 3, grow: false, min: MIN_PHOTO_PX },
+  'two-three': tmpl([[0, 1], [2, 3, 4]]),
+  'pano-four': tmpl([[0], [1, 2], [3, 4]]),
+  'grid-six': tmpl([[0, 1, 2], [3, 4, 5]]),
+  'grid-wide': tmpl([[0, 1], [2, 3], [4, 5]]),
+  'mosaic-six': { kind: 'mosaic', bottom: 3, min: MIN_PHOTO_PX },
 }
 
 /** Why a layout with photos cannot be resized, in words for the panel. */
@@ -93,6 +118,7 @@ export const NOT_RESIZABLE: Partial<Record<LayoutId, string>> = {
   'navy-frame': "The framed portrait's frame is drawn to the photo's size.",
   'mid-arch': 'The arch is a fixed shape.',
   opener: 'Chapter openers are not resized.',
+  inset: 'The inset sits over the large photo.',
 }
 
 export function isResizable(layout: LayoutId): boolean {
@@ -105,7 +131,9 @@ export function canGrow(layout: LayoutId): boolean {
   return !!m && canGrowModel(m)
 }
 
-const canGrowModel = (m: Model) => m.kind !== 'rows' || m.grow
+const canGrowModel = (m: Model) => (m.kind === 'rows' ? m.grow : m.kind === 'mosaic' ? false : m.kind === 'grid' ? m.grow !== false : true)
+/** The smallest side a photo of this model may have, in px. */
+const minOf = (m: Model) => m.min ?? MIN_CELL_PX
 
 const sum = (a: number[]) => a.reduce((n, x) => n + x, 0)
 const diffs = (pos: number[]) => [...pos, 1].map((p, i) => p - (i === 0 ? 0 : pos[i - 1]))
@@ -121,13 +149,16 @@ const positionsOf = (sizes: number[]) => {
   return out
 }
 
-/** Sizes from divider positions, when every part keeps MIN_CELL_PX; null otherwise (the layout's own split is used). */
-function split(pos: number[] | null | undefined, count: number, avail: number): number[] | null {
+/** Sizes from divider positions, when every part keeps `min` px (MIN_CELL_PX); null otherwise (the layout's own split is used). */
+function split(pos: number[] | null | undefined, count: number, avail: number, min = MIN_CELL_PX): number[] | null {
   if (!pos || pos.length !== count - 1 || count < 2) return null
   if (!pos.every((p, i) => Number.isFinite(p) && p > 0 && p < 1 && (i === 0 || p > pos[i - 1]))) return null
   const parts = diffs(pos).map((f) => f * avail)
-  return parts.every((p) => p >= MIN_CELL_PX - 0.5) ? parts : null
+  return parts.every((p) => p >= min - 0.5) ? parts : null
 }
+
+/** Parts of `avail` in the proportion of `sizes`. */
+const inProportion = (sizes: number[], avail: number) => sizes.map((x) => (x * avail) / sum(sizes))
 
 /** Whole-pixel edges from part sizes, so the parts and gaps add up exactly. */
 function lay(start: number, parts: number[], gaps: number[]): { at: number; size: number }[] {
@@ -196,13 +227,8 @@ function geoOf(layout: LayoutId, base: RectPx[], share?: number | null): Geo | n
   const n = share ?? base.length
   if (n >= base.length || n < 1) return { model: m, base }
   if (m.kind === 'rows') return shareRows(m, base, n)
-  if (m.kind === 'grid') {
-    const [big, a] = base
-    if (!big || !a) return null
-    return n === 2
-      ? { model: { kind: 'rows', rows: [[0, 1]], grow: true }, base: [big, { x: a.x, y: big.y, w: a.w, h: big.h }] }
-      : { model: { kind: 'rows', rows: [[0]], grow: true }, base: [{ ...big, w: a.x + a.w - big.x }] }
-  }
+  if (m.kind === 'grid') return shareGrid(m, base, n)
+  if (m.kind === 'mosaic') return shareMosaic(m, base, n)
   const first = base[0]
   const last = base[base.length - 1]
   const gap = base.length > 1 ? base[1].x - (first.x + first.w) : 0
@@ -211,6 +237,54 @@ function geoOf(layout: LayoutId, base: RectPx[], share?: number | null): Geo | n
   const width = last.x + last.w - first.x - gap * (n - 1)
   const xs = lay(first.x, widths.map((w) => (w * width) / sum(widths)), kept.slice(1).map(() => gap))
   return { model: { kind: 'trio' }, base: kept.map((r, i) => ({ x: xs[i].at, y: r.y, w: xs[i].size, h: r.h })) }
+}
+
+/**
+ * A large photo beside a column, with fewer photos than slots: the column's
+ * photos share its height (in their designed proportion, gaps kept); one
+ * left in the column takes its whole height; with no column the large photo
+ * takes the width.
+ */
+function shareGrid(m: Extract<Model, { kind: 'grid' }>, base: RectPx[], n: number): Geo | null {
+  const [big, ...col] = base
+  if (!big || col.length === 0) return null
+  const grow = m.grow !== false
+  if (n === 1) return { model: { kind: 'rows', rows: [[0]], grow, min: m.min }, base: [{ ...big, w: col[0].x + col[0].w - big.x }] }
+  if (n === 2) return { model: { kind: 'rows', rows: [[0, 1]], grow, min: m.min }, base: [big, { x: col[0].x, y: big.y, w: col[0].w, h: big.h }] }
+  const gaps = col.slice(1).map((c, k) => c.y - (col[k].y + col[k].h))
+  const kept = col.slice(0, n - 1)
+  const keptGaps = gaps.slice(0, kept.length - 1)
+  const avail = big.h - sum(keptGaps)
+  const ys = lay(big.y, inProportion(kept.map((c) => c.h), avail), keptGaps)
+  return {
+    model: { kind: 'grid', column: kept.length, grow: m.grow, min: m.min },
+    base: [big, ...kept.map((c, k) => ({ x: c.x, y: ys[k].at, w: c.w, h: ys[k].size }))],
+  }
+}
+
+/**
+ * Mixed mosaic with fewer photos than slots: the row's photos share its
+ * width; with no row left, the top (a large photo beside a column) takes
+ * the row's height too, and shares as a grid.
+ */
+function shareMosaic(m: Extract<Model, { kind: 'mosaic' }>, base: RectPx[], n: number): Geo | null {
+  const [big, a, b, ...row] = base
+  if (!big || !a || !b || row.length === 0) return null
+  if (n >= 4) {
+    const keep = n - 3
+    const gaps = row.slice(1).map((r, k) => r.x - (row[k].x + row[k].w))
+    const width = row[row.length - 1].x + row[row.length - 1].w - row[0].x
+    const keptGaps = gaps.slice(0, keep - 1)
+    const xs = lay(row[0].x, inProportion(row.slice(0, keep).map((r) => r.w), width - sum(keptGaps)), keptGaps)
+    return { model: { kind: 'mosaic', bottom: keep, min: m.min }, base: [big, a, b, ...xs.map((x) => ({ x: x.at, y: row[0].y, w: x.size, h: row[0].h }))] }
+  }
+  // No row: the top runs to the row's bottom, its column's two photos keep their proportion.
+  const bottom = row[0].y + row[0].h
+  const gs = b.y - (a.y + a.h)
+  const h = bottom - big.y
+  const ys = lay(a.y, inProportion([a.h, b.h], h - gs), [gs])
+  const top: RectPx[] = [{ ...big, h }, { ...a, y: ys[0].at, h: ys[0].size }, { ...b, y: ys[1].at, h: ys[1].size }]
+  return shareGrid({ kind: 'grid', column: 2, grow: false, min: m.min }, top, n) ?? { model: { kind: 'grid', column: 2, grow: false, min: m.min }, base: top }
 }
 
 function shareRows(m: Extract<Model, { kind: 'rows' }>, base: RectPx[], n: number): Geo {
@@ -234,7 +308,7 @@ function shareRows(m: Extract<Model, { kind: 'rows' }>, base: RectPx[], n: numbe
       out[i] = { x: xs[j].at, y: ys[k].at, w: xs[j].size, h: ys[k].size }
     })
   })
-  return { model: { kind: 'rows', rows: kept, grow: m.grow }, base: out }
+  return { model: { kind: 'rows', rows: kept, grow: m.grow, min: m.min }, base: out }
 }
 
 /**
@@ -255,6 +329,7 @@ export function sizedRects(layout: LayoutId, base: RectPx[], s: PageSizes | null
 function sizedIn(m: Model, base: RectPx[], s: PageSizes): RectPx[] | null {
   const grow = canGrowModel(m) ? Math.max(0, s.grow) : 0
   const out = base.map((r) => ({ ...r }))
+  const min = minOf(m)
 
   if (m.kind === 'rows') {
     const rows = m.rows.filter((r) => r.every((i) => base[i]))
@@ -262,11 +337,11 @@ function sizedIn(m: Model, base: RectPx[], s: PageSizes): RectPx[] | null {
     const g = rowsGeo(rows, base)
     const baseAvail = sum(g.rows.map((r) => r.h))
     const avail = baseAvail + grow
-    const heights = split(s.rows, rows.length, avail) ?? g.rows.map((r) => (r.h * avail) / baseAvail)
+    const heights = split(s.rows, rows.length, avail, min) ?? g.rows.map((r) => (r.h * avail) / baseAvail)
     const ys = lay(g.rows[0].y, heights, g.gaps)
     g.rows.forEach((r, k) => {
       const width = sum(r.widths) + sum(r.gaps)
-      const widths = split(s.cols?.[k], r.slots.length, width - sum(r.gaps)) ?? r.widths
+      const widths = split(s.cols?.[k], r.slots.length, width - sum(r.gaps), min) ?? r.widths
       const xs = lay(r.x, widths, r.gaps)
       r.slots.forEach((i, j) => {
         out[i] = { x: xs[j].at, y: ys[k].at, w: xs[j].size, h: ys[k].size }
@@ -276,21 +351,44 @@ function sizedIn(m: Model, base: RectPx[], s: PageSizes): RectPx[] | null {
   }
 
   if (m.kind === 'grid') {
-    const [big, a, b] = base
-    if (!big || !a || !b) return null
+    const [big, ...col] = base
+    const k = m.column ?? 2
+    if (!big || col.length < k || k < 2) return null
+    const a = col[0]
     const gc = a.x - (big.x + big.w)
-    const gs = b.y - (a.y + a.h)
+    const gs = col.slice(1, k).map((c, j) => c.y - (col[j].y + col[j].h))
     const width = a.x + a.w - big.x
     const height = big.h + grow
-    const widths = split(s.cols?.[0], 2, width - gc) ?? [big.w, a.w]
-    const stackAvail = height - gs
-    const baseStack = big.h - gs
-    const heights = split(s.rows, 2, stackAvail) ?? [(a.h * stackAvail) / baseStack, (b.h * stackAvail) / baseStack]
+    const widths = split(s.cols?.[0], 2, width - gc, min) ?? [big.w, a.w]
+    const stackAvail = height - sum(gs)
+    const baseStack = big.h - sum(gs)
+    const heights = split(s.rows, k, stackAvail, min) ?? col.slice(0, k).map((c) => (c.h * stackAvail) / baseStack)
     const xs = lay(big.x, widths, [gc])
-    const ys = lay(a.y, heights, [gs])
+    const ys = lay(a.y, heights, gs)
     out[0] = { x: xs[0].at, y: big.y, w: xs[0].size, h: Math.round(big.y + height) - big.y }
-    out[1] = { x: xs[1].at, y: ys[0].at, w: xs[1].size, h: ys[0].size }
-    out[2] = { x: xs[1].at, y: ys[1].at, w: xs[1].size, h: ys[1].size }
+    for (let j = 0; j < k; j++) out[1 + j] = { x: xs[1].at, y: ys[j].at, w: xs[1].size, h: ys[j].size }
+    return out
+  }
+
+  if (m.kind === 'mosaic') {
+    const g = mosaicGeo(m, base)
+    if (!g) return null
+    const tb = split(s.rows ? [s.rows[0]] : null, 2, g.total, 0)
+    // The top must keep room for its column's two photos, the row for its own.
+    const [top, low] = tb && tb[0] >= 2 * min + g.gs - 0.5 && tb[1] >= min - 0.5 ? tb : [g.big.h, g.row[0].h]
+    const widths = split(s.cols?.[0], 2, g.topWidth - g.gc, min) ?? [g.big.w, g.a.w]
+    const stack = split(s.rows && s.rows.length > 1 ? [s.rows[1]] : null, 2, top - g.gs, min) ?? inProportion([g.a.h, g.b.h], top - g.gs)
+    const rowWidths = split(s.cols?.[1], g.row.length, g.rowWidth - sum(g.rowGaps), min) ?? g.row.map((r) => r.w)
+    const xs = lay(g.big.x, widths, [g.gc])
+    const ys = lay(g.big.y, [top, low], [g.gt])
+    const sy = lay(g.big.y, stack, [g.gs])
+    const rx = lay(g.row[0].x, rowWidths, g.rowGaps)
+    out[0] = { x: xs[0].at, y: ys[0].at, w: xs[0].size, h: ys[0].size }
+    out[1] = { x: xs[1].at, y: sy[0].at, w: xs[1].size, h: sy[0].size }
+    out[2] = { x: xs[1].at, y: sy[1].at, w: xs[1].size, h: sy[1].size }
+    g.row.forEach((_, j) => {
+      out[3 + j] = { x: rx[j].at, y: ys[1].at, w: rx[j].size, h: ys[1].size }
+    })
     return out
   }
 
@@ -300,13 +398,34 @@ function sizedIn(m: Model, base: RectPx[], s: PageSizes): RectPx[] | null {
   if (!p) return null
   const gaps = base.slice(1).map((o, i) => o.x - (base[i].x + base[i].w))
   const width = last.x + last.w - p.x
-  const widths = split(s.cols?.[0], base.length, width - sum(gaps)) ?? base.map((o) => o.w)
+  const widths = split(s.cols?.[0], base.length, width - sum(gaps), min) ?? base.map((o) => o.w)
   const xs = lay(p.x, widths, gaps)
   const h = Math.round(p.h + grow)
   base.forEach((o, i) => {
     out[i] = { x: xs[i].at, y: o.y, w: xs[i].size, h }
   })
   return out
+}
+
+/** Mixed mosaic's parts as drawn: the top (a large photo beside a column of two) and the row below. */
+function mosaicGeo(m: Extract<Model, { kind: 'mosaic' }>, base: RectPx[]) {
+  const [big, a, b, ...rest] = base
+  const row = rest.slice(0, m.bottom)
+  if (!big || !a || !b || row.length === 0) return null
+  const gt = row[0].y - (big.y + big.h)
+  return {
+    big,
+    a,
+    b,
+    row,
+    gt,
+    gc: a.x - (big.x + big.w),
+    gs: b.y - (a.y + a.h),
+    total: row[0].y + row[0].h - big.y - gt,
+    topWidth: a.x + a.w - big.x,
+    rowGaps: row.slice(1).map((r, k) => r.x - (row[k].x + row[k].w)),
+    rowWidth: row[row.length - 1].x + row[row.length - 1].w - row[0].x,
+  }
 }
 
 // ── Dividers (the panel's sliders and the preview's handles) ────────────────
@@ -350,7 +469,16 @@ function positions(g: Geo, s: PageSizes): { rows: number[]; cols: number[][] } {
       cols: rows.map((r) => positionsOf(r.map((i) => rects[i].w))),
     }
   }
-  if (m.kind === 'grid') return { rows: positionsOf([rects[1].h, rects[2].h]), cols: [positionsOf([rects[0].w, rects[1].w])] }
+  if (m.kind === 'grid') {
+    const k = m.column ?? 2
+    return { rows: positionsOf(rects.slice(1, 1 + k).map((r) => r.h)), cols: [positionsOf([rects[0].w, rects[1].w])] }
+  }
+  if (m.kind === 'mosaic') {
+    return {
+      rows: [...positionsOf([rects[0].h, rects[3].h]), ...positionsOf([rects[1].h, rects[2].h])],
+      cols: [positionsOf([rects[0].w, rects[1].w]), positionsOf(rects.slice(3, 3 + m.bottom).map((r) => r.w))],
+    }
+  }
   return { rows: [], cols: [positionsOf(rects.map((r) => r.w))] }
 }
 
@@ -371,9 +499,10 @@ export function dividersOf(layout: LayoutId, designBase: RectPx[], sizes: PageSi
   const pos = positions(g0, s)
   const out: Divider[] = []
   const grow = canGrowModel(m) ? Math.max(0, Math.min(s.grow, room)) : 0
+  const minPx = minOf(m)
   const range = (p: number[], k: number, span: number) => ({
-    min: (k === 0 ? 0 : p[k - 1]) + MIN_CELL_PX / span,
-    max: (k === p.length - 1 ? 1 : p[k + 1]) - MIN_CELL_PX / span,
+    min: (k === 0 ? 0 : p[k - 1]) + minPx / span,
+    max: (k === p.length - 1 ? 1 : p[k + 1]) - minPx / span,
   })
 
   if (m.kind === 'rows') {
@@ -418,10 +547,54 @@ export function dividersOf(layout: LayoutId, designBase: RectPx[], sizes: PageSi
       })
     })
   } else if (m.kind === 'grid') {
+    const k = m.column ?? 2
+    const column = Array.from({ length: k }, (_, j) => 1 + j)
     const gc = base[1].x - (base[0].x + base[0].w)
-    const gs = base[2].y - (base[1].y + base[1].h)
+    const gs = column.slice(1).map((i) => base[i].y - (base[i - 1].y + base[i - 1].h))
     const width = base[1].x + base[1].w - base[0].x
-    const stack = base[0].h + grow - gs
+    const stack = base[0].h + grow - sum(gs)
+    out.push({
+      id: 'cols:0:0',
+      axis: 'x',
+      label: `Width: ${names([0], filled)} and ${names(column, filled)}`,
+      before: [0],
+      after: column,
+      value: pos.cols[0][0],
+      ...range(pos.cols[0], 0, width - gc),
+      span: width - gc,
+      line: { x: (rects[0].x + rects[0].w + rects[1].x) / 2, y: rects[0].y, length: rects[0].h },
+    })
+    column.slice(1).forEach((i, j) => {
+      out.push({
+        id: `rows:${j}`,
+        axis: 'y',
+        label: `Height: ${names([i - 1], filled)} and ${names([i], filled)}`,
+        before: [i - 1],
+        after: [i],
+        value: pos.rows[j],
+        ...range(pos.rows, j, stack),
+        span: stack,
+        line: { x: rects[i].x, y: (rects[i - 1].y + rects[i - 1].h + rects[i].y) / 2, length: rects[i].w },
+      })
+    })
+  } else if (m.kind === 'mosaic') {
+    const g = mosaicGeo(m, base)
+    if (!g) return []
+    const row = g.row.map((_, j) => 3 + j)
+    const top = rects[0].h
+    // The top keeps room for its column's two photos; the row keeps its own.
+    out.push({
+      id: 'rows:0',
+      axis: 'y',
+      label: 'Height: the top and the row below',
+      before: [0, 1, 2],
+      after: row,
+      value: pos.rows[0],
+      min: (2 * minPx + g.gs) / g.total,
+      max: 1 - minPx / g.total,
+      span: g.total,
+      line: { x: g.big.x, y: (rects[0].y + rects[0].h + rects[3].y) / 2, length: g.rowWidth },
+    })
     out.push({
       id: 'cols:0:0',
       axis: 'x',
@@ -429,20 +602,37 @@ export function dividersOf(layout: LayoutId, designBase: RectPx[], sizes: PageSi
       before: [0],
       after: [1, 2],
       value: pos.cols[0][0],
-      ...range(pos.cols[0], 0, width - gc),
-      span: width - gc,
+      ...range(pos.cols[0], 0, g.topWidth - g.gc),
+      span: g.topWidth - g.gc,
       line: { x: (rects[0].x + rects[0].w + rects[1].x) / 2, y: rects[0].y, length: rects[0].h },
     })
     out.push({
-      id: 'rows:0',
+      id: 'rows:1',
       axis: 'y',
       label: `Height: ${names([1], filled)} and ${names([2], filled)}`,
       before: [1],
       after: [2],
-      value: pos.rows[0],
-      ...range(pos.rows, 0, stack),
-      span: stack,
+      value: pos.rows[1],
+      min: minPx / (top - g.gs),
+      max: 1 - minPx / (top - g.gs),
+      span: top - g.gs,
       line: { x: rects[1].x, y: (rects[1].y + rects[1].h + rects[2].y) / 2, length: rects[1].w },
+    })
+    const rowSpan = g.rowWidth - sum(g.rowGaps)
+    row.slice(1).forEach((i, k) => {
+      const a = rects[i - 1]
+      const b = rects[i]
+      out.push({
+        id: `cols:1:${k}`,
+        axis: 'x',
+        label: `Width: ${names([i - 1], filled)} and ${names([i], filled)}`,
+        before: [i - 1],
+        after: [i],
+        value: pos.cols[1][k],
+        ...range(pos.cols[1], k, rowSpan),
+        span: rowSpan,
+        line: { x: (a.x + a.w + b.x) / 2, y: a.y, length: a.h },
+      })
     })
   } else {
     const gaps = base.slice(1).map((o, i) => o.x - (base[i].x + base[i].w))
@@ -578,12 +768,15 @@ export function snapPoints(layout: LayoutId, designBase: RectPx[], sizes: PageSi
   const [kind, a] = id.split(':')
   const k = Number(id.split(':').pop())
   const pos = positions(g, s)
+  // Mixed mosaic's two row dividers divide different spans (the top from the row, the column's two photos).
+  const own = g.model.kind === 'mosaic' && kind === 'rows'
   const list = kind === 'rows' ? pos.rows : pos.cols[Number(a)]
-  const lo = k === 0 ? 0 : list[k - 1]
-  const hi = k === list.length - 1 ? 1 : list[k + 1]
+  const lo = own || k === 0 ? 0 : list[k - 1]
+  const hi = own || k === list.length - 1 ? 1 : list[k + 1]
   add((lo + hi) / 2, 'Even')
   // Uncropped for a photo before the divider (its far side fixed at lo) or after it (fixed at hi).
-  for (const i of d.before) {
+  // Between Mixed mosaic's top and its row, only the large photo spans the top's height.
+  for (const i of own && id === 'rows:0' ? [0] : d.before) {
     const ar = shape(i)
     if (!ar) continue
     const want = d.axis === 'y' ? rects[i].w / ar + band(i) : (rects[i].h - band(i)) * ar

@@ -6,8 +6,9 @@ import { EdgeContext, MeasureContext, PageContext, PhotoSourceContext } from './
 import { hasSlot, lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
 import { FONT, TYPE, alpha, useAuthorMarks, useBookTheme, type BookPalette } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
-import { CAPTION_BAND_PX, CAPTION_FONT_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
+import { CAPTION_BAND_PX, CAPTION_FONT_PX, CHIP_INSET_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
 import { decorAt, pagePhotoPx } from '../edge'
+import { focalOf } from '../faceCrop'
 
 /**
  * Pieces shared by the page layouts. Every value here is copied from the
@@ -131,6 +132,9 @@ export function EntryHeader({
   tone,
   marginBottom = 12,
   note,
+  size = 58,
+  smallSize = 12,
+  gap = 14,
 }: {
   entryDate?: string
   /** A custom page's title: set in the date's place, with the date small beside it. */
@@ -142,6 +146,12 @@ export function EntryHeader({
   marginBottom?: number
   /** Printed in place of the small line beside the date (combined days' "continued", 051). */
   note?: string
+  /** The script date's size in px (58 as on most pages; the photo templates' 38). */
+  size?: number
+  /** The weekday's size in px. */
+  smallSize?: number
+  /** Between the date and the weekday. */
+  gap?: number
 }) {
   const { color: COLOR } = useBookTheme()
   const light = tone === 'light'
@@ -166,14 +176,14 @@ export function EntryHeader({
   // As designed, plus two guards for long dates in narrow columns (BandText):
   // the date never breaks, and the weekday wraps below it when there is no room.
   return (
-    <div data-region="heading" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 14, marginBottom }}>
+    <div data-region="heading" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: gap, marginBottom }}>
       <h1
         style={{
           margin: 0,
           whiteSpace: typed ? 'normal' : 'nowrap',
           fontFamily: FONT.script,
           fontWeight: 400,
-          fontSize: typed ? Math.round(58 * lengthScale(big, 16, 0.6)) : 58,
+          fontSize: typed ? Math.round(size * lengthScale(big, 16, 0.6)) : size,
           lineHeight: 1.1,
           color: light ? COLOR.dateOnLight : COLOR.gold,
         }}
@@ -181,7 +191,7 @@ export function EntryHeader({
         {big}
       </h1>
       {small && (
-        <span style={{ fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: light ? COLOR.slate : COLOR.creamSoft }}>
+        <span style={{ fontSize: smallSize, letterSpacing: '0.22em', textTransform: 'uppercase', color: light ? COLOR.slate : COLOR.creamSoft }}>
           {small}
         </span>
       )}
@@ -409,8 +419,11 @@ export function Photo({
       </div>
     )
   }
-  // Bottom right, LABEL_INSET_PX in, unless BookPageView moved it (Edge safety; the navy panel's top corner).
-  const spot = photo.label ?? { h: 'right', x: LABEL_INSET_PX, v: 'bottom', y: LABEL_INSET_PX }
+  // A chip (a photo template's photo that a caption line would take under 1.5 in): over the photo's bottom left
+  // corner, as the combined days' day chips sit. Otherwise bottom right, LABEL_INSET_PX in, unless BookPageView
+  // moved it (Edge safety; the navy panel's top corner).
+  const chip = photo.captionAt === 'chip'
+  const spot = chip ? { h: 'left' as const, x: CHIP_INSET_PX, v: 'bottom' as const, y: CHIP_INSET_PX } : photo.label ?? { h: 'right', x: LABEL_INSET_PX, v: 'bottom', y: LABEL_INSET_PX }
   return (
     <div style={{ position: 'relative', width, height, flexShrink: 0, overflow: 'hidden', ...style }}>
       <PhotoImage photo={photo} width={width} height={height} />
@@ -422,13 +435,13 @@ export function Photo({
           position: 'absolute',
           [spot.h]: spot.x,
           [spot.v]: spot.y,
-          maxWidth: Math.max(0, width - spot.x - LABEL_INSET_PX),
+          maxWidth: Math.max(0, width - spot.x - (chip ? CHIP_INSET_PX : LABEL_INSET_PX)),
           boxSizing: 'border-box',
           padding: `3px ${LABEL_PAD_X}px`,
           borderRadius: 2,
           lineHeight: '13px',
-          background: alpha(COLOR.navyDeep, 0.55),
-          color: COLOR.cream,
+          background: chip ? alpha(COLOR.ink, 0.74) : alpha(COLOR.navyDeep, 0.55),
+          color: chip ? COLOR.white : COLOR.cream,
         }}
       >
         {caption}
@@ -442,9 +455,11 @@ function PhotoImage({ photo, width, height, style }: { photo: PagePhoto; width: 
   const { mat } = useContext(PageContext)
   const source = useContext(PhotoSourceContext)
   const px = photoPixels(photo.photo)
+  // The focal point set by hand, or with faces (052) the default for this box.
+  const { focalX, focalY } = focalOf(photo, width, height)
   if (px && clampZoom(photo.zoom) < 1) {
     // Zoomed out below fill: the photo on a mat in the page color.
-    const box = photoBox(px, { w: width, h: height }, photo.focalX, photo.focalY, photo.zoom)
+    const box = photoBox(px, { w: width, h: height }, focalX, focalY, photo.zoom)
     const m = MAT[mat]
     return (
       <div data-photo-id={photo.photo.id} style={{ position: 'relative', width, height, flexShrink: 0, overflow: 'hidden', background: m.color, ...style }}>
@@ -481,7 +496,7 @@ function PhotoImage({ photo, width, height, style }: { photo: PagePhoto; width: 
         width,
         height,
         objectFit: 'cover',
-        objectPosition: `${Math.round(photo.focalX * 100)}% ${Math.round(photo.focalY * 100)}%`,
+        objectPosition: `${Math.round(focalX * 100)}% ${Math.round(focalY * 100)}%`,
         ...style,
       }}
     />

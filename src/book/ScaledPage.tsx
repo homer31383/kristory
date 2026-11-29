@@ -6,6 +6,7 @@ import { PhotoSourceContext } from './layouts/measure'
 import { photoBox, type CropValue, type Size } from './crop'
 import { type MatTone, useBookTheme } from './tokens'
 import { photoPixels, type BookPhoto } from './model'
+import { resolveCrop } from './faceCrop'
 import type { BookPage } from './paginate'
 
 /**
@@ -58,7 +59,9 @@ export function SlotThumb({
   const { mat: MAT } = useBookTheme()
   const height = Math.round((width * slotIn.h) / slotIn.w)
   const px = photoPixels(photo)
-  const box = px ? photoBox(px, { w: width, h: height }, crop.focalX, crop.focalY, crop.zoom) : null
+  // With no focal point set by hand, the faces' default for this shape (052).
+  const c = resolveCrop(crop, photo, { w: width, h: height })
+  const box = px ? photoBox(px, { w: width, h: height }, c.focalX, c.focalY, c.zoom) : null
   return (
     <div className="relative overflow-hidden flex-shrink-0" style={{ width, height, background: MAT[mat].color }}>
       <img

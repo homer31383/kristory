@@ -4,17 +4,20 @@ import { photoPixels, type BookPhoto } from './model'
 import { cropLabel, cropReading, fillShare, shownDpi, visibleRegion, DEFAULT_CROP, DEFAULT_FOCAL, DEFAULT_ZOOM, type CropValue, type Size } from './crop'
 import { cropFlag, dpiFlag } from './paginate'
 import { FlagChip } from './components'
+import { resolveCrop } from './faceCrop'
 
 /**
  * Focal point and fit zoom for one photo in one slot. The whole photo is
  * shown; the part outside the slot is dimmed. Tap or drag to move the focal
  * point; the slider runs from "Whole photo" to fill. Readouts show the DPI at
- * the shown size and how much is cropped.
+ * the shown size and how much is cropped. With no focal point set by hand
+ * (`auto`) and faces found (052), it shows the faces' default for this slot
+ * (faceCrop.ts), and Reset goes back to it.
  */
 export function CropControl({
   photo,
   slotIn,
-  value,
+  value: raw,
   onChange,
   maxSize = 320,
   focalOnly = false,
@@ -30,6 +33,9 @@ export function CropControl({
 }) {
   const [natural, setNatural] = useState<Size | null>(null)
   const px = photoPixels(photo) ?? natural
+  // What shows: the faces' default when nobody has set a focal point (raw stays auto, so a zoom change keeps it).
+  const value = resolveCrop(raw, photo, slotIn)
+  const onFaces = !!raw.auto && !!photo.face && !focalOnly
   const boxRef = useRef<HTMLDivElement>(null)
   const dragging = useRef(false)
 
@@ -41,7 +47,8 @@ export function CropControl({
     if (!r) return
     const fx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))
     const fy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))
-    onChange({ ...value, focalX: Math.round(fx * 1000) / 1000, focalY: Math.round(fy * 1000) / 1000 })
+    // A focal point chosen here is set by hand: it is stored, and the faces' default no longer applies.
+    onChange({ ...value, auto: false, focalX: Math.round(fx * 1000) / 1000, focalY: Math.round(fy * 1000) / 1000 })
   }
 
   const region = px ? visibleRegion(px, slotIn, value.focalX, value.focalY, value.zoom) : null
@@ -49,7 +56,7 @@ export function CropControl({
   const crop = px ? cropReading(px, slotIn, value.focalX, value.focalY, value.zoom) : null
   const share = px ? fillShare(px, slotIn, value.zoom) : 1
   const flags = [dpi !== null ? dpiFlag(dpi) : null, crop ? cropFlag(crop) : null].filter((f) => !!f)
-  const isDefault = value.focalX === DEFAULT_FOCAL && value.focalY === DEFAULT_FOCAL && (focalOnly || value.zoom === DEFAULT_ZOOM)
+  const isDefault = (onFaces || (value.focalX === DEFAULT_FOCAL && value.focalY === DEFAULT_FOCAL)) && (focalOnly || value.zoom === DEFAULT_ZOOM)
 
   return (
     <div>
@@ -134,6 +141,7 @@ export function CropControl({
             {flags.map((f) => (
               <FlagChip key={f.kind} flag={f} />
             ))}
+            {onFaces && <span data-face-crop>Centered on the faces</span>}
           </>
         )}
         <button

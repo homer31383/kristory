@@ -48,8 +48,10 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         // The spelling dictionary (about 560 KB) downloads only when Proofread
-        // opens, not with every app install or update.
-        globIgnores: ['**/spellDict-*.js'],
+        // opens, and the face finder (about 1.3 MB, 052) only when Find faces
+        // runs, not with every app install or update. Its model files in
+        // public/models/faces/ are .json and .bin, which are never precached.
+        globIgnores: ['**/spellDict-*.js', '**/faceDetect-*.js'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com/,

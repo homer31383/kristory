@@ -28,6 +28,7 @@ import { previewEditUrl } from '../book/editor/url'
 import { makeFullPage, materialize } from '../book/photoPages'
 import { UndoToast } from '../book/UndoToast'
 import { datedTrayCount } from '../book/trayPlan'
+import { bookPhotoKeys } from '../book/faceCrop'
 import { LayoutSelectionBar } from '../book/LayoutSelection'
 import { checkDays, groupOf } from '../book/combine'
 import { isMoved, moveItem, moveTargetBy, orderItemOf, resetToDateOrder, undoMoves, type KeyMove, type MoveTarget, type OrderItem } from '../book/reorder'
@@ -59,7 +60,7 @@ function pageRange(pages: number[] | undefined) {
 export default function BookReview() {
   const { bookId } = useParams<{ bookId: string }>()
   const navigate = useNavigate()
-  const { book, entries, items, isLoading, error: entriesError, views, pagination, bookTrip, measured, coverData, bookPhotos, photoById, fit } =
+  const { book, entries, items, isLoading, error: entriesError, views, pagination, bookTrip, measured, coverData, bookPhotos, photoById, fit, faces } =
     useBookPagination(bookId)
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -184,6 +185,8 @@ export default function BookReview() {
   const leftParts = [leftEntries && `${leftEntries} entr${leftEntries === 1 ? 'y' : 'ies'}`, leftPages && `${leftPages} page${leftPages === 1 ? '' : 's'}`].filter(Boolean)
   // The photo tray: the book's own photos no page uses, those with a capture date (Place tray photos on their days).
   const trayDated = datedTrayCount(bookPhotos, items)
+  // "Center crops on faces" (052): the book's photos the face finder has not checked yet (Find faces, in book settings).
+  const facesToFind = book.face_crops && faces ? bookPhotoKeys(items, bookPhotos).filter((k) => photoById.has(k) && !faces.has(k)).length : 0
   const over = pageCount > book.page_limit
 
   const flagsOf = (v: ItemView): ItemFlag[] => pagination?.flagsByItem.get(v.item.id) ?? []
@@ -419,6 +422,16 @@ export default function BookReview() {
                 data-place-tray
               >
                 Place tray photos ({trayDated})
+              </button>
+            )}
+            {facesToFind > 0 && (
+              <button
+                onClick={() => navigate(`/book/${book.id}/settings#faces`)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+                style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+                data-find-faces-link
+              >
+                Find faces ({facesToFind})
               </button>
             )}
             <button

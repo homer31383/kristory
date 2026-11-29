@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hero with four below</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+body{margin:0;font-family:Lora,Georgia,serif}
+.ph{position:absolute;display:block;border-radius:2px}
+</style>
+</helmet>
+<div style="width: 672px; height: 672px; box-sizing: border-box; position: relative; overflow: hidden; background: #FFFFFF; color: #14204A; font-family: Lora, Georgia, serif">
+<svg aria-hidden="true" width="0" height="0" style="position: absolute">
+<defs>
+<linearGradient id="gSkyB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#AFC8EE"/><stop offset="1" stop-color="#F6EFE0"/></linearGradient>
+<linearGradient id="gSkyC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9CC7DA"/><stop offset="1" stop-color="#EAF1F2"/></linearGradient>
+<linearGradient id="gSeaC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3F7F96"/><stop offset="1" stop-color="#2A5A78"/></linearGradient>
+<linearGradient id="gSkyD" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#CFE3F3"/><stop offset="1" stop-color="#F4F1E8"/></linearGradient>
+<g id="sceneB"><rect width="600" height="300" fill="url(#gSkyB)"/><circle cx="120" cy="76" r="28" fill="#FFF4D6"/><path d="M0 150 Q150 108 300 140 T600 128 V300 H0 Z" fill="#7B8FD0"/><path d="M0 190 Q200 150 600 182 V300 H0 Z" fill="#8A74C2"/><path d="M60 300 L240 176 M160 300 L290 178 M260 300 L340 180 M360 300 L390 182 M460 300 L440 181 M560 300 L500 180" stroke="#C8B8F0" stroke-width="5" stroke-opacity="0.7" fill="none"/></g>
+<g id="sceneC"><rect width="600" height="300" fill="url(#gSkyC)"/><rect y="176" width="600" height="124" fill="url(#gSeaC)"/><path d="M170 190 H310 L290 218 H190 Z" fill="#F2E8D5"/><rect x="212" y="166" width="58" height="24" fill="#E0504A"/><rect x="236" y="146" width="8" height="20" fill="#F2E8D5"/></g>
+<g id="sceneD"><rect width="600" height="300" fill="url(#gSkyD)"/><rect y="150" width="600" height="60" fill="#5DA4B8"/><rect y="206" width="600" height="94" fill="#F0DDB8"/><path d="M420 172 Q470 112 520 172 Z" fill="#E0504A"/><path d="M470 120 L470 244" stroke="#6B5A44" stroke-width="4" stroke-linecap="round"/></g>
+</defs>
+</svg>
+<h2 style="position: absolute; left: 48px; top: 30px; margin: 0; font-family: 'Great Vibes', cursive; font-weight: 400; font-size: 38px; line-height: 1.1; color: #284382">July 17</h2>
+<span style="position: absolute; left: 160px; top: 52px; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: #4A5578">Thursday</span>
+<div style="position: absolute; left: 48px; top: 92px; width: 564px; height: 510px">
+<svg class="ph" style="left:0;top:0" width="278" height="250" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice"><use href="#sceneB"/></svg>
+<svg class="ph" style="left:286px;top:0" width="278" height="250" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice"><use href="#sceneC"/></svg>
+<svg class="ph" style="left:0;top:258px" width="182" height="252" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice"><use href="#sceneD"/></svg>
+<svg class="ph" style="left:191px;top:258px" width="182" height="252" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice"><use href="#sceneB"/></svg>
+<svg class="ph" style="left:382px;top:258px" width="182" height="252" viewBox="0 0 600 300" preserveAspectRatio="xMidYMid slice"><use href="#sceneC"/></svg>
+</div>
+<p style="position: absolute; left: 48px; top: 636px; margin: 0; font-size: 12px; letter-spacing: 0.12em; color: #4A5578">14 &nbsp;&middot;&nbsp; Greenport</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":672,"height":672}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

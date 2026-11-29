@@ -6,7 +6,7 @@ import type { ItemView } from '../model'
 import type { BookPage, Pagination } from '../paginate'
 import { ScaledPage } from '../ScaledPage'
 import type { useTextFitter } from '../fit'
-import { FIT_TAG, templateNote, templateTiles, type PickFields, type PickTarget, type SlotFit } from '../layoutChoice'
+import { FIT_TAG, groupLabel, slotBadge, templateNote, templateTiles, type PickFields, type PickTarget, type SlotFit } from '../layoutChoice'
 import { PickPreview } from './LayoutChoice'
 import { smallButton } from './parts'
 import { usePickTiles } from './pickTiles'
@@ -48,8 +48,11 @@ function Tag({ kind, children }: { kind: keyof typeof TAG_STYLE; children: strin
  * this page's photos, crops, photo sizes and text and the default choice
  * (src/book/editor/pickTiles.ts), labelled with its slot count and a tag:
  * Fits, Fewer slots or More slots (templateTiles() in layoutChoice.ts),
- * Cannot be resized with the reason, and Now. Layouts this page cannot use
- * are dimmed at the end with the reason and cannot be tapped. Tapping one
+ * Cannot be resized with the reason, and Now; a layout with fewer or more
+ * slots than the page's photos also carries a badge on its thumbnail ("1
+ * more slot"). Grouped by photo count under a heading, the page's own count
+ * first. Layouts this page cannot use are dimmed at the end of their group
+ * with the reason and cannot be tapped. Tapping one
  * opens the same preview as the Fewer and More rows (PickPreview) in place of
  * the gallery; Back returns to the thumbnail. Two columns in the docked
  * panel and on the phone, three when the panel is wide (expanded on a
@@ -152,11 +155,25 @@ export function TemplateGallery({
           </p>
           <div ref={setEl} className="grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: GAP }} data-template-grid={cols}>
             {width > 0 &&
-              tiles.map((t) => {
+              tiles.map((t, i) => {
                 const p = thumbs.get(t.layout) ?? null
                 const k = t.slots
                 const note = templateNote(t.fit, k, n)
-                return (
+                const badge = slotBadge(k, n)
+                const heading =
+                  i === 0 || tiles[i - 1].slots !== k ? (
+                    <h4
+                      key={`g${k}`}
+                      className="text-xs font-semibold mt-2"
+                      style={{ gridColumn: '1 / -1', color: 'var(--text-secondary)' }}
+                      data-template-group={k}
+                    >
+                      {groupLabel(k)}
+                      {k === n ? ', like this page' : ''}
+                    </h4>
+                  ) : null
+                return [
+                  heading,
                   <button
                     key={t.layout}
                     type="button"
@@ -172,8 +189,17 @@ export function TemplateGallery({
                     data-fit={t.fit ?? 'unavailable'}
                     aria-label={`${LAYOUTS[t.layout].label}, ${k} slot${k === 1 ? '' : 's'}, ${t.fit ? FIT_TAG[t.fit] : t.unavailable}${t.notResizable ? ', cannot be resized' : ''}`}
                   >
-                    <div className="rounded" style={{ outline: t.current ? '2px solid var(--accent)' : 'none', outlineOffset: 3 }}>
+                    <div className="rounded relative" style={{ outline: t.current ? '2px solid var(--accent)' : 'none', outlineOffset: 3 }}>
                       {p ? <ScaledPage page={p} cover={cover} size={size} /> : <div style={{ width: size, height: size }} />}
+                      {badge && t.fit && (
+                        <span
+                          className="absolute text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                          style={{ top: 6, right: 6, backgroundColor: 'white', color: TAG_STYLE[t.fit].color, boxShadow: '0 1px 3px rgba(0,0,0,0.25)' }}
+                          data-slot-badge={k > n ? 'more' : 'fewer'}
+                        >
+                          {badge}
+                        </span>
+                      )}
                     </div>
                     <span className="text-xs font-medium leading-tight mt-1" style={{ color: 'var(--text-primary)' }}>
                       {LAYOUTS[t.layout].label}
@@ -201,8 +227,8 @@ export function TemplateGallery({
                         {t.unavailable}
                       </span>
                     )}
-                  </button>
-                )
+                  </button>,
+                ]
               })}
           </div>
         </>

@@ -228,7 +228,7 @@ const SAMPLE_BOOK: Book = {
   id: 'sample-book', title: 'Sample', date_from: null, date_to: null, trip_id: null, include_authors: 'both',
   trim_size: '7x7', bleed_in: 0.125, page_limit: 140, cover_choice: null, created_by: null, created_at: '', updated_at: '',
   cover_title: null, subtitle: '', byline: '', dedication: null, cover_date_line: '', theme: DEFAULT_THEME,
-  entry_source: 'journal', author_marks: 'colors', show_photo_times: false, edge_safety: 'off',
+  entry_source: 'journal', author_marks: 'colors', show_photo_times: false, edge_safety: 'off', auto_templates: false, face_crops: false,
 }
 
 export function samplePage(marks: AuthorMarks): BookPage | null {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useDeleteBook, useUpdateBook, type BookWording } from '../hooks/useBooks'
 import { useBookPagination } from '../hooks/useBookPagination'
 import { bookWording, buildCoverData, withCoverPhotos, wordingOf, type CoverPhotoChoice } from '../book/cover'
@@ -11,6 +11,8 @@ import { bookDateLine } from '../book/layouts/cover'
 import { WordingFields, WordingPreview } from '../book/WordingForm'
 import { ThumbBackfill } from '../book/ThumbBackfill'
 import { EdgeSafetyCard } from '../book/EdgeSafetyCard'
+import { FaceFinder } from '../book/FaceFinder'
+import { bookPhotoKeys } from '../book/faceCrop'
 import { edgeSafety, type EdgeSafety } from '../book/edge'
 import { switchesToInclude } from '../book/newBookPlan'
 import type { Book, BookAuthors } from '../types'
@@ -69,6 +71,21 @@ function SettingsForm({
   const [photoTimes, setPhotoTimes] = useState(!!book.show_photo_times)
   // Edge safety (048): saved with the form; the previews show it as chosen.
   const [edge, setEdge] = useState<EdgeSafety>(() => edgeSafety(book.edge_safety))
+  // Photo layouts (052): the photo templates on photo pages, and crops centered on faces; saved with the form.
+  const [autoTemplates, setAutoTemplates] = useState(!!book.auto_templates)
+  const [faceCrops, setFaceCrops] = useState(!!book.face_crops)
+  // Every photo this book uses or holds (its items' photos, kept off a page or not, and its photo tray), for Find faces.
+  const bookPhotoList = useMemo(
+    () => bookPhotoKeys(pagination.items, bookPhotos).map((k) => photoById.get(k)).filter((p): p is BookPhoto => !!p),
+    [pagination.items, bookPhotos, photoById],
+  )
+  // Review's "Find faces" link opens this card (#faces), once the page has laid out.
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash !== '#faces') return
+    const t = window.setTimeout(() => document.getElementById('faces')?.scrollIntoView({ block: 'start' }), 60)
+    return () => window.clearTimeout(t)
+  }, [hash])
   const samplePhoto = useMemo(() => views.find((v) => v.item.included && v.photos.length > 0)?.photos[0]?.photo ?? null, [views])
   // How many of the included photos have a time: a capture time (046 journal uploads, imports, the photo tray) or one set by hand.
   const timed = useMemo(() => {
@@ -137,6 +154,8 @@ function SettingsForm({
           cover_choice: withCoverPhotos(book.cover_choice, coverPick),
           show_photo_times: photoTimes,
           edge_safety: edge,
+          auto_templates: autoTemplates,
+          face_crops: faceCrops,
         },
       },
       {
@@ -279,6 +298,28 @@ function SettingsForm({
           Prints when each photo was taken, like "2:35 pm", from the camera's own clock. A photo can turn it on or off for itself, and get its own caption, in the editor.
           {timed.all > 0 && ` ${timed.withTime} of the ${timed.all} photos in this book have a time; the others print none.`}
         </p>
+      </div>
+
+      <div id="faces" className="rounded-xl border p-4 mb-4 space-y-2" style={{ ...cardStyle, scrollMarginTop: 16 }} data-photo-layouts>
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Photo layouts</h2>
+        <label className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: 'var(--text-primary)', minHeight: 44 }}>
+          <input type="checkbox" checked={autoTemplates} onChange={(e) => setAutoTemplates(e.target.checked)} className="w-4 h-4" style={{ accentColor: 'var(--accent)' }} data-auto-templates />
+          Use the new templates automatically
+        </label>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Pages of photos with no words get one of the photo templates (2 to 6 photos), picked by how many photos there are and their shapes. Pages
+          with words do not change. Off, pages are laid out as before. Every template is in the editor's layout picker either way.
+        </p>
+        <label className="flex items-center gap-2 text-sm cursor-pointer pt-2" style={{ color: 'var(--text-primary)', minHeight: 44 }}>
+          <input type="checkbox" checked={faceCrops} onChange={(e) => setFaceCrops(e.target.checked)} className="w-4 h-4" style={{ accentColor: 'var(--accent)' }} data-face-crops />
+          Center crops on faces
+        </label>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          A photo you have not cropped by hand is cropped to keep the faces in it in view, for whatever shape it prints in. Faces are found on
+          this device, once per photo; nothing is uploaded and the journal photo is not changed. Moving a photo in its slot still sets the crop
+          yourself.
+        </p>
+        <FaceFinder photos={bookPhotoList} />
       </div>
 
       {preview && (

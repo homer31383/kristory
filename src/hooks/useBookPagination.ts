@@ -5,6 +5,8 @@ import { paginate } from '../book/paginate'
 import { buildCoverData } from '../book/cover'
 import { useTextFitter } from '../book/fit'
 import type { BookItem } from '../types'
+import { useBookFaces } from './useBookFaces'
+import { faceBoxOf } from '../book/faceCrop'
 
 /**
  * Everything the review, editor, crops, preview and print screens need,
@@ -44,6 +46,10 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
   }, [entries, items, known, coverFront, coverBack])
   const extraQ = useBookExtraPhotos(extraIds)
   const extraPhotos = extraQ.data
+  // Faces (052), only while the book's "Center crops on faces" is on: off, no photo carries a face and crops are as before.
+  const faceCrops = !!book?.face_crops
+  const facesQ = useBookFaces(faceCrops)
+  const faces = faceCrops ? facesQ.data : undefined
 
   const derived = useMemo(() => {
     const photoById = new Map<string, BookPhoto>()
@@ -51,6 +57,12 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
     for (const e of entries ?? []) for (const p of e.photos) photoById.set(p.id, { ...p, entry_date: e.entry_date })
     for (const p of extraPhotos ?? []) if (!photoById.has(p.id)) photoById.set(p.id, p)
     for (const [id, p] of bookPhotoById(bookPhotoRows)) photoById.set(id, p)
+    if (faces) {
+      for (const [id, p] of photoById) {
+        const face = faceBoxOf(faces.get(id))
+        if (face) photoById.set(id, { ...p, face })
+      }
+    }
     const milestoneByEntry = new Map<string, BookMilestone>(milestones.map((m) => [m.entry_id, m]))
 
     const views: ItemView[] = []
@@ -77,7 +89,7 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
       // Automatic cover photos and the back line never come from a page left out of the book (050).
       coverData: ready && pagination ? buildCoverData(book, views, photoById, pagination) : null,
     }
-  }, [book, entries, items, milestones, fit, extraPhotos, bookPhotoRows])
+  }, [book, entries, items, milestones, fit, extraPhotos, bookPhotoRows, faces])
 
   return {
     book,
@@ -89,6 +101,8 @@ export function useBookPagination(bookId: string | undefined, draft?: BookItem |
     measured: !!fit,
     /** The text fitter (null until the book fonts load), for a preview that paginates the book with a change. */
     fit,
+    /** Faces found (052), by photo key, while the book's "Center crops on faces" is on; undefined otherwise or until read. */
+    faces,
     ...derived,
   }
 }

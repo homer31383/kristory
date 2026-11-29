@@ -1,6 +1,21 @@
 import type { Book, BookHiddenRange, BookItem, BookPhotoSize, BookPhotoSlot } from '../types'
 import { DEFAULT_FOCAL, DEFAULT_ZOOM, clampZoom, cropOf, type CropValue, type Size } from './crop'
-import { EMPTY_SLOT_FLAG, SIZES_UNUSED_FLAG, cropFlag, dpiFlag, hasEmptySpace, photoReadings, printedSlotInches, sizesUnusedOn, type BookPage, type ItemFlag, type Pagination } from './paginate'
+import {
+  EMPTY_SLOT_FLAG,
+  SIZES_UNUSED_FLAG,
+  cropFlag,
+  dpiFlag,
+  hasEmptySpace,
+  photoReadings,
+  printedSlotInches,
+  sizesUnusedOn,
+  smallFlag,
+  smallestPrinted,
+  type BookPage,
+  type ItemFlag,
+  type PagePhoto,
+  type Pagination,
+} from './paginate'
 import { hashText, resolveHiddenRanges } from './text'
 
 /**
@@ -11,10 +26,10 @@ import { hashText, resolveHiddenRanges } from './text'
 
 // ── Crops ────────────────────────────────────────────────────────────────────
 
-/** A slot with a crop applied; default values are left out of the row. */
+/** A slot with a crop applied; default values are left out of the row, and so is the focal point of an auto crop (faces, 052). */
 export function withCrop(slot: BookPhotoSlot, crop: CropValue): BookPhotoSlot {
   const out: BookPhotoSlot = placementOf(slot)
-  if (crop.focalX !== DEFAULT_FOCAL || crop.focalY !== DEFAULT_FOCAL) {
+  if (!crop.auto && (crop.focalX !== DEFAULT_FOCAL || crop.focalY !== DEFAULT_FOCAL)) {
     out.focal_x = crop.focalX
     out.focal_y = crop.focalY
   }
@@ -53,7 +68,12 @@ export function applyCrops(page: BookPage, crops: Map<string, CropValue>): BookP
     ...page,
     photos: page.photos.map((p) => {
       const c = crops.get(p.photo.id)
-      return c ? { ...p, focalX: c.focalX, focalY: c.focalY, zoom: clampZoom(c.zoom) } : p
+      if (!c) return p
+      // No focal point set by hand: the page keeps its faces' default (PagePhoto.face), at the crop's zoom.
+      if (c.auto) return { ...p, zoom: clampZoom(c.zoom) }
+      const next: PagePhoto = { ...p, focalX: c.focalX, focalY: c.focalY, zoom: clampZoom(c.zoom) }
+      delete next.face
+      return next
     }),
   }
 }
@@ -83,7 +103,10 @@ export function itemFlags(book: Book, pagination: Pagination | null, itemId: str
   const pages = all.filter((p) => !p.leftOut)
   // With the draft's photo sizes (049), "Photo sizes not used" and "Empty photo space" are read from them, not from the saved row.
   const base = (pagination?.flagsByItem.get(itemId) ?? []).filter(
-    (f) => f.kind !== 'low-dpi' && f.kind !== 'crop-loss' && (sizes === undefined || (f.kind !== 'sizes-unused' && f.kind !== 'empty-slot')),
+    (f) =>
+      f.kind !== 'low-dpi' &&
+      f.kind !== 'crop-loss' &&
+      (sizes === undefined || (f.kind !== 'sizes-unused' && f.kind !== 'empty-slot' && f.kind !== 'small-photo')),
   )
   let dpi = Infinity
   let crop: ItemFlag | null = null
@@ -103,6 +126,9 @@ export function itemFlags(book: Book, pagination: Pagination | null, itemId: str
   if (crop) out.push(crop)
   if (sizes !== undefined && all.length > 0 && sizesUnusedOn(sizes, all)) out.push(SIZES_UNUSED_FLAG)
   if (sizes !== undefined && hasEmptySpace(pages)) out.push(EMPTY_SLOT_FLAG)
+  // Photo sizes change how large a photo prints: with the draft's, "Small photo" is read from these pages.
+  const small = sizes !== undefined ? smallFlag(smallestPrinted(pages)) : null
+  if (small) out.push(small)
   return out
 }
 

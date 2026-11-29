@@ -1,5 +1,5 @@
 import type { BookPageLayout } from '../types'
-import { LAYOUTS, MANUAL_ONLY_LAYOUTS, isEntryLayout, rankLayouts, type LayoutId } from './catalog'
+import { LAYOUTS, MANUAL_ONLY_LAYOUTS, PHOTO_TEMPLATES, isEntryLayout, rankLayouts, type LayoutId } from './catalog'
 import { isResizable } from './sizes'
 import { isPortrait, type ItemView } from './model'
 import { isPlacedByHand, pageOf } from './photoPages'
@@ -48,6 +48,8 @@ export function photoPageOptions(page: BookPage): LayoutId[] {
   })
   const out = ranked.filter((id) => LAYOUTS[id].slots.length >= n)
   if (n === 1 && !out.includes('full-bleed')) out.unshift('full-bleed')
+  // The photo templates (2026-11-29) with a slot for every photo, whether or not automatic layout uses them.
+  for (const id of PHOTO_TEMPLATES) if (LAYOUTS[id].slots.length === n && !out.includes(id)) out.push(id)
   return out
 }
 

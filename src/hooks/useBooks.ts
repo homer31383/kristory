@@ -6,6 +6,7 @@ import { useUser } from './useUser'
 import { duplicateItemRow, writeItemPatch, type BookItemPatch } from '../book/itemWrites'
 import type { Book, BookItem, BookPhotoRow, BookPhotoSlot, EntryPhoto, User } from '../types'
 import {
+  BOOK_PHOTO_PREFIX,
   bookPhotoKey,
   bookPhotoAsPhoto,
   draftItem,
@@ -157,7 +158,7 @@ export function useBook(bookId: string | undefined) {
 
 export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' | 'include_authors' | 'trim_size' | 'page_limit'> &
   Partial<BookWording> &
-  Partial<Pick<Book, 'entry_source' | 'edge_safety'>>
+  Partial<Pick<Book, 'entry_source' | 'edge_safety' | 'auto_templates' | 'face_crops'>>
 
 /**
  * The words a book prints on its covers, title page and dedication (036),
@@ -173,8 +174,9 @@ export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'de
 export async function createBookWithDrafts(input: NewBook, userId: string | null): Promise<Book> {
   const { data, error } = await supabase
     .from('book_books')
-    // New books start with Safe margins (Edge safety, 048); books from before keep Off.
-    .insert({ edge_safety: NEW_BOOK_EDGE, ...input, created_by: userId })
+    // New books start with Safe margins (Edge safety, 048), the photo templates on photo pages and crops centered on faces (052);
+    // books from before keep Off, and both off.
+    .insert({ edge_safety: NEW_BOOK_EDGE, auto_templates: true, face_crops: true, ...input, created_by: userId })
     .select()
     .single()
   if (error) throw error
@@ -222,6 +224,32 @@ async function insertDrafts(rows: ReturnType<typeof draftItem>[]) {
  * deleted again (items and photo rows cascade), so a failed copy leaves
  * nothing.
  */
+/**
+ * Duplicate book: the faces found in the book's own photos (052) for their
+ * copies, so the copy is not checked again. Best effort: faces are only a
+ * default for crops and Find faces can always look again, so a failure here
+ * never stops the copy. Journal photos keep their one row, shared by books.
+ */
+async function copyBookPhotoFaces(idMap: Map<string, string>): Promise<void> {
+  const ids = [...idMap.keys()].map((k) => k.slice(BOOK_PHOTO_PREFIX.length))
+  try {
+    for (const part of chunk(ids, 100)) {
+      const { data, error } = await supabase.from('book_photo_faces').select('book_photo_id, faces, detector, created_by').in('book_photo_id', part)
+      if (error) return
+      const rows = ((data ?? []) as { book_photo_id: string; faces: unknown; detector: string; created_by: string | null }[]).map((r) => ({
+        ...r,
+        book_photo_id: (idMap.get(bookPhotoKey(r.book_photo_id)) ?? '').slice(BOOK_PHOTO_PREFIX.length),
+      }))
+      const fresh = rows.filter((r) => r.book_photo_id)
+      if (fresh.length === 0) continue
+      const { error: e } = await supabase.from('book_photo_faces').insert(fresh)
+      if (e) return
+    }
+  } catch {
+    // Faces are found again by Find faces.
+  }
+}
+
 export function useDuplicateBook() {
   const queryClient = useQueryClient()
   const { user } = useUser()
@@ -257,6 +285,7 @@ export function useDuplicateBook() {
           const { error: e } = await supabase.from('book_photos').insert(part)
           if (e) throw e
         }
+        await copyBookPhotoFaces(idMap)
         const remap = (id: string | null | undefined) => (id && idMap.get(id)) || id
         const remapSlots = (slots: BookPhotoSlot[]) => slots.map((s) => ({ ...s, photo_id: remap(s.photo_id)! }))
         // Focal points, strengths and "No photo" (cover_choice.front, .back) carry over as they are.

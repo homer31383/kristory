@@ -70,6 +70,7 @@ async function fetchData(onProgress: ProgressCallback) {
     bookItems,
     bookPhotos,
     bookDictionary,
+    bookPhotoFaces,
   ] = await Promise.all([
     fetchAll('users', '*', 'name'),
     fetchAll('journal_entries', '*', 'entry_date'),
@@ -107,6 +108,7 @@ async function fetchData(onProgress: ProgressCallback) {
     fetchAllOptional('book_items', '*', 'sort_key'),
     fetchAllOptional('book_photos', '*', 'created_at'),
     fetchAllOptional('book_dictionary', '*', 'word'),
+    fetchAllOptional('book_photo_faces', '*', 'created_at'),
   ])
 
   return {
@@ -117,7 +119,7 @@ async function fetchData(onProgress: ProgressCallback) {
     familyPosts, familyPostPhotos, nameSuggestions, appSettings,
     showerEvent, showerGuests, showerTasks, showerSchedule, showerHelpers, showerPhotos, showerMenu,
     journalMedia,
-    books, bookItems, bookPhotos, bookDictionary,
+    books, bookItems, bookPhotos, bookDictionary, bookPhotoFaces,
   }
 }
 
@@ -365,6 +367,9 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       show_photo_times: b.show_photo_times ?? false,
       // Edge safety (048): 'off', 'safe' (Safe margins) or 'strict'.
       edge_safety: b.edge_safety ?? 'off',
+      // 052: "Use the new templates automatically" and "Center crops on faces".
+      auto_templates: b.auto_templates ?? false,
+      face_crops: b.face_crops ?? false,
       // Photos that belong to the book, not the journal (037). Files are in
       // photos/ at their path, like journal photos.
       book_photos: raw.bookPhotos
@@ -487,6 +492,13 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
     })),
     // 047: the household spelling dictionary ("Add to dictionary" in Proofread, every book).
     spelling_dictionary: raw.bookDictionary.filter((w: any) => !w.book_id).map((w: any) => w.word),
+    // 052: faces found in photos (Find faces), by the photo's storage path; each face a fraction of the photo.
+    photo_faces: (raw.bookPhotoFaces as { entry_photo_id: string | null; book_photo_id: string | null; faces: unknown; detector: string }[]).map((f) => ({
+      storage_path: (f.book_photo_id ? bookPhotoPathById.get(f.book_photo_id) : f.entry_photo_id ? photoPathById.get(f.entry_photo_id) : undefined) ?? null,
+      book_photo: !!f.book_photo_id,
+      faces: f.faces ?? [],
+      detector: f.detector,
+    })),
     app_settings: settingsObj,
   }
 }
@@ -1149,6 +1161,8 @@ CREATE TABLE IF NOT EXISTS book_books (
   author_marks text NOT NULL DEFAULT 'colors' CHECK (author_marks IN ('badge_colors', 'colors', 'none')),
   show_photo_times boolean NOT NULL DEFAULT false,
   edge_safety text NOT NULL DEFAULT 'off' CHECK (edge_safety IN ('off', 'safe', 'strict')),
+  auto_templates boolean NOT NULL DEFAULT false,
+  face_crops boolean NOT NULL DEFAULT false,
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -1252,6 +1266,26 @@ revoke all on public.book_dictionary from anon, public;
 revoke truncate, references, trigger on public.book_dictionary from authenticated, anon, public;
 grant select, insert, delete on public.book_dictionary to authenticated;
 grant select on public.book_dictionary to service_role;
+
+-- Faces found in photos by the on-device detector (052), once per photo.
+-- faces: [{x, y, w, h, score}], fractions of the photo; [] when none.
+CREATE TABLE IF NOT EXISTS book_photo_faces (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  entry_photo_id uuid UNIQUE REFERENCES entry_photos(id) ON DELETE CASCADE,
+  book_photo_id uuid UNIQUE REFERENCES book_photos(id) ON DELETE CASCADE,
+  faces jsonb NOT NULL DEFAULT '[]'::jsonb,
+  detector text NOT NULL,
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT book_photo_faces_one_photo CHECK (num_nonnulls(entry_photo_id, book_photo_id) = 1),
+  CONSTRAINT book_photo_faces_array CHECK (jsonb_typeof(faces) = 'array')
+);
+ALTER TABLE book_photo_faces ENABLE ROW LEVEL SECURITY;
+CREATE POLICY household_only ON book_photo_faces FOR ALL TO authenticated
+  USING (public.is_household()) WITH CHECK (public.is_household());
+revoke all on public.book_photo_faces from anon, public;
+revoke truncate, references, trigger on public.book_photo_faces from authenticated, anon, public;
+grant select, insert, update, delete on public.book_photo_faces to authenticated;
 
 -- ============================================
 -- STORAGE BUCKET
@@ -1384,6 +1418,9 @@ a) MANUAL SQL APPROACH:
         are not in this ZIP and can be made again from the originals)
     27. book_dictionary (data.json "spelling_dictionary": book_id null;
         each book's "ignored_words": that book's id)
+    28. book_photo_faces (data.json "photo_faces": match photos by
+        storage_path; book_photo true means a book_photos row. Optional:
+        Find faces in book settings makes them again)
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

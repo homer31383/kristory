@@ -4,6 +4,8 @@ import {
   DPI_HARD,
   DPI_SOFT,
   LAYOUTS,
+  MAX_PAGE_PHOTOS,
+  MIN_PHOTO_PX,
   PAGE_WIDTH_PX,
   chooseLayout,
   isEntryLayout,
@@ -31,6 +33,7 @@ import { applySizes, unusedSizes, type EmptySlots, type PageSizes } from './size
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
 import { cmpPos, inLeftOut, rangeAt, stopsOf, type TextPos } from './leftOutRanges'
 import { MAX_COMBINED_DAYS, runFrom, tripsInForce, type CombinedGroup } from './combine'
+import { focalOf, type FaceBox } from './faceCrop'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -61,6 +64,12 @@ export interface PagePhoto {
   label?: LabelSpot
   /** "Bleed on purpose" (BookPhotoSlot.bleed): under Safe margins the photo runs off the edge as designed. */
   bleed?: boolean
+  /**
+   * The photo's faces (052) when its slot has no focal point set by hand:
+   * it prints centered on them for the box it prints in (faceCrop.ts
+   * focalOf()), and focalX and focalY are not used.
+   */
+  face?: FaceBox | null
 }
 
 /** One day on a two-quiet page. */
@@ -151,7 +160,7 @@ export type FitFn = ((page: BookPage) => number) & {
   room?: (page: BookPage) => number
 }
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot' | 'leftout-lost' | 'combine-overflow' | 'combine-apart'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot' | 'leftout-lost' | 'combine-overflow' | 'combine-apart' | 'small-photo'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -284,6 +293,8 @@ function slotFor(v: ItemView, photo: BookPhoto, bookTimes: boolean): PagePhoto {
     zoom: clampZoom(slot?.zoom),
     ...(caption ? { caption } : {}),
     ...(slot?.bleed ? { bleed: true } : {}),
+    // Faces (052): only for a photo nobody has given a focal point.
+    ...(photo.face && slot?.focal_x == null && slot?.focal_y == null ? { face: photo.face } : {}),
   }
 }
 
@@ -333,6 +344,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   const edge = edgeSafety(book.edge_safety)
   // "Show time on all photos" (046); a photo's own show_time overrides it.
   const bookTimes = !!book.show_photo_times
+  // "Use the new templates automatically" (052): pages of photos with no words get a photo template.
+  const fresh = !!book.auto_templates
   // Initial badges only for 'badge_colors'; the other settings print none.
   const withBadges = authorMarks(book.author_marks) === 'badge_colors'
   const badgesFor = (blocks: PageBlock[], fallback: AuthorKey[]) => (withBadges ? badgesOf(blocks, fallback) : [])
@@ -434,12 +447,13 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     const out = new Set(v.photos.filter((p) => p.slot.out).map((p) => p.photo.id))
     let rest = photos
     while (rest.length > 0) {
-      const chunk = rest.slice(0, grids ? 6 : 4)
+      // Up to 6 photos a page when placed by hand or with the photo templates on (052), else 4 as before.
+      const chunk = rest.slice(0, grids || fresh ? MAX_PAGE_PHOTOS : 4)
       const next: LayoutId =
         full && rest.length === 1
           ? 'full-bleed'
           : chooseLayout(
-              { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false, grids },
+              { photoCount: chunk.length, portraitCount: chunk.filter(isPortrait).length, words: 0, milestone: false, grids, fresh },
               lastLayout(),
             )
       const n = LAYOUTS[next].slots.length
@@ -534,6 +548,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
                 words,
                 milestone: first && k === 0 && !!v.milestone,
                 grids: byHand,
+                fresh,
               },
               lastLayout(),
             ))
@@ -1030,6 +1045,36 @@ export function printedSlotInches(book: Book, page: BookPage, index: number): { 
   return { w: inches.w, h: Math.max(0.1, inches.h - CAPTION_BAND_PX / 96) }
 }
 
+/**
+ * The short side, in px, of the photo in slot `index` as it prints: where
+ * the geometry puts it (Edge safety, photo sizes, shared space), less a
+ * caption line under it. Null for a slot with no photo.
+ */
+export function printedShortPx(page: BookPage, index: number): number | null {
+  const p = page.photos[index]
+  const r = p ? pageSlot(page, index) : null
+  if (!r) return null
+  const w = r.w * PAGE_WIDTH_PX
+  const h = r.h * PAGE_WIDTH_PX - (p.caption && captionPlace(page.layout, index, r) === 'under' ? CAPTION_BAND_PX : 0)
+  return Math.min(w, h)
+}
+
+/** The "Small photo" flag for a photo's short side in px, or null at 1.5 in (MIN_PHOTO_PX) or more. Soft: pickers no longer offer such layouts, pages laid out before keep theirs. */
+export function smallFlag(px: number): ItemFlag | null {
+  if (px >= MIN_PHOTO_PX - 0.5) return null
+  return { kind: 'small-photo', severity: 'soft', label: `Small photo (${(px / 96).toFixed(1)} in)` }
+}
+
+/** The smallest short side, in px, of the photos on these pages; Infinity with none. */
+export function smallestPrinted(pages: BookPage[]): number {
+  let min = Infinity
+  for (const page of pages) page.photos.forEach((_, i) => {
+    const px = printedShortPx(page, i)
+    if (px !== null) min = Math.min(min, px)
+  })
+  return min
+}
+
 /** The photos on a page whose caption is shortened (ellipsis), by index. */
 export function cutCaptions(page: BookPage, measured: boolean): number[] {
   const out: number[] = []
@@ -1048,11 +1093,12 @@ export function photoReadings(book: Book, page: BookPage): PhotoReading[] {
     const px = photoPixels(p.photo)
     const inches = printedSlotInches(book, page, index)
     if (!px || !inches) return { index, photoId: p.photo.id, dpi: null, crop: null }
+    const f = focalOf(p, inches.w, inches.h)
     return {
       index,
       photoId: p.photo.id,
       dpi: shownDpi(px, inches, p.zoom),
-      crop: cropReading(px, inches, p.focalX, p.focalY, p.zoom),
+      crop: cropReading(px, inches, f.focalX, f.focalY, p.zoom),
     }
   })
 }
@@ -1083,8 +1129,12 @@ function flagItems(
   const worstCrop = new Map<string, CropReading>()
   // Items with a photo caption shortened (ellipsis) where it landed.
   const cut = new Set<string>()
+  // The smallest short side each item's photos print at (a page shared by two items counts for both).
+  const smallest = new Map<string, number>()
   for (const page of pages) {
     if (cutCaptions(page, measured).length > 0) for (const itemId of page.itemIds) cut.add(itemId)
+    const least = smallestPrinted([page])
+    if (least < Infinity) for (const itemId of page.itemIds) smallest.set(itemId, Math.min(smallest.get(itemId) ?? Infinity, least))
     for (const r of photoReadings(book, page)) {
       for (const itemId of page.itemIds) {
         if (r.dpi !== null) minDpi.set(itemId, Math.min(minDpi.get(itemId) ?? Infinity, r.dpi))
@@ -1121,6 +1171,9 @@ function flagItems(
     const crop = worstCrop.get(v.item.id)
     const cropF = crop ? cropFlag(crop) : null
     if (cropF) flags.push(cropF)
+    const least = smallest.get(v.item.id)
+    const smallF = least !== undefined ? smallFlag(least) : null
+    if (smallF) flags.push(smallF)
     if (v.item.included && printedIds(v).some((id) => (uses.get(id) ?? 0) > 1)) {
       flags.push({ kind: 'duplicate-photo', severity: 'soft', label: 'Duplicate photo' })
     }
@@ -1174,6 +1227,9 @@ export function photoFlagsByItem(
       if (dpi) add(itemId, r.photoId, dpi)
       const crop = r.crop ? cropFlag(r.crop) : null
       if (crop) add(itemId, r.photoId, crop)
+      const px = printedShortPx(page, r.index)
+      const small = px !== null ? smallFlag(px) : null
+      if (small) add(itemId, r.photoId, small)
     }
   }
   // Only photos that print count (a photo only on a left-out page, 050, prints nowhere).

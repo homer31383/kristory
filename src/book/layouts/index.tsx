@@ -25,6 +25,7 @@ import NavyTop from './NavyTop'
 import NavyTrio from './NavyTrio'
 import Opener from './Opener'
 import PhotoDay from './PhotoDay'
+import PhotoTemplate from './PhotoTemplate'
 import SplitDay from './SplitDay'
 import TextDay from './TextDay'
 import Title from './Title'
@@ -59,6 +60,19 @@ const PAGE_COMPONENTS: Partial<Record<LayoutId, ComponentType<LayoutProps>>> = {
   'white-five': WhiteFive,
   'white-six': WhiteSix,
   'navy-panel': NavyPanel,
+  // The photo templates (2026-11-29): one component, the geometry per layout (catalog.ts, edge.ts, sizes.ts).
+  'tall-pair': PhotoTemplate,
+  'wide-stack': PhotoTemplate,
+  inset: PhotoTemplate,
+  'hero-two': PhotoTemplate,
+  'three-cols': PhotoTemplate,
+  'hero-three': PhotoTemplate,
+  'side-strip': PhotoTemplate,
+  'two-three': PhotoTemplate,
+  'pano-four': PhotoTemplate,
+  'grid-six': PhotoTemplate,
+  'grid-wide': PhotoTemplate,
+  'mosaic-six': PhotoTemplate,
 }
 
 /**
@@ -73,6 +87,7 @@ function withCaptionPlaces(page: BookPage): BookPage {
     photos: page.photos.map((p, i) => {
       if (!p.caption) return p
       const captionAt = captionPlace(page.layout, i, pageSlot(page, i))
+      // A corner label moves in under Edge safety; a chip (photo templates) sits at its own spot.
       return captionAt === 'corner' ? { ...p, captionAt, label: labelSpot(page.layout, pagePhotoPx(page, i), page.side, page.edge) } : { ...p, captionAt }
     }),
   }

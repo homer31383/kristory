@@ -5,6 +5,7 @@ import type { AuthorKey } from './model'
 import type { BookPage, ItemFlag } from './paginate'
 import { alpha, useBookTheme, type BookTheme } from './tokens'
 import { pageSlot } from './edge'
+import { focalOf } from './faceCrop'
 
 /** The tag on a section (and its item) that prints a book-only text copy (042). */
 export function EditedTag() {
@@ -97,10 +98,13 @@ export function PageThumb({
       style={{ width: size, height: size, background: toneBackground(theme, layout.tone), boxShadow: '0 1px 3px rgba(0,0,0,0.18)' }}
       title={`Page ${page.number}: ${layout.label}`}
     >
-      {page.photos.map(({ photo, focalX, focalY }, j) => {
+      {page.photos.map((pp, j) => {
+        const { photo } = pp
         // Where the photo prints under the book's Edge safety (edge.ts).
         const slot = pageSlot(page, j)
         if (!slot) return null
+        // The focal point set by hand, or with faces (052) the default for this slot.
+        const { focalX, focalY } = focalOf(pp, slot.w, slot.h)
         return (
           <img
             key={photo.id + j}

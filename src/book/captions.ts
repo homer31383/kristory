@@ -1,5 +1,5 @@
 import type { BookPhotoSlot } from '../types'
-import { LAYOUTS, matTone, type LayoutId, type SlotRect } from './catalog'
+import { LAYOUTS, MIN_PHOTO_PX, PAGE_WIDTH_PX, isPhotoTemplate, matTone, type LayoutId, type SlotRect } from './catalog'
 import type { BookPhoto } from './model'
 import { cleanText } from './str'
 
@@ -29,6 +29,8 @@ export const CAPTION_FONT_PX = 11
 /** The corner label on dark and full-bleed pages: its distance from the photo's edges and its side padding. */
 export const LABEL_INSET_PX = 18
 export const LABEL_PAD_X = 7
+/** A caption chip (photo templates, where a line under the photo would take it under 1.5 in): this far in from the bottom left corner, as a day chip. */
+export const CHIP_INSET_PX = 6
 /** The longest caption the editor takes. */
 export const CAPTION_MAX_CHARS = 120
 /** Between a photo's caption and its time. */
@@ -126,8 +128,12 @@ export function withShowTime(slot: BookPhotoSlot, on: boolean, bookTimes: boolea
   return on === !!bookTimes ? rest : { ...rest, show_time: on }
 }
 
-/** Where a caption goes: a line under the photo, or a label in its bottom corner. */
-export type CaptionPlace = 'under' | 'corner'
+/**
+ * Where a caption goes: a line under the photo, a label in its bottom
+ * corner, or a chip over its bottom left corner (a photo template's photo
+ * that a line would make smaller than 1.5 in on its short side).
+ */
+export type CaptionPlace = 'under' | 'corner' | 'chip'
 
 /**
  * The caption's place for the photo in slot `index` of a layout: under it on
@@ -139,7 +145,10 @@ export type CaptionPlace = 'under' | 'corner'
 export function captionPlace(layout: LayoutId, index: number, slot?: SlotRect | null): CaptionPlace {
   if (matTone(layout) !== 'light') return 'corner'
   const s = slot ?? LAYOUTS[layout].slots[index]
-  return s && s.y + s.h > 0.97 ? 'corner' : 'under'
+  if (s && s.y + s.h > 0.97) return 'corner'
+  // A photo template keeps every photo at 1.5 in or more: where the line would take it under, the caption is a chip.
+  if (s && isPhotoTemplate(layout) && Math.min(s.w * PAGE_WIDTH_PX, s.h * PAGE_WIDTH_PX - CAPTION_BAND_PX) < MIN_PHOTO_PX - 0.5) return 'chip'
+  return 'under'
 }
 
 /**
@@ -148,7 +157,9 @@ export function captionPlace(layout: LayoutId, index: number, slot?: SlotRect | 
  * its own side (larger when Edge safety moves it in from the trim).
  */
 export function captionRoom(place: CaptionPlace, photoWidth: number, labelX = LABEL_INSET_PX): number {
-  return place === 'under' ? photoWidth : Math.max(0, photoWidth - labelX - LABEL_INSET_PX - 2 * LABEL_PAD_X)
+  if (place === 'under') return photoWidth
+  if (place === 'chip') return Math.max(0, photoWidth - 2 * CHIP_INSET_PX - 2 * LABEL_PAD_X)
+  return Math.max(0, photoWidth - labelX - LABEL_INSET_PX - 2 * LABEL_PAD_X)
 }
 
 export const CAPTION_CSS_FONT = `italic 400 ${CAPTION_FONT_PX}px Lora`
