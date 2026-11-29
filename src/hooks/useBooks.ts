@@ -21,6 +21,7 @@ import { readTakenAt, withTakenAt } from '../lib/exifTime'
 import type { AddPlan } from '../book/addEntries'
 import type { KeyMove } from '../book/reorder'
 import { NEW_BOOK_EDGE } from '../book/edge'
+import { removeUnreferencedFiles } from '../book/photoFiles'
 
 export const BOOK_ENTRY_SELECT =
   'id, entry_date, ' +
@@ -322,7 +323,7 @@ export function useUpdateBook() {
 /** Deletes a book: its items and photo rows cascade, then the photo files no other book uses. */
 export async function deleteBookFully(id: string): Promise<void> {
   // The book's photo files, before the rows cascade away.
-  const photos = await fetchPaged<Pick<BookPhotoRow, 'path' | 'print_path'>>(
+  const photos = await fetchPaged<Pick<BookPhotoRow, 'path' | 'print_path' | 'thumb_path'>>(
     (from, to) => supabase.from('book_photos').select('*').eq('book_id', id).range(from, to),
     1000,
   )
@@ -339,34 +340,6 @@ export function useDeleteBook() {
       queryClient.invalidateQueries({ queryKey: ['books'] })
     },
   })
-}
-
-/**
- * Removes book photo files that no book_photos row uses any more. A
- * duplicated book shares its files with the original, so a file goes only
- * when its last row is gone. Failures are logged, never thrown: the rows are
- * already deleted and a stray file is harmless.
- */
-async function removeUnreferencedFiles(photos: Pick<BookPhotoRow, 'path' | 'print_path' | 'thumb_path'>[]) {
-  const paths = [...new Set(photos.map((p) => p.path))]
-  if (paths.length === 0) return
-  try {
-    const still = new Set<string>()
-    for (const part of chunk(paths, 150)) {
-      const { data, error } = await supabase.from('book_photos').select('path').in('path', part)
-      if (error) throw error
-      for (const r of (data ?? []) as { path: string }[]) still.add(r.path)
-    }
-    const files = photos
-      .filter((p) => !still.has(p.path))
-      .flatMap((p) => [p.path, p.print_path, p.thumb_path].filter((x): x is string => !!x))
-    for (const part of chunk([...new Set(files)], 100)) {
-      const { error } = await supabase.storage.from('kristory-photos').remove(part)
-      if (error) throw error
-    }
-  } catch (err) {
-    console.error('[book] Could not remove book photo files:', err)
-  }
 }
 
 // ── Book photos (book_photos, migration 037) ─────────────────────────────────

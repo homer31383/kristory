@@ -5,6 +5,7 @@ import { keyForDate } from './custom'
 import { bookPhotoKey, heroIdFor } from './model'
 import { appendPhotoSlots } from './addEntries'
 import { writeItemPatch } from './itemWrites'
+import { removeUnreferencedFiles } from './photoFiles'
 import { dHashFromGray, FILL_FIELDS, type BookPhotoFacts, type FillField, type FillPatch, type JournalPhotoLite } from './importPlan'
 
 /** Batch photo import, the network and canvas part. The rules are in importPlan.ts. */
@@ -264,8 +265,8 @@ export async function attachImported(
  * "Remove these": takes the imported photos out of any journal entry rows
  * they were added to (reading each row fresh, so other changes stay; an
  * entry that was skipped before is skipped again), deletes the pages and
- * photos the import made, then their files. The files are new to this
- * import, so nothing else uses them.
+ * photos the import made, then the files no book_photos row uses any more
+ * (a duplicate of the book made meanwhile shares them, and keeps them).
  */
 export async function removeImport(itemIds: string[], rows: BookPhotoRow[], attached: AttachRecord[] = []): Promise<void> {
   for (const r of attached) {
@@ -287,9 +288,5 @@ export async function removeImport(itemIds: string[], rows: BookPhotoRow[], atta
     const { error } = await supabase.from('book_photos').delete().in('id', rows.slice(i, i + 100).map((r) => r.id))
     if (error) throw error
   }
-  const files = rows.flatMap((r) => [r.path, r.print_path, r.thumb_path].filter((p): p is string => !!p))
-  for (let i = 0; i < files.length; i += 100) {
-    const { error } = await supabase.storage.from(BUCKET).remove(files.slice(i, i + 100))
-    if (error) console.error('[import] Could not remove files:', error.message)
-  }
+  await removeUnreferencedFiles(rows)
 }
