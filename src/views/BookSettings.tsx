@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useDeleteBook, useUpdateBook, type BookWording } from '../hooks/useBooks'
 import { useBookPagination } from '../hooks/useBookPagination'
+import { pageColorOf } from '../book/pageColor'
+import { pageList } from '../book/checks'
 import { bookWording, buildCoverData, withCoverPhotos, wordingOf, type CoverPhotoChoice } from '../book/cover'
 import { CoverPhotos } from '../book/CoverPhotos'
 import { photoTime } from '../book/captions'
@@ -95,10 +97,15 @@ function SettingsForm({
   // Review's "Find faces" link opens this card (#faces), once the page has laid out.
   const { hash } = useLocation()
   useEffect(() => {
-    if (hash !== '#faces') return
-    const t = window.setTimeout(() => document.getElementById('faces')?.scrollIntoView({ block: 'start' }), 60)
+    if (hash !== '#faces' && hash !== '#bleed') return
+    const t = window.setTimeout(() => document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }), 60)
     return () => window.clearTimeout(t)
   }, [hash])
+  // Pages whose background is not white (056 page colors, and the layouts designed on navy, mid or pale): Bleed.
+  const coloredPages = useMemo(
+    () => (pagination.pagination?.pages ?? []).filter((p) => p.kind !== 'blank' && pageColorOf(p) !== 'white').map((p) => p.number),
+    [pagination.pagination],
+  )
   const samplePhoto = useMemo(() => views.find((v) => v.item.included && v.photos.length > 0)?.photos[0]?.photo ?? null, [views])
   // How many of the included photos have a time: a capture time (046 journal uploads, imports, the photo tray) or one set by hand.
   const timed = useMemo(() => {
@@ -465,6 +472,20 @@ function SettingsForm({
           <EdgeSafetyCard value={edge} onChange={setEdge} cover={preview.cover} photo={samplePhoto} />
         </div>
       )}
+
+      <div id="bleed" className="rounded-xl border p-4 mb-4 space-y-2 scroll-mt-4" style={cardStyle} data-bleed-card>
+        <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>Bleed</h2>
+        <p className="text-xs" style={{ color: 'var(--text-secondary)' }} data-bleed-count>
+          {coloredPages.length === 0
+            ? 'No page has a colored background, so nothing here needs bleed.'
+            : `${coloredPages.length} page${coloredPages.length === 1 ? ' has' : 's have'} a colored background to the edge (${pageList(coloredPages)}).`}
+        </p>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          The PDF is each page at 7 x 7 in with no bleed. A printer cuts a little past or short of the edge, so a color that stops at the edge can show
+          a thin white line. Until bleed is part of the PDF, ask the printer to extend the edges (bleed on the printer's side), or give those pages White in
+          the Preview's Page color. Edge safety above keeps text, photos and page numbers clear of the cut either way.
+        </p>
+      </div>
 
       {error && <p className="text-xs mb-2" style={{ color: '#E0504A' }}>{error}</p>}
       <div className="flex gap-2">

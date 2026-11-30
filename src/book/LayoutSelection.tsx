@@ -3,6 +3,7 @@ import { format, parse } from 'date-fns'
 import { LAYOUTS, type LayoutId } from './catalog'
 import { DEFAULT_CHOICE, batchOptions, type BatchItem, type BatchPlan, type ExtraPhotos, type PickChoice } from './layoutChoice'
 import type { EmptySlots } from './sizes'
+import { PAGE_COLORS, swatchOf, type PageColor } from './pageColor'
 
 /**
  * Review: one layout for the first page of several selected pages at once.
@@ -23,6 +24,7 @@ export function LayoutSelectionBar({
   onApply,
   onApplyPlans,
   onFill,
+  onColor,
   onClear,
   onDone,
   combine,
@@ -35,6 +37,8 @@ export function LayoutSelectionBar({
   onApply: (layout: LayoutId | null) => void
   onApplyPlans: (plans: BatchPlan[], layout: LayoutId) => void
   onFill: (on: boolean) => void
+  /** Page color (056) on every page of the selected items; null: as designed. */
+  onColor?: (color: PageColor | null) => void
   onClear: () => void
   onDone: () => void
   /** Combined days (051): whether the selected days can share a page, and opening the panel's preview of them. */
@@ -212,6 +216,28 @@ export function LayoutSelectionBar({
             <button className={chip} style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)' }} data-unfill-all onClick={() => onFill(false)}>
               Designed height
             </button>
+          </div>
+        )}
+        {selected.length > 0 && onColor && (
+          <div className="flex gap-1.5 overflow-x-auto pt-1 items-center" data-color-all-row>
+            <span className="text-[11px] whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+              Page color, every page:
+            </span>
+            <button className={chip} style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)', minHeight: 44 }} data-color-all="auto" onClick={() => onColor(null)}>
+              As designed
+            </button>
+            {PAGE_COLORS.map((c) => (
+              <button
+                key={c.value}
+                className={`${chip} flex items-center gap-1.5`}
+                style={{ borderColor: 'var(--border-card)', color: 'var(--text-primary)', minHeight: 44 }}
+                data-color-all={c.value}
+                onClick={() => onColor(c.value)}
+              >
+                <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 12, height: 12, background: swatchOf(c.value), border: '1px solid var(--border-card)' }} />
+                {c.label}
+              </button>
+            ))}
           </div>
         )}
       </div>

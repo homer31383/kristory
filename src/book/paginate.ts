@@ -31,6 +31,7 @@ import { printedSeg, segCaption, segOf } from './breaks'
 import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
 import { applySizes, unusedSizes, type EmptySlots, type PageSizes } from './sizes'
+import { colorPages, type PageColor } from './pageColor'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
 import { cmpPos, inLeftOut, rangeAt, stopsOf, type TextPos } from './leftOutRanges'
 import { apartGroup, runFrom, tripsInForce, type CombinedGroup, type CombinedPhoto } from './combine'
@@ -175,6 +176,14 @@ export interface BookPage {
    * Only Pagination.leftOut holds these; `number` is 0.
    */
   leftOut?: boolean
+  /**
+   * The page's color picked by hand or by "Mix up the colors" (056,
+   * src/book/pageColor.ts); missing: its layout's own. Set after the page is
+   * laid out (colorPages()), so it never changes what prints where.
+   */
+  color?: PageColor
+  /** The color is a suggestion of "Mix up the colors" (it may change it again). */
+  colorMix?: boolean
 }
 
 /**
@@ -1369,6 +1378,11 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
       }
     })
   }
+  // Page colors (056): after the sizes, on the pages as they print; a color never changes what prints where.
+  colorPages(
+    seq.map((p0) => swapped.get(p0) ?? p0),
+    new Map(views.map((v) => [v.item.id, v.item])),
+  )
   const allByItem = new Map<string, BookPage[]>()
   for (const p0 of seq) {
     const p = swapped.get(p0) ?? p0

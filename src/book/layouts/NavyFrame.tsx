@@ -22,7 +22,7 @@ export default function NavyFrame({ page }: LayoutProps) {
           </div>
           <div style={{ flex: 1, paddingTop: 6 }}>
             {page.caption && (
-              <p data-region="page-caption" style={{ margin: '0 0 12px 0', fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.gold, fontWeight: 600 }}>{page.caption}</p>
+              <p data-region="page-caption" style={{ margin: '0 0 12px 0', fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.goldLabel, fontWeight: 600 }}>{page.caption}</p>
             )}
             <TextBlocks blocks={page.blocks} tone="dark" baseStyle={{ color: COLOR.cream, fontStyle: 'italic' }} />
           </div>

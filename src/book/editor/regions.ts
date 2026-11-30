@@ -85,6 +85,8 @@ export type PanelTarget =
   | { view: 'check' }
   /** Snapshots of the book layer (055): take, restore, delete. */
   | { view: 'snapshots' }
+  /** Mix up the colors (056): page colors so no more than N white pages print in a row. */
+  | { view: 'colors' }
 
 export interface ItemInfo {
   custom: boolean
@@ -166,6 +168,7 @@ export function selectorsFor(t: PanelTarget): string[] {
   if (t.view === 'tagging') return ['[data-panel-tagging]']
   if (t.view === 'check') return ['[data-panel-check]']
   if (t.view === 'snapshots') return ['[data-panel-snapshots]']
+  if (t.view === 'colors') return ['[data-panel-mix]']
   const section = (id: string) => `[data-panel-section=${quote(id)}]`
   switch (t.section) {
     case 'text':

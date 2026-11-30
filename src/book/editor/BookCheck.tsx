@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { bookChecks, checkLine, LEVEL_LOOK, money, nextProblem, versionCount, type CheckInput, type CheckItem, type VersionCount } from '../checks'
 import { buildVersion, MASTER, type AudienceData, type MasterParts, type Version, type VersionId } from '../versions'
 import type { Book } from '../../types'
@@ -36,6 +37,16 @@ export function CheckRow({ c, current, onGo }: { c: CheckItem; current?: boolean
       <div className="min-w-0 flex-1">
         <div className="text-xs font-medium break-words">{c.label}</div>
         {c.detail && <div className="text-[11px] break-words" style={muted}>{c.detail}</div>}
+        {c.link && (
+          <Link
+            to={c.link.href}
+            className="inline-flex items-center text-xs font-medium underline"
+            style={{ minHeight: 44, color: 'var(--accent)' }}
+            data-check-link={c.kind}
+          >
+            {c.link.label}
+          </Link>
+        )}
       </div>
       {c.page !== null && onGo && (
         <button onClick={() => onGo(c.page!)} className={`${button} flex-shrink-0 text-xs`} style={buttonStyle} data-check-go={c.page}>
@@ -81,6 +92,7 @@ export function BookCheckPanel({
   onPrint,
   onSettings,
   onSnapshots,
+  onMix,
 }: {
   book: Book
   master: MasterParts | null
@@ -94,6 +106,8 @@ export function BookCheckPanel({
   onPrint: (as: VersionId) => void
   onSettings: () => void
   onSnapshots: () => void
+  /** Mix up the colors (056), the master only. */
+  onMix?: () => void
 }) {
   // The review list of the version on screen.
   const list = useMemo(() => (master ? bookChecks(checkInput(master, shown.as, shown.version, audData, measured)) : []), [master, shown.version, shown.as, audData, measured])
@@ -220,6 +234,16 @@ export function BookCheckPanel({
         <button onClick={onSnapshots} className={button} style={buttonStyle} data-open-snapshots>
           Snapshots
         </button>
+        {onMix && (
+          <>
+            <button onClick={onMix} className={button} style={buttonStyle} data-open-mix>
+              Mix up the colors
+            </button>
+            <p className="text-[11px]" style={muted}>
+              Suggests page colors so long runs of white pages are broken up; shows what it will change first.
+            </p>
+          </>
+        )}
       </div>
     </div>
   )

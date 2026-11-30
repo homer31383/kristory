@@ -1,6 +1,7 @@
 import { format, parse } from 'date-fns'
 import { LAYOUTS, type LayoutId } from '../catalog'
 import type { BookItem, BookLeftOut, BookPhotoSlot } from '../../types'
+import { colorChanges } from '../pageColor'
 
 /**
  * Accept and Revert page edits (the preview panel). When the panel opens on
@@ -32,6 +33,7 @@ export const REVERT_FIELDS = [
   'caption_override',
   'seg_captions',
   'photo_sizes',
+  'page_colors',
   'left_out',
   'combine',
   'custom_date',
@@ -63,6 +65,7 @@ export function snapshotOf(i: BookItem): Snapshot {
     caption_override: i.caption_override ?? null,
     seg_captions: i.seg_captions ?? [],
     photo_sizes: i.photo_sizes ?? [],
+    page_colors: i.page_colors ?? [],
     left_out: i.left_out ?? [],
     combine: i.combine ?? null,
     custom_date: i.custom_date ?? null,
@@ -194,6 +197,8 @@ export interface ItemChange {
   leftOut?: string | null
   /** Combined days (051) since the baseline, in words ("Days combined"). */
   combine?: string | null
+  /** Page colors (056) since the baseline, in words ("2 page colors changed"). */
+  colors?: string | null
 }
 
 export interface RevertPlan {
@@ -252,6 +257,7 @@ export function planRevert(s: Session, fresh: BookItem[]): RevertPlan {
       photos: fields.includes('photo_ids') ? photoChanges(t.before.photo_ids, now.photo_ids) : null,
       leftOut: fields.includes('left_out') ? leftOutChanges(t.before.left_out, now.left_out) : null,
       combine: fields.includes('combine') ? combineChanges(t.before.combine, now.combine) : null,
+      colors: fields.includes('page_colors') ? colorChanges(t.before.page_colors, now.page_colors) : null,
     })
   }
   return { steps: [...creates, ...updates], changes, conflicts, gone }
@@ -336,6 +342,7 @@ export const FIELD_LABEL: Record<RevertField, string> = {
   caption_override: 'Page caption',
   seg_captions: 'Page caption',
   photo_sizes: 'Photo sizes',
+  page_colors: 'Page colors',
   left_out: 'Left-out pages',
   combine: 'Combined days',
   custom_date: 'Date',
@@ -346,7 +353,13 @@ export const FIELD_LABEL: Record<RevertField, string> = {
 }
 
 /** The changed fields in words, once each ("Photos (2 crops)", "Layout", "1 page left out", ...). */
-export function changeLabels(fields: RevertField[], photos: string | null = null, leftOut: string | null = null, combine: string | null = null): string[] {
+export function changeLabels(
+  fields: RevertField[],
+  photos: string | null = null,
+  leftOut: string | null = null,
+  combine: string | null = null,
+  colors: string | null = null,
+): string[] {
   const out: string[] = []
   for (const f of fields) {
     if (f === 'heading_source_hash' && fields.some((g) => g === 'heading_title' || g === 'heading_date' || g === 'heading_hide_date')) continue
@@ -359,7 +372,9 @@ export function changeLabels(fields: RevertField[], photos: string | null = null
           ? leftOut.charAt(0).toUpperCase() + leftOut.slice(1)
           : f === 'combine' && combine
             ? combine
-            : FIELD_LABEL[f]
+            : f === 'page_colors' && colors
+              ? colors.charAt(0).toUpperCase() + colors.slice(1)
+              : FIELD_LABEL[f]
     if (!out.some((l) => l === label || (label.startsWith('Photos') && l.startsWith('Photos')))) out.push(label)
   }
   return out

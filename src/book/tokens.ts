@@ -47,6 +47,7 @@ const NAVY = {
   // Accents.
   gold: '#D4A24C', // dark pages
   goldDeep: '#9A6F1E', // the Title page
+  goldLabel: '#D4A24C', // small caps labels on navy pages (the page caption, the opener's label): gold, kept apart so a page color can move it
   dateOnLight: '#284382', // entry date headings on light pages
   labelOnLight: '#3A5799', // small labels (Ate, Drank) on light pages
   goldPale: '#F0CF8E', // small caps on mid blue pages

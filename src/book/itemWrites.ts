@@ -5,6 +5,7 @@ import { remapSizes } from './sizes'
 import { renameLeftOutSection } from './leaveOut'
 import { customSectionId } from './model'
 import { remapCombine } from './combine'
+import { remapColors } from './pageColor'
 
 /** What a book item save may change (useUpdateBookItems). */
 export type BookItemPatch = Partial<
@@ -21,6 +22,7 @@ export type BookItemPatch = Partial<
     | 'page_breaks'
     | 'seg_captions'
     | 'photo_sizes'
+    | 'page_colors'
     | 'left_out'
     | 'combine'
     | 'heading_title'
@@ -63,9 +65,10 @@ export async function writeItemPatch(
  * the book-only text copies (text_copy), per-page layouts (page_layouts),
  * page breaks (page_breaks), segment captions (seg_captions), heading
  * overrides (heading_title, heading_date, heading_hide_date,
- * heading_source_hash), photo sizes (photo_sizes) and left-out pages
- * (left_out, 050) included, with book photo ids remapped (in photo_sizes
- * too), done reset and the new id `newId`. A custom page's text is the
+ * heading_source_hash), photo sizes (photo_sizes), page colors
+ * (page_colors, 056) and left-out pages (left_out, 050) included, with book
+ * photo ids remapped (in photo_sizes and page_colors too), done reset and
+ * the new id `newId`. A custom page's text is the
  * section `custom:<item id>`, so its hidden text, page breaks and left-out
  * ranges are moved to `custom:<new id>` (before 050 the copy kept the old id
  * there, and they were lost). Combined days (051, `combine`) list the copied
@@ -98,6 +101,7 @@ export function duplicateItemRow(
     page_breaks: (rest.page_breaks ?? []).map(section),
     seg_captions: rest.seg_captions ?? [],
     photo_sizes: remapSizes(rest.photo_sizes, remapId),
+    page_colors: remapColors(rest.page_colors, remapId),
     left_out: custom ? renameLeftOutSection(rest.left_out, from, to) : rest.left_out ?? [],
     combine: remapCombine(rest.combine, itemIdOf, remapId),
     heading_title: rest.heading_title ?? null,

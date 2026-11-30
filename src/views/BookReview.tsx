@@ -20,6 +20,8 @@ import type { NewPageType, Placement } from '../book/custom'
 import { paginate, photoFlagsByItem, type BookPage, type ItemFlag } from '../book/paginate'
 import { planBatch, type BatchPlan, type PickChoice } from '../book/layoutChoice'
 import { planFill } from '../book/sizeEdit'
+import { planColorAll } from '../book/mixColors'
+import { colorLabel, type PageColor } from '../book/pageColor'
 import { itemAllPages, leftOutLine } from '../book/leaveOut'
 import { AddPhotosSheet, PhotoSheet, PhotoStrip } from '../book/ReviewPhotos'
 import { BookDefs } from '../book/layouts'
@@ -275,6 +277,23 @@ export default function BookReview() {
           : `${on ? 'Fill the page' : 'Designed height'} on ${r.pages} page${r.pages === 1 ? '' : 's'}.${cannot}`,
       restore: () => {
         for (const c of r.changes) updateItems.mutate({ ids: [c.itemId], patch: { photo_sizes: c.before } })
+      },
+    })
+  }
+  // Page color (056) on every page of the selected items; null: as designed. A shared page's pick goes on its first item.
+  const colorAll = (color: PageColor | null) => {
+    if (!pagination) return
+    const r = planColorAll(
+      batchItems.map((b) => ({ itemId: b.view.item.id, pages: b.pages })),
+      pagination.allByItem,
+      views.map((v) => v.item),
+      color,
+    )
+    for (const w of r.writes) updateItems.mutate({ ids: [w.itemId], patch: { page_colors: w.after } })
+    setUndo({
+      message: r.pages === 0 ? 'No page can take a color here.' : `${color ? colorLabel(color) : 'As designed'} on ${r.pages} page${r.pages === 1 ? '' : 's'}.`,
+      restore: () => {
+        for (const w of r.writes) updateItems.mutate({ ids: [w.itemId], patch: { page_colors: w.before } })
       },
     })
   }
@@ -702,6 +721,7 @@ export default function BookReview() {
             plan={planLayout}
             onApplyPlans={applyPlans}
             onFill={fillAll}
+            onColor={colorAll}
             onApply={applyLayout}
             onClear={() => setSelected(new Set())}
             onDone={() => {

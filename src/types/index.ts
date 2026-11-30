@@ -649,6 +649,23 @@ export interface BookPhotoSize {
 }
 
 /**
+ * A color picked for one page (056, book_items.page_colors; src/book/pageColor.ts).
+ * The part's first page (`page` 0) is found by its place, as layout_override
+ * and a part's first-page pick are; a later page with photos by its photos,
+ * so the color follows them when the pages re-flow; a later page with no
+ * photos by its place. A page with no entry prints in its layout's own color.
+ */
+export interface BookPageColor {
+  seg: number
+  page: number
+  color: 'white' | 'pale' | 'mid' | 'navy'
+  /** A later page's photos when the color was picked ("b:<id>" for book photos). */
+  photos?: string[]
+  /** Suggested by "Mix up the colors" (it may change it again); missing: picked by hand. */
+  mix?: boolean
+}
+
+/**
  * A text page left out of the printed book (050, book_items.left_out;
  * src/book/leaveOut.ts): the text from `from` up to `to`, each an anchor
  * like a page break's (found again the same way when the text changes), or
@@ -728,6 +745,8 @@ export interface BookItem {
   seg_captions: BookSegCaption[]
   /** 049: photo sizes picked by hand, per page (src/book/sizes.ts). */
   photo_sizes: BookPhotoSize[]
+  /** 056: page colors picked by hand or by "Mix up the colors" (src/book/pageColor.ts). */
+  page_colors: BookPageColor[]
   /** 050: text pages left out of the printed book (photo pages: `out` on their slots). */
   left_out: BookLeftOut[]
   /**

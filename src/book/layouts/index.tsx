@@ -8,6 +8,7 @@ import { matTone } from '../catalog'
 import { captionPlace } from '../captions'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot } from '../edge'
 import { AuthorMarksContext, BookThemeContext, bookTheme, type CoverStyle } from '../tokens'
+import { PageLookContext, pageLook } from '../pageColor'
 import BandText from './BandText'
 import BackCover from './BackCover'
 import BackScript from './BackScript'
@@ -97,8 +98,11 @@ function withCaptionPlaces(page: BookPage): BookPage {
 /** One interior page at 672 x 672 px. */
 export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData }) {
   const Component = PAGE_COMPONENTS[page.layout] ?? Blank
+  const theme = bookTheme(cover.theme)
+  // A page color picked for the page (056): the palette moved to that color, its tone, background and mat.
+  const colored = pageLook(theme, page)
   return (
-    <BookThemeContext.Provider value={bookTheme(cover.theme)}>
+    <BookThemeContext.Provider value={colored ? colored.theme : theme}>
       <EdgeContext.Provider value={edgeSafety(page.edge ?? cover.edge)}>
       <AuthorMarksContext.Provider value={cover.marks}>
       {page.layout === 'title' ? (
@@ -106,8 +110,10 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
       ) : page.layout === 'dedication' ? (
         <Dedication cover={cover} />
       ) : (
-        <PageContext.Provider value={{ textScale: page.textScale ?? 1, mat: matTone(page.layout), empty: page.emptySlots ?? null }}>
-          <Component page={withCaptionPlaces(page)} />
+        <PageContext.Provider value={{ textScale: page.textScale ?? 1, mat: colored ? colored.look.mat : matTone(page.layout), empty: page.emptySlots ?? null }}>
+          <PageLookContext.Provider value={colored ? colored.look : null}>
+            <Component page={withCaptionPlaces(page)} />
+          </PageLookContext.Provider>
         </PageContext.Provider>
       )}
       </AuthorMarksContext.Provider>

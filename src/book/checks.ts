@@ -5,6 +5,7 @@ import { FULL_PAGE_LAYOUTS, SAFE_PX, edgeSafety, pagePhotoPx } from './edge'
 import type { ItemView } from './model'
 import { cropFlag, cropLimit, cutCaptions, dpiFlag, photoReadings, printedShortPx, type BookPage, type FlagKind, type Pagination } from './paginate'
 import { EVERYONE, MASTER, type VersionGap, type VersionId } from './versions'
+import { pageColorOf } from './pageColor'
 
 /**
  * The book check (Stage 5): what to look at before printing one version of
@@ -27,6 +28,7 @@ export type CheckKind =
   | 'used-twice'
   | 'edge'
   | 'edge-off'
+  | 'bleed'
   | 'no-photos'
   | 'overflow'
   | 'caption-cut'
@@ -48,6 +50,8 @@ export interface CheckItem {
   page: number | null
   itemId: string | null
   photoId: string | null
+  /** A link under the line (056: the bleed line's "Book settings"). */
+  link?: { label: string; href: string }
 }
 
 export interface CheckInput {
@@ -96,6 +100,15 @@ function nearTrim(page: BookPage, i: number): boolean {
   if (r.w <= 0 || r.h <= 0) return false
   const t = SAFE_PX - 0.5
   return r.x < t || r.y < t || PAGE_WIDTH_PX - (r.x + r.w) < t || PAGE_WIDTH_PX - (r.y + r.h) < t
+}
+
+/** Page numbers in words: "page 3", "pages 3, 5 and 9", the first 12 and "N more". */
+export function pageList(numbers: number[]): string {
+  if (numbers.length === 1) return `page ${numbers[0]}`
+  const shown = numbers.slice(0, 12)
+  const more = numbers.length - shown.length
+  if (more > 0) return `pages ${shown.join(', ')} and ${more} more`
+  return `pages ${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
 }
 
 /** Why the book put a blank page here: what comes after it. */
@@ -177,6 +190,21 @@ export function bookChecks(input: CheckInput): CheckItem[] {
         photoId: null,
       })
   }
+
+  // Colored backgrounds (056): every page whose background is not white runs its color to the trim, so it
+  // needs bleed; the PDF has none yet, so the printer has to add it. One line for the book.
+  const colored = pages.filter((p) => p.kind !== 'blank' && pageColorOf(p) !== 'white').map((p) => p.number)
+  if (colored.length)
+    add({
+      level: 'check',
+      kind: 'bleed',
+      label: `Needs bleed on the printer's side`,
+      detail: `${plural(colored.length, 'page')} ${colored.length === 1 ? 'has' : 'have'} a colored background to the edge (${pageList(colored)}). The PDF has no bleed yet, so the printer has to extend the color past the trim, or a thin white edge can show where the page is cut. Decide about bleed in Book settings.`,
+      page: colored[0],
+      itemId: null,
+      photoId: null,
+      link: { label: 'Book settings: bleed', href: `/book/${book.id}/settings#bleed` },
+    })
 
   // ── Page by page ──
   const uses = new Map<string, number[]>()

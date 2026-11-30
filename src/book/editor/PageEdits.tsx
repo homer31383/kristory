@@ -56,7 +56,7 @@ export function PageEditsBar({
         {ask.plan.changes.map((c) => (
           <li key={c.id} data-revert-change={c.id}>
             <strong>{labelOf(c.row)}</strong>:{' '}
-            {c.remade ? 'deleted by a move or merge, made again' : changeLabels(c.fields, c.photos, c.leftOut ?? null, c.combine ?? null).join(', ')}
+            {c.remade ? 'deleted by a move or merge, made again' : changeLabels(c.fields, c.photos, c.leftOut ?? null, c.combine ?? null, c.colors ?? null).join(', ')}
           </li>
         ))}
         {ask.plan.gone.map((row) => (

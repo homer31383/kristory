@@ -47,10 +47,13 @@ export { AudiencesPanel, TaggingPanel } from './Audiences'
 export { VersionPanel } from './VersionPanel'
 export { BookCheckPanel } from './BookCheck'
 export { SnapshotsPanel } from './Snapshots'
+export { MixColorsPanel } from './MixColors'
 import { LockToggle } from './VersionPanel'
 import { PhotoSizes } from './PhotoSizes'
 import { itemAllPages, leftOutNote, leftOutPhotoIds, reanchorLeftOut } from '../leaveOut'
 import { LeavePages } from './LeavePages'
+import { PageColorSection } from './PageColor'
+import { itemName } from '../checks'
 import { CombineDays } from './CombineDays'
 import { groupOf } from '../combine'
 import { applySizes, withEmpty } from '../sizes'
@@ -557,6 +560,19 @@ export function ItemEditorPanel({
           onHandles={onSizeHandles}
         />
       )}
+
+      <PageColorSection
+        itemId={itemId}
+        draft={draft}
+        pages={pages}
+        allByItem={pagination?.allByItem ?? null}
+        listOf={(id) => views.find((v) => v.item.id === id)?.item.page_colors ?? []}
+        nameOf={(id) => itemName(views.find((v) => v.item.id === id))}
+        cover={cover}
+        onScreen={onScreen}
+        onShowPage={onShowPage}
+        onUndoable={onUndoable}
+      />
 
       {!isChapter && (
         <Section name="page-caption" title={segmented ? `Page caption: part ${selSeg + 1} of this entry` : 'Page caption'}>

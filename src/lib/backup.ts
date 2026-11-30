@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import type { BookAudience, BookItem, BookItemAudience, BookItemAudienceText, BookLeftOut, BookPageBreak, BookPhotoAudience, BookPhotoSize, BookSnapshot } from '../types'
+import type { BookAudience, BookItem, BookItemAudience, BookItemAudienceText, BookLeftOut, BookPageBreak, BookPageColor, BookPhotoAudience, BookPhotoSize, BookSnapshot } from '../types'
 import { supabase } from './supabase'
 import { getStorageUrl } from './helpers'
 import { getMediaUrl } from './media'
@@ -512,6 +512,15 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
               }
             : null,
           // 049: photo sizes picked by hand, per page (the page's photos in slot order and its layout).
+          // 056: page colors, one per page picked: the part and place, a later page's photos by storage path, and
+          // whether "Mix up the colors" suggested it.
+          page_colors: ((i.page_colors ?? []) as BookPageColor[]).map((r) => ({
+            seg: r.seg ?? 0,
+            page: r.page ?? 0,
+            color: r.color,
+            mix: !!r.mix,
+            photos: (r.photos ?? []).map((id) => (id.startsWith('b:') ? bookPhotoPathById.get(id.slice(2)) : photoPathById.get(id)) ?? null),
+          })),
           photo_sizes: ((i.photo_sizes ?? []) as BookPhotoSize[]).map((z) => ({
             photos: z.photos ?? [],
             layout: z.layout,
@@ -1276,6 +1285,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   page_breaks jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_breaks_array CHECK (jsonb_typeof(page_breaks) = 'array'),
   seg_captions jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_seg_captions_array CHECK (jsonb_typeof(seg_captions) = 'array'),
   photo_sizes jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_photo_sizes_array CHECK (jsonb_typeof(photo_sizes) = 'array'),
+  page_colors jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_colors_array CHECK (jsonb_typeof(page_colors) = 'array'),
   left_out jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_left_out_array CHECK (jsonb_typeof(left_out) = 'array'),
   combine jsonb CONSTRAINT book_items_combine_object CHECK (combine IS NULL OR jsonb_typeof(combine) = 'object'),
   heading_title text,
@@ -1622,6 +1632,9 @@ a) MANUAL SQL APPROACH:
         "price_per_page" and "cover_price"). Snapshots are not restored
         from this ZIP: each book's "snapshots" only lists them; take new
         ones after the rebuild
+    32. book_items.page_colors (data.json each item's "page_colors": seg,
+        page, color and mix as they are; photos by storage_path, as the
+        page's photo ids; done with step 26)
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

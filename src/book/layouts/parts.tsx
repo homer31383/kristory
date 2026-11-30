@@ -9,6 +9,7 @@ import { clampZoom, photoBox } from '../crop'
 import { CAPTION_BAND_PX, CAPTION_FONT_PX, CHIP_INSET_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
 import { decorAt, pagePhotoPx } from '../edge'
 import { focalOf } from '../faceCrop'
+import { PageLookContext, usePageTone } from '../pageColor'
 
 /**
  * Pieces shared by the page layouts. Every value here is copied from the
@@ -27,6 +28,12 @@ export interface LayoutProps {
 }
 
 export function PageFrame({ background, color, children }: { background: string; color: string; children: ReactNode }) {
+  // A page color picked for the page (056): its background and text color in place of the layout's.
+  const look = useContext(PageLookContext)
+  if (look) {
+    background = look.background
+    color = look.text
+  }
   return (
     <div
       style={{
@@ -131,7 +138,7 @@ export function EntryHeader({
   heading,
   dateLine,
   badges,
-  tone,
+  tone: toneProp,
   marginBottom = 12,
   size = 58,
   smallSize = 12,
@@ -165,6 +172,8 @@ export function EntryHeader({
   continued?: boolean
 }) {
   const { color: COLOR } = useBookTheme()
+  // A page in another color than its layout's (056) prints the parts in that color's tone.
+  const tone = usePageTone(toneProp)
   const light = tone === 'light'
   const initial = (a: AuthorKey) => (a === 'chris' ? 'C' : 'K')
   const text = headerText(entryDate, heading, dateLine, weekday === 'short' ? 'EEE' : 'EEEE')
@@ -244,7 +253,7 @@ export function RichRuns({ block, skipFirstChar = false }: { block: PageBlock; s
  */
 export function TextBlocks({
   blocks,
-  tone,
+  tone: toneProp,
   firstMargin = 0,
   gap = 16,
   baseStyle,
@@ -262,6 +271,7 @@ export function TextBlocks({
   startIndex?: number
 }) {
   const { color: COLOR } = useBookTheme()
+  const tone = usePageTone(toneProp)
   // 'none': every author gets the neutral rule, like a page by no one.
   const neutral = useAuthorMarks() === 'none'
   const scale = useContext(PageContext).textScale
@@ -318,7 +328,7 @@ function firstChar(b: PageBlock): string {
 /** "Ate" rows from tagged items. */
 export function Facts({
   facts,
-  tone,
+  tone: toneProp,
   marginTop,
   border,
 }: {
@@ -328,8 +338,10 @@ export function Facts({
   border: string
 }) {
   const { color: COLOR } = useBookTheme()
+  const tone = usePageTone(toneProp)
   if (facts.length === 0) return null
-  const labelColor = tone === 'light' ? COLOR.labelOnLight : COLOR.gold
+  // Mid blue (a page colored mid, 056): the pale gold of the mid layouts' labels, since gold is under 4.5 to 1 there.
+  const labelColor = tone === 'light' ? COLOR.labelOnLight : tone === 'mid' ? COLOR.goldPale : COLOR.gold
   return (
     <div style={{ marginTop, paddingTop: 10, borderTop: `1px solid ${border}`, display: 'flex', flexDirection: 'column', gap: 6 }}>
       {facts.map((f) => (

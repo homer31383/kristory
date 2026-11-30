@@ -44,6 +44,7 @@ const SizeHandles = lazyRetry(() => import('../book/editor/ItemEditorPanel').the
 // Book check and Snapshots (Stage 5): counts, cost and the review list; snapshots of the book layer.
 const BookCheckPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.BookCheckPanel })))
 const SnapshotsPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.SnapshotsPanel })))
+const MixColorsPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.MixColorsPanel })))
 // The Left out area (050): loads only when it is shown.
 const LeftOutArea = lazyRetry(() => import('../book/LeftOutArea').then((m) => ({ default: m.LeftOutArea })))
 
@@ -339,7 +340,7 @@ export default function BookPreview() {
     setSelected(null)
   }
   /** Opens a view of the whole book in the panel (Audiences, Tag photos, Book check, Snapshots); pending edits of an open item save as on any close. */
-  const openView = (view: 'audiences' | 'tagging' | 'check' | 'snapshots') => {
+  const openView = (view: 'audiences' | 'tagging' | 'check' | 'snapshots' | 'colors') => {
     setEditingId(null)
     setSelected(null)
     setSpecial({ view })
@@ -605,7 +606,7 @@ export default function BookPreview() {
           </button>
           <button
             onClick={() => (special?.view === 'check' ? close() : openView('check'))}
-            style={chip(special?.view === 'check' || special?.view === 'snapshots')}
+            style={chip(special?.view === 'check' || special?.view === 'snapshots' || special?.view === 'colors')}
             aria-pressed={special?.view === 'check'}
             aria-label="Book check"
             title="Pages, photos and cost per version, and what to look at before printing"
@@ -834,7 +835,9 @@ export default function BookPreview() {
                       ? 'Book check'
                       : special.view === 'snapshots'
                         ? 'Snapshots'
-                        : special.kind === 'trip'
+                        : special.view === 'colors'
+                          ? 'Mix up the colors'
+                          : special.kind === 'trip'
                       ? 'Trip chapter page'
                       : 'Blank page'}
             </div>
@@ -849,7 +852,9 @@ export default function BookPreview() {
                       ? 'Counts, cost and what to look at before printing'
                       : special.view === 'snapshots'
                         ? 'Save the book as it is, or go back to one'
-                        : `Page ${special.page}`}
+                        : special.view === 'colors'
+                          ? 'Fewer white pages in a row'
+                          : `Page ${special.page}`}
             </div>
           </div>
         ) : (
@@ -950,9 +955,12 @@ export default function BookPreview() {
                   onPrint={(v) => navigate(printUrl(v))}
                   onSettings={() => navigate(`/book/${book.id}/settings`)}
                   onSnapshots={() => openView('snapshots')}
+                  onMix={as === MASTER ? () => openView('colors') : undefined}
                 />
               ) : special.view === 'snapshots' ? (
                 <SnapshotsPanel book={book} onUndoable={showPanelUndo} />
+              ) : special.view === 'colors' ? (
+                <MixColorsPanel bookId={book.id} master={masterParts} onGo={goToPage} onUndoable={showPanelUndo} onDone={() => openView('check')} />
               ) : (
                 <PageNote kind={special.kind} title={special.title} page={special.page} />
               )
