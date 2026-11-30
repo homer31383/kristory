@@ -37,6 +37,7 @@ import { apartGroup, runFrom, tripsInForce, type CombinedGroup, type CombinedPho
 import { bandCap, combinedRectsPx, lookOf, type CombinedLook } from './combinedLook'
 import { focalOf, type FaceBox } from './faceCrop'
 import { AUTO_CROP_LIMIT, bestArrangement, bestTemplate, facesShow, type SlotScore } from './templateChoice'
+import { planPhotoDays, type PdPlan } from './photoDays'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -289,6 +290,8 @@ const COMBINED_EST: Record<string, { words: number; day: number }> = {
 /** The estimate's key for a combined page: its look, its day count, and whether it has a band (and two band rows). */
 function combinedEstimate(page: BookPage): { words: number; day: number } {
   const look = page.combo ?? { style: 'a', days: page.quiet?.length ?? 2 }
+  // Photo-only pages (photoDays.ts) hold no words.
+  if (look.style === 'p') return { words: 0, day: 0 }
   if (look.style === 'cont') return COMBINED_EST.cont
   if (look.style === 'b') return COMBINED_EST.b
   const d = Math.min(4, Math.max(2, look.days))
@@ -972,6 +975,127 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     const shown: CombinedPhoto[] = (firstPage?.photos ?? []).map((p) => ({ item: owner.get(p.photo.id) ?? keyIds[0], photo: p.photo.id }))
     return { pages: out, look, cap, auto, shown, pools: units.map((u, j) => ({ day: u[0].item.id, photos: pools[j].map(pickOf) })) }
   }
+  // Combined days with no text (photoDays.ts): every printed photo of the days (before any page break, none on a
+  // left-out photo page) prints, each day under its own heading. A page holds 6 photos at most, none under 1.5 in:
+  // when they do not all fit, the day with the most gives up its last photo first (the later day on a tie), and
+  // what is left continues on pages of the same look, the days in order, "continued" after each weekday. Null when
+  // the days cannot share a page even with one photo each.
+  const layoutPhotoDays = (units: ItemView[][]) => {
+    const pools = units.map(poolOf)
+    const keyIds = units.map((u) => u[0].item.id)
+    const members = units.flat().map((v) => v.item.id)
+    const owner = new Map(pools.flat().map((q) => [q.photo.id, q.v.item.id]))
+    // No captions on a combined page, and no chips here: the day's heading is above its photos.
+    const placedOf = pools.map((pool) =>
+      pool.map((q) => {
+        const { caption: _caption, ...rest } = slotFor(q.v, q.photo, bookTimes)
+        void _caption
+        return rest as PagePhoto
+      }),
+    )
+    const aspects = pools.map((pool) =>
+      pool.map((q) => {
+        const px = photoPixels(q.photo)
+        return px && px.w > 0 && px.h > 0 ? px.w / px.h : 4 / 3
+      }),
+    )
+    // "Arrange photos to fit" (053), unless a photo of the day has "Keep my order".
+    const mayMove = pools.map((pool) => arrangeOn && !pool.some((q) => q.v.photos.find((x) => x.photo.id === q.photo.id)?.slot.keep_order))
+    const scoreIn = (p: PagePhoto, w: number, h: number): SlotScore => {
+      const px = photoPixels(p.photo)
+      if (!px) return { lost: 0, facesCut: false }
+      const inches = { w: w / 96, h: h / 96 }
+      const f = focalOf(p, inches.w, inches.h)
+      return {
+        lost: cropReading(px, inches, f.focalX, f.focalY, p.zoom).lost,
+        facesCut: !!p.face && !facesShow(p.face, visibleRegion(px, inches, f.focalX, f.focalY, p.zoom)),
+      }
+    }
+    const span = (from: number, n: number) => Array.from({ length: n }, (_, i) => from + i)
+    const planFor = (ds: number[], lists: number[][]): PdPlan | null =>
+      planPhotoDays(
+        ds.map((d, k) => ({ aspects: lists[k].map((i) => aspects[d][i]), arrange: mayMove[d] })),
+        (k, j, w, h) => scoreIn(placedOf[ds[k]][lists[k][j]], w, h),
+      )
+    const next = pools.map(() => 0)
+    const fitPage = (ds: number[], want: number[]): { counts: number[]; plan: PdPlan } | null => {
+      const counts = [...want]
+      for (let guard = 0; guard < 60; guard++) {
+        if (counts.reduce((s, x) => s + x, 0) <= MAX_PAGE_PHOTOS) {
+          const plan = planFor(ds, ds.map((d, k) => span(next[d], counts[k])))
+          if (plan) return { counts, plan }
+        }
+        let at = -1
+        counts.forEach((c, k) => {
+          if (c > 1 && (at < 0 || c >= counts[at])) at = k
+        })
+        if (at < 0) return null
+        counts[at]--
+      }
+      return null
+    }
+    const chapter = chapterLabel(units[0][0], customChapter)
+    const make = (ds: number[], counts: number[], plan: PdPlan, first: boolean): BookPage => {
+      const photos: PagePhoto[] = []
+      const quiet = ds.map((d, k) => {
+        const list = span(next[d], counts[k])
+        for (const j of plan.days[k].order) photos.push(placedOf[d][list[j]])
+        return halfOf(units[d][0], [], !first)
+      })
+      return draft({
+        kind: first ? 'entry' : 'continued',
+        layout: 'combined-days',
+        itemIds: members.filter((id) => ds.some((d) => keyIds[d] === id) || photos.some((p) => owner.get(p.photo.id) === id)),
+        photoIds: photos.map((p) => p.photo.id),
+        photos,
+        blocks: [],
+        badges: [],
+        facts: [],
+        chapter,
+        quiet,
+        combo: { style: 'p', days: ds.length, plan },
+      })
+    }
+    const all = units.map((_, d) => d)
+    const firstFit = fitPage(all, pools.map((pool) => pool.length))
+    if (!firstFit) return null
+    const out = [make(all, firstFit.counts, firstFit.plan, true)]
+    all.forEach((d, k) => (next[d] += firstFit.counts[k]))
+    const onFirst = next.reduce((s, x) => s + x, 0)
+    const rest = (d: number) => pools[d].length - next[d]
+    for (let guard = 0; guard < 100; guard++) {
+      const left = all.filter((d) => rest(d) > 0)
+      if (left.length === 0) break
+      let ds = [left[0]]
+      let fit = fitPage(ds, [rest(left[0])])
+      if (!fit) break
+      // Whole days while they fit with all their photos; the first may be split.
+      if (fit.counts[0] === rest(left[0])) {
+        for (const d of left.slice(1)) {
+          const tryDs = [...ds, d]
+          const want = tryDs.map(rest)
+          if (tryDs.length > 4 || want.reduce((s, x) => s + x, 0) > MAX_PAGE_PHOTOS) break
+          const plan = planFor(tryDs, tryDs.map((x, k) => span(next[x], want[k])))
+          if (!plan) break
+          ds = tryDs
+          fit = { counts: want, plan }
+        }
+      }
+      const got = fit
+      out.push(make(ds, got.counts, got.plan, false))
+      ds.forEach((d, k) => (next[d] += got.counts[k]))
+    }
+    const placed = new Set<string>()
+    const shown: CombinedPhoto[] = []
+    for (const page of out) {
+      for (const p of page.photos) {
+        const item = owner.get(p.photo.id) ?? keyIds[0]
+        placed.add(`${item}|${p.photo.id}`)
+        shown.push({ item, photo: p.photo.id })
+      }
+    }
+    return { pages: out, shown, placed, carried: shown.length - onFirst, pools: units.map((u, j) => ({ day: u[0].item.id, photos: pools[j].map(pickOf) })) }
+  }
   const baseOf = (v: ItemView): PageBase => ({
     itemIds: [v.item.id],
     entryDate: printedDate(v),
@@ -1024,27 +1148,42 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     record.members = members
     combined.set(lead.item.id, record)
     if (run.length < 2) return 1
-    const laid = layoutCombined(run, c)
-    record.pages = laid.pages.length
-    record.overflow = laid.pages.length > 1
-    record.look = laid.look
-    record.photos = laid.shown
-    record.pools = laid.pools
-    record.cap = laid.cap
-    record.auto = laid.auto
     record.rest = c.rest === 'off' ? 'off' : 'page'
-    if (record.overflow) {
-      for (let k = run.length - 1; k >= 2; k--) {
-        if (layoutCombined(run.slice(0, k), c).pages.length === 1) {
-          record.fitsFirst = k
-          break
+    // Days with no text: one photo page, each day under its own heading (photoDays.ts); every photo prints there or
+    // on the pages after it, so none is left for the other photos' pages but the ones on a left-out photo page.
+    const photoOnly = run.every((u) => u.every((v) => v.words === 0)) ? layoutPhotoDays(run) : null
+    let shownKeys: Set<string>
+    if (photoOnly) {
+      record.pages = photoOnly.pages.length
+      record.look = 'p'
+      record.photos = photoOnly.shown
+      record.pools = photoOnly.pools
+      record.cap = MAX_PAGE_PHOTOS
+      record.carried = photoOnly.carried
+      for (const p of photoOnly.pages) push(p)
+      shownKeys = photoOnly.placed
+    } else {
+      const laid = layoutCombined(run, c)
+      record.pages = laid.pages.length
+      record.overflow = laid.pages.length > 1
+      record.look = laid.look
+      record.photos = laid.shown
+      record.pools = laid.pools
+      record.cap = laid.cap
+      record.auto = laid.auto
+      if (record.overflow) {
+        for (let k = run.length - 1; k >= 2; k--) {
+          if (layoutCombined(run.slice(0, k), c).pages.length === 1) {
+            record.fitsFirst = k
+            break
+          }
         }
       }
+      for (const p of laid.pages) push(p)
+      shownKeys = new Set(laid.shown.map((p) => `${p.item}|${p.photo}`))
     }
-    for (const p of laid.pages) push(p)
     // The days' other photos (before any page break) follow on photo pages, by the item each belongs to, unless they
     // are left off while the days are combined; a left-out photo page (050) stays left out either way.
-    const shownKeys = new Set(laid.shown.map((p) => `${p.item}|${p.photo}`))
     let restCount = 0
     for (const m of run.flat()) {
       const list = m.photos.filter((p) => printedSeg(segOf(p.slot), m.breaks) === 0 && !shownKeys.has(`${m.item.id}|${p.photo.id}`))

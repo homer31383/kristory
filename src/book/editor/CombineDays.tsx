@@ -209,11 +209,13 @@ export function CombineDays({
         {check?.ok && pickIds && (
           <div className="mb-2" data-combine-preview>
             <p className="text-xs mb-2" style={{ color: 'var(--text-primary)' }} data-combine-fit>
-              {g && g.pages > 1
-                ? `${namesText(pickIds.map(name))} run onto ${g.pages} pages.${g.fitsFirst ? ` ${namesText(pickIds.slice(0, g.fitsFirst).map(name))} fit on one page.` : ''}`
-                : smaller
-                  ? `${namesText(pickIds.map(name))} fit on one page, with the text set slightly smaller.`
-                  : `${namesText(pickIds.map(name))} fit on one page.`}
+              {g?.look === 'p'
+                ? photoOnlyLine(namesText(pickIds.map(name)), g)
+                : g && g.pages > 1
+                  ? `${namesText(pickIds.map(name))} run onto ${g.pages} pages.${g.fitsFirst ? ` ${namesText(pickIds.slice(0, g.fitsFirst).map(name))} fit on one page.` : ''}`
+                  : smaller
+                    ? `${namesText(pickIds.map(name))} fit on one page, with the text set slightly smaller.`
+                    : `${namesText(pickIds.map(name))} fit on one page.`}
             </p>
             {last && hasPageBreaks(last.item) && (
               <p className="text-[11px] mb-1" style={{ color: 'var(--text-secondary)' }}>
@@ -450,6 +452,14 @@ const THUMB_PX = 56
  * Automatic; and where the days' other photos go. Each tap saves at once
  * with an Undo, as every change here.
  */
+/** What a photo-only page holds (look 'p'): one page, or the photos that continue on the pages after it. */
+function photoOnlyLine(names: string, g: CombinedGroup): string {
+  const on = `${names} share one page, each under its own date`
+  if (g.carried <= 0) return `${on}.`
+  const more = g.pages - 1
+  return `${on}; ${g.carried} ${g.carried === 1 ? 'photo continues' : 'photos continue'} on ${more === 1 ? 'the next page' : `the next ${more} pages`}, under the same dates.`
+}
+
 function PagePhotos({
   group,
   byId,
@@ -467,6 +477,19 @@ function PagePhotos({
   write: (list: CombinePatch[], message: string) => Promise<boolean | undefined>
   name: (id: string) => string
 }) {
+  // Days with no text: every photo prints, each day under its own heading; nothing to choose here.
+  if (group.look === 'p') {
+    return (
+      <div className="mb-3" data-combine-photo-only>
+        <p className="text-xs" style={{ color: 'var(--text-primary)' }}>
+          {photoOnlyLine('These days', group)}
+        </p>
+        <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+          No day here has text, so each day prints under its own date with all its photos, in rows that suit their shapes, none under 1.5 in. To leave a photo out, select it and use Remove from this page.
+        </p>
+      </div>
+    )
+  }
   const photo = (item: string, id: string) => byId.get(item)?.photos.find((p) => p.photo.id === id)?.photo ?? null
   const any = group.pools.some((d) => d.photos.length > 0)
   const b = group.look === 'b'

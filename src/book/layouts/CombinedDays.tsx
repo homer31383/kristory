@@ -1,9 +1,10 @@
 import { Decor, EntryHeader, Folio, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
 import { pad } from './style'
-import { alpha, useBookTheme } from '../tokens'
-import { fitFrame, pagePhotoPx } from '../edge'
+import { TYPE, alpha, useBookTheme } from '../tokens'
+import { edgeSafety, fitFrame, pagePhotoPx } from '../edge'
 import { B_GAP, B_PHOTO, BAND_GAP, bandRows, dayTextStyle, type CombinedLook, type DayTextStyle } from '../combinedLook'
-import type { PagePhoto, QuietHalf } from '../paginate'
+import type { PdPlan } from '../photoDays'
+import type { BookPage, PagePhoto, QuietHalf } from '../paginate'
 
 /**
  * Combined days (051): 2 to 4 days on one page, each with its own heading
@@ -19,10 +20,15 @@ import type { PagePhoto, QuietHalf } from '../paginate'
  *
  * The sprig sits in the outer bottom corner: as drawn on a left page (A, B)
  * or a right page (Cont), mirrored on the other side.
+ *
+ * Days with no text (look 'p', photoDays.ts) print as the photo templates
+ * do: a white page with no decoration, each day's heading with its photos
+ * under it where the plan puts them, and the folio at the templates' place.
  */
 export default function CombinedDays({ page }: LayoutProps) {
   const { color: COLOR } = useBookTheme()
   const look: CombinedLook = page.combo ?? { style: 'a', days: page.quiet?.length ?? 2 }
+  if (look.style === 'p' && look.plan) return <PhotoDays page={page} plan={look.plan} />
   const st = dayTextStyle(look)
   const halves = page.quiet ?? []
   const starts = halves.map((_, k) => halves.slice(0, k).reduce((n, q) => n + q.blocks.length, 0))
@@ -136,5 +142,60 @@ function DayPhoto({ photo, width, height, tight }: { photo: PagePhoto | undefine
         </span>
       )}
     </div>
+  )
+}
+
+/** The folio's top on a photo-only page, as on the photo templates (630 under Safe margins or Strict). */
+const PD_FOLIO_TOP = 636
+const PD_FOLIO_TOP_SAFE = 630
+
+/** Days with no text: each day's heading, its photos under it (no chips, no captions), and the folio. */
+function PhotoDays({ page, plan }: { page: BookPage; plan: PdPlan }) {
+  const { color: COLOR } = useBookTheme()
+  const halves = page.quiet ?? []
+  const folioTop = edgeSafety(page.edge) === 'off' ? PD_FOLIO_TOP : PD_FOLIO_TOP_SAFE
+  const big = plan.head.size >= 38
+  const starts = plan.days.map((_, k) => plan.days.slice(0, k).reduce((n, d) => n + d.rects.length, 0))
+  return (
+    <PageFrame background={COLOR.white} color={COLOR.ink}>
+      {plan.days.map((d, k) => {
+        const q = halves[k]
+        return (
+          <div key={k} data-item={q?.itemId} data-photo-day={k} style={{ position: 'absolute', left: d.x, top: d.y, width: d.w, height: d.h }}>
+            {q && (
+              <EntryHeader
+                entryDate={q.entryDate}
+                heading={q.heading}
+                dateLine={q.dateLine}
+                badges={q.badges}
+                tone="light"
+                marginBottom={0}
+                size={plan.head.size}
+                smallSize={plan.head.small}
+                gap={big ? 12 : 8}
+                badgeSize={big ? 20 : 18}
+                weekday={plan.head.weekday}
+                continued={!!q.continued}
+              />
+            )}
+            {d.rects.map((_, j) => {
+              const i = starts[k] + j
+              const r = pagePhotoPx(page, i)
+              if (!page.photos[i] || r.w <= 0 || r.h <= 0) return null
+              return (
+                <div key={j} style={{ position: 'absolute', left: r.x - d.x, top: r.y - d.y }}>
+                  <Photo photo={page.photos[i]} width={r.w} height={r.h} style={{ borderRadius: 2 }} />
+                </div>
+              )
+            })}
+          </div>
+        )
+      })}
+      <div style={{ position: 'absolute', left: 48, right: 48, top: folioTop }}>
+        <div style={{ marginTop: -TYPE.folioGap }}>
+          <Folio page={page} color={COLOR.slate} />
+        </div>
+      </div>
+    </PageFrame>
   )
 }

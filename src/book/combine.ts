@@ -59,9 +59,9 @@ export interface CombinedGroup {
   overflow: boolean
   /** When it overflows: how many of the first days fit on one page (2 or more), else null. */
   fitsFirst: number | null
-  /** The look it prints with ('b' only for three days or fewer). */
-  look: 'a' | 'b'
-  /** The photos on the combined page, in print order. */
+  /** The look it prints with ('b' only for three days or fewer; 'p' when no day has text: each day under its own heading). */
+  look: 'a' | 'b' | 'p'
+  /** The photos on the combined page, in print order (look 'p': every page of the days). */
   photos: CombinedPhoto[]
   /** Each day's photos that can go on the page (its printed photos before any page break), in order. */
   pools: { day: string; photos: CombinedPhoto[] }[]
@@ -73,6 +73,8 @@ export interface CombinedGroup {
   rest: 'page' | 'off'
   /** How many of the days' photos are not on the combined page (printed after it, or left off). */
   restCount: number
+  /** Look 'p': how many photos continue on pages after the first. */
+  carried: number
 }
 
 /** A group that prints nothing together (its lead does not print, or no listed day follows it). */
@@ -91,6 +93,7 @@ export const apartGroup = (lead: string, apart: string[], days: string[] = []): 
   auto: true,
   rest: 'page',
   restCount: 0,
+  carried: 0,
 })
 
 /** Why this day cannot be on a combined page, or null when it can. */
@@ -209,7 +212,11 @@ export function checkDays(printed: ItemView[], ids: string[], tripBook: boolean)
     const other = ordered.find((v) => trips.get(v.item.id) !== t)
     if (other) return no(`${dayName(other)} is in another trip.`)
   }
-  if (units.every((u) => u.every((v) => v.words === 0))) return no('Pick at least one day with text.')
+  // Days with no text print one photo page, each day under its own heading: every day needs a photo.
+  if (units.every((u) => u.every((v) => v.words === 0))) {
+    const bare = units.find((u) => !u.some((v) => v.photos.some((p) => !p.slot.out)))
+    if (bare) return no(`${dayName(bare[0])} has no words and no photos.`)
+  }
   return { ok: true, reason: null, ordered }
 }
 

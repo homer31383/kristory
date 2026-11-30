@@ -3,6 +3,7 @@ import { paginate, type BookPage, type FitFn, type Pagination, type VersionHints
 import { buildCoverData } from './cover'
 import { audiencesByItem, sortAudiences, tagsByPhoto } from './audiences'
 import { cleanText } from './str'
+import { unitAt } from './combine'
 import type { Book, BookAudience, BookItem, BookItemAudience, BookItemAudienceText, BookPhotoAudience } from '../types'
 import type { CoverData, CoverStyle } from './layouts'
 
@@ -237,8 +238,24 @@ export function buildVersion(master: MasterParts, as: VersionId, data: AudienceD
     const m = masterById.get(v.item.id)
     return v.item.included && isEmptyView(v) && m && !isEmptyView(m) ? { ...v, item: { ...v.item, included: false } } : v
   })
+  // Combined days with no text (look 'p'): a day left with no photos leaves its group. It drops out when it has
+  // nothing else to print (a day whose photos were all on photo pages that join it), else it prints on its own.
+  const leave = new Set<string>()
+  const photoGroups = [...master.pagination.combined.values()].filter((g) => g.look === 'p' && g.days.length >= 2)
+  if (photoGroups.length > 0) {
+    const printed = views.filter((v) => v.item.included)
+    const at = new Map(printed.map((v, k) => [v.item.id, k]))
+    for (const g of photoGroups) {
+      for (const id of g.days) {
+        const k = at.get(id)
+        if (k == null || unitAt(printed, k).some((u) => u.photos.some((p) => !p.slot.out))) continue
+        leave.add(id)
+      }
+    }
+    views = views.map((v) => (leave.has(v.item.id) && isEmptyView(v) ? { ...v, item: { ...v.item, included: false } } : v))
+  }
   const dropped = new Set(views.filter((v) => !v.item.included && masterById.get(v.item.id)?.item.included).map((v) => v.item.id))
-  views = versionCombine(views, dropped)
+  views = versionCombine(views, new Set([...dropped, ...leave]))
 
   const pagination = paginate(book, views, master.bookTrip, master.fit, as === MASTER ? null : versionHints(master.pagination))
   const cover = buildCoverData(book, views, master.photoById, pagination)

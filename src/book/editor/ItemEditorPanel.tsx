@@ -451,7 +451,9 @@ export function ItemEditorPanel({
       {selected && selPage?.layout === 'combined-days' && (
         <Section title="This photo" name="photo-caption">
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }} data-combined-photo-note>
-            This photo is on a combined page: it prints with its day's date and no caption. Choose the page's photos in Days on this page.
+            {selPage.combo?.style === 'p'
+              ? "This photo is on a combined page: it prints under its day's date, with no caption."
+              : "This photo is on a combined page: it prints with its day's date and no caption. Choose the page's photos in Days on this page."}
           </p>
         </Section>
       )}
@@ -490,7 +492,9 @@ export function ItemEditorPanel({
         onCombined ? (
           <Section title="Layout" name="layout">
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }} data-combined-layout-note>
-              This day shares a combined page (Days on this page): its photos there follow the page's look, and its other photos print after it with automatic layouts. Its own layout is kept for when the days are separated.
+              {combinedGroup?.look === 'p'
+                ? 'This day shares a combined page (Days on this page): its photos print there under its date, in rows that suit their shapes, and any that do not fit continue on the next page. Its own layout is kept for when the days are separated.'
+                : "This day shares a combined page (Days on this page): its photos there follow the page's look, and its other photos print after it with automatic layouts. Its own layout is kept for when the days are separated."}
             </p>
           </Section>
         ) : laterPage ? (

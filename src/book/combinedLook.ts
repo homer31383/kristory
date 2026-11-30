@@ -13,13 +13,19 @@
  *    outer side of the page, the day's heading and text beside it.
  *  - 'cont' (CombinedCont): a page the days' text runs onto: no photos,
  *    "continued" after the weekday of a day that runs on.
+ *  - 'p' (photo-only, 2026-11-30): days with no text. Each day prints its
+ *    own heading with its photos in rows under it (photoDays.ts, `plan`),
+ *    and a day with more photos than fit continues on a page of the same
+ *    look, "continued" after its weekday. No chips, no captions.
  *
  * Every size here is px on the 672 px page. The photos sit inside the text
  * column (0.5 in or more from both side edges, 40 px from the top), so Edge
  * safety moves none of them.
  */
 
-export type CombinedStyle = 'a' | 'b' | 'cont'
+import type { PdPlan } from './photoDays'
+
+export type CombinedStyle = 'a' | 'b' | 'cont' | 'p'
 
 export interface CombinedLook {
   style: CombinedStyle
@@ -27,6 +33,8 @@ export interface CombinedLook {
   days: number
   /** Style B: the row (the day's place on the page) each photo sits in, in photo order. */
   rows?: number[]
+  /** Style 'p': where each day's heading and photos print (photoDays.ts), the days in the page's order. */
+  plan?: PdPlan
 }
 
 /** The look a group asks for: 'b' when chosen and the group has 3 days or fewer, else 'a'. */
@@ -77,6 +85,7 @@ export const bandHeight = (look: CombinedLook): number => (look.days >= 4 ? BAND
 
 /** Where each of the page's n photos prints, in px. Style B's rows are placed as if every row were as tall as its photo. */
 export function combinedRectsPx(look: CombinedLook, n: number, side: 'left' | 'right'): { x: number; y: number; w: number; h: number }[] {
+  if (look.style === 'p') return (look.plan?.days ?? []).flatMap((d) => d.rects).slice(0, Math.max(0, n))
   if (look.style === 'cont' || n <= 0) return []
   const x0 = contentLeft(side)
   if (look.style === 'b') {
