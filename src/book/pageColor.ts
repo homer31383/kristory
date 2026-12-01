@@ -4,6 +4,7 @@ import { LAYOUTS, type LayoutId } from './catalog'
 import type { Tone } from './layouts/style'
 import type { BookPage } from './paginate'
 import type { BookItem, BookPageColor } from '../types'
+import type { AuthorKey } from './model'
 
 /**
  * A color per page (056, book_items.page_colors). Four colors, all from the
@@ -159,6 +160,39 @@ export function usePageTone(tone: Tone): Tone {
   return useContext(PageLookContext)?.tone ?? tone
 }
 
+/** The color a page prints in (its pick, else its layout's), set by BookPageView; null outside a page. */
+export const PageColorContext = createContext<PageColor | null>(null)
+
+/**
+ * The color an author badge (C, K under "Initials and colors") is drawn in on
+ * a page of `color`: White the light author colors' deep tones (chris,
+ * kristaDeep), Navy the light ones (chrisLight, kristaLight), and on Pale
+ * blue-gray and Mid blue the same hues moved just far enough to reach 4.5 to 1
+ * (chrisOnPale, kristaOnPale, chrisOnMid, kristaOnMid).
+ */
+export function badgeColor(c: BookPalette, color: PageColor, author: AuthorKey): string {
+  const k = author === 'krista'
+  if (color === 'pale') return k ? c.kristaOnPale : c.chrisOnPale
+  if (color === 'mid') return k ? c.kristaOnMid : c.chrisOnMid
+  if (color === 'navy') return k ? c.kristaLight : c.chrisLight
+  return k ? c.kristaDeep : c.chris
+}
+
+/** The page's color (PageColorContext). */
+export function usePageColor(): PageColor | null {
+  return useContext(PageColorContext)
+}
+
+/**
+ * The color a header drawn in `tone` sits on, for its badges (EntryHeader):
+ * the tone picks the family and the page's color tells White from Pale
+ * blue-gray, so a light header on a navy page, or one drawn outside a page,
+ * keeps the White colors.
+ */
+export function headerColor(tone: Tone, page: PageColor | null): PageColor {
+  return tone === 'light' ? (page === 'pale' ? 'pale' : 'white') : tone === 'mid' ? 'mid' : 'navy'
+}
+
 /** What BookPageView needs for a page in another color than its layout's; null: it prints as designed. */
 export function pageLook(theme: BookTheme, page: Pick<BookPage, 'color' | 'layout' | 'itemIds'>): { theme: BookTheme; look: PageLook } | null {
   const to = page.color
@@ -231,10 +265,8 @@ export function contrastReport(c: BookPalette): ContrastRow[] {
     add('Script date (large)', light ? c.dateOnLight : c.gold, 3)
     add('Drop cap and gold accents (large)', roleColor(c, color, 'gold'), 3)
     add('Day chip text (on the chip)', roleColor(c, color, 'base'), 4.5, undefined, roleColor(c, color, 'text'))
-    const chris = light ? c.chris : c.chrisLight
-    const krista = light ? c.kristaDeep : c.kristaLight
-    add('Badge C (Chris)', chris, 4.5, 'Initials and colors only')
-    add('Badge K (Krista)', krista, 4.5, 'Initials and colors only')
+    add('Badge C (Chris)', badgeColor(c, color, 'chris'), 4.5, 'Initials and colors only')
+    add('Badge K (Krista)', badgeColor(c, color, 'krista'), 4.5, 'Initials and colors only')
   }
   return rows
 }

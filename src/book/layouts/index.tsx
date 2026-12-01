@@ -8,7 +8,7 @@ import { matTone } from '../catalog'
 import { captionPlace } from '../captions'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot } from '../edge'
 import { AuthorMarksContext, BookThemeContext, bookTheme, type CoverStyle } from '../tokens'
-import { PageLookContext, pageLook } from '../pageColor'
+import { PageColorContext, PageLookContext, designColor, pageLook } from '../pageColor'
 import BandText from './BandText'
 import BackCover from './BackCover'
 import BackScript from './BackScript'
@@ -112,7 +112,9 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
       ) : (
         <PageContext.Provider value={{ textScale: page.textScale ?? 1, mat: colored ? colored.look.mat : matTone(page.layout), empty: page.emptySlots ?? null }}>
           <PageLookContext.Provider value={colored ? colored.look : null}>
-            <Component page={withCaptionPlaces(page)} />
+            <PageColorContext.Provider value={colored ? colored.look.color : designColor(page.layout)}>
+              <Component page={withCaptionPlaces(page)} />
+            </PageColorContext.Provider>
           </PageLookContext.Provider>
         </PageContext.Provider>
       )}

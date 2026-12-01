@@ -4,12 +4,12 @@ import { photoPixels, type AuthorKey } from '../model'
 import type { BookPage, PageBlock, PagePhoto } from '../paginate'
 import { EdgeContext, MeasureContext, PageContext, PhotoSourceContext } from './measure'
 import { hasSlot, lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
-import { FONT, TYPE, alpha, useAuthorMarks, useBookTheme, type BookPalette } from '../tokens'
+import { FONT, TYPE, alpha, useAuthorMarks, useBookTheme } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
 import { CAPTION_BAND_PX, CAPTION_FONT_PX, CHIP_INSET_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
 import { decorAt, pagePhotoPx } from '../edge'
 import { focalOf } from '../faceCrop'
-import { PageLookContext, usePageTone } from '../pageColor'
+import { PageLookContext, badgeColor, headerColor, usePageColor, usePageTone } from '../pageColor'
 
 /**
  * Pieces shared by the page layouts. Every value here is copied from the
@@ -111,11 +111,6 @@ export function headerText(
   }
 }
 
-function badgeColor(COLOR: BookPalette, tone: Tone, author: AuthorKey): string {
-  if (tone === 'light') return author === 'krista' ? COLOR.kristaDeep : COLOR.chris
-  return author === 'krista' ? COLOR.kristaLight : COLOR.chrisLight
-}
-
 function badgeStyle(color: string, size = 22): CSSProperties {
   return {
     width: size,
@@ -176,6 +171,8 @@ export function EntryHeader({
   const tone = usePageTone(toneProp)
   const light = tone === 'light'
   const initial = (a: AuthorKey) => (a === 'chris' ? 'C' : 'K')
+  // Badges on Pale blue-gray and Mid blue take their own tones of the authors' colors (4.5 to 1 there).
+  const on = headerColor(tone, usePageColor())
   const text = headerText(entryDate, heading, dateLine, weekday === 'short' ? 'EEE' : 'EEEE')
   const big = text.big
   const small = text.small
@@ -188,7 +185,7 @@ export function EntryHeader({
     return (
       <div data-region="heading" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, marginBottom }}>
         {badges.map((a) => (
-          <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a), badgeSize)}>{initial(a)}</span>
+          <span key={a} style={badgeStyle(badgeColor(COLOR, on, a), badgeSize)}>{initial(a)}</span>
         ))}
       </div>
     )
@@ -217,11 +214,11 @@ export function EntryHeader({
       )}
       {continued && <span style={{ fontSize: 13, fontStyle: 'italic', color: light ? COLOR.slate : COLOR.creamSoft }}>continued</span>}
       {badges.length === 1 ? (
-        <span style={{ ...badgeStyle(badgeColor(COLOR, tone, badges[0]), badgeSize), marginLeft: 'auto', alignSelf: 'center' }}>{initial(badges[0])}</span>
+        <span style={{ ...badgeStyle(badgeColor(COLOR, on, badges[0]), badgeSize), marginLeft: 'auto', alignSelf: 'center' }}>{initial(badges[0])}</span>
       ) : badges.length > 1 ? (
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignSelf: 'center' }}>
           {badges.map((a) => (
-            <span key={a} style={badgeStyle(badgeColor(COLOR, tone, a), badgeSize)}>{initial(a)}</span>
+            <span key={a} style={badgeStyle(badgeColor(COLOR, on, a), badgeSize)}>{initial(a)}</span>
           ))}
         </div>
       ) : null}

@@ -64,6 +64,13 @@ const NAVY = {
   krista: '#D4708F',
   kristaLight: '#E88BA8',
   kristaDeep: '#B8456B',
+  // The author badges (C, K) on pale blue-gray and mid blue pages: the same
+  // hue as chris, kristaDeep, chrisLight and kristaLight, only the lightness
+  // moved so each reaches 4.5 to 1 on its page's hardest point (pale2, mid1).
+  chrisOnPale: '#6859A2',
+  kristaOnPale: '#A83F62',
+  chrisOnMid: '#D4CDF6',
+  kristaOnMid: '#F4C5D4',
 
   // Cover option A.
   plum: '#3A3162',
