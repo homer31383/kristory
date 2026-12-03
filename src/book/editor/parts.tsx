@@ -357,7 +357,7 @@ export function AddPhotos({
   )
   const upload = useUploadBookPhotos(bookId)
   const fileRef = useRef<HTMLInputElement>(null)
-  const unusedBook = bookPhotos.map(bookPhotoAsPhoto).filter((p) => !used.has(p.id))
+  const unusedBook = bookPhotos.filter((r) => !r.left_out).map(bookPhotoAsPhoto).filter((p) => !used.has(p.id))
   // The photo tray: book photos no page uses. The others are on another page already (adding one prints it twice).
   const inTray = unusedBook.filter((p) => !usedElsewhere.has(p.id))
   const onOther = unusedBook.filter((p) => usedElsewhere.has(p.id))

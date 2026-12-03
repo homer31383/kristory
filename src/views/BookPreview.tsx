@@ -46,6 +46,7 @@ const SizeHandles = lazyRetry(() => import('../book/editor/ItemEditorPanel').the
 // Book check and Snapshots (Stage 5): counts, cost and the review list; snapshots of the book layer.
 const BookCheckPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.BookCheckPanel })))
 const SnapshotsPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.SnapshotsPanel })))
+const AddPhotosPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.AddPhotosPanel })))
 const MixColorsPanel = lazyRetry(() => import('../book/editor/ItemEditorPanel').then((m) => ({ default: m.MixColorsPanel })))
 // The Left out area (050): loads only when it is shown.
 const LeftOutArea = lazyRetry(() => import('../book/LeftOutArea').then((m) => ({ default: m.LeftOutArea })))
@@ -266,7 +267,7 @@ export default function BookPreview() {
   // The photo tray (book photos no item uses), for Replace photo on the covers.
   const trayIds = useMemo(() => {
     const used = new Set((items ?? []).flatMap((i) => (i.photo_ids ?? []).map((s) => s.photo_id)))
-    return new Set((bookPhotos ?? []).map((r) => `b:${r.id}`).filter((k) => !used.has(k)))
+    return new Set((bookPhotos ?? []).filter((r) => !r.left_out).map((r) => `b:${r.id}`).filter((k) => !used.has(k)))
   }, [items, bookPhotos])
   // Photos replaced on a page (Replace photo) are listed there too, with Put back.
   const leftCount = version ? 0 : leftOutCount(views, pagination) + replacedPhotos(views.map((v) => v.item)).length
@@ -291,6 +292,8 @@ export default function BookPreview() {
     // A page just added in the review may not be in the items yet.
     if (editingId && !wanted && !wantLeft && !items?.some((i) => i.id === editingId)) return
     opened.current = true
+    // ?add=1 (Review's Add photos) opens the Add photos view.
+    if (params.get('add') === '1' && !editingId) setSpecial({ view: 'add-photos' })
     if (wantLeft) {
       if (areaAt >= 0) setIndex(areaAt)
     } else if (wanted) {
@@ -350,11 +353,14 @@ export default function BookPreview() {
     setSelected(null)
   }
   /** Opens a view of the whole book in the panel (Audiences, Tag photos, Book check, Snapshots); pending edits of an open item save as on any close. */
-  const openView = (view: 'audiences' | 'tagging' | 'check' | 'snapshots' | 'colors') => {
+  const openView = (view: 'audiences' | 'tagging' | 'check' | 'snapshots' | 'colors' | 'add-photos', filter?: string) => {
     setEditingId(null)
     setSelected(null)
-    setSpecial({ view })
+    setSpecial(view === 'tagging' ? { view, filter } : { view })
   }
+  // Add photos (057): the parts the book is laid out from, so Place new photos can lay it out with pages that are not written yet.
+  const simParts = useMemo(() => (book && items ? { book, entryById, photoById, milestoneByEntry, bookTrip, fit } : null), [book, items, entryById, photoById, milestoneByEntry, bookTrip, fit])
+  const dayOfItem = useMemo(() => new Map(views.map((v) => [v.item.id, v.entry.entry_date])), [views])
   // While the panel is open, the other person can see so (055): Restore warns them off.
   usePanelPresence(bookId, !!editingId || !!special, editingId, special?.view ?? (editingId ? 'item' : null))
   /** Turns to the spread with page N of the version shown. */
@@ -551,6 +557,26 @@ export default function BookPreview() {
 
   // Preview as (Stage 4): Master, Everyone only, or one audience; shown once the book has audiences.
   // Left out (N): in the toolbar from 768 px, on the row under it on a phone (44 px there, as Preview as).
+  // Add photos (057): in the toolbar from 768 px (an icon when the expanded panel leaves it narrow), on the row under it
+  // on a phone with its label (44 px there), so the toolbar keeps one row.
+  const addPhotosButton = (
+    <button
+      onClick={() => (special?.view === 'add-photos' ? close() : openView('add-photos'))}
+      style={wide ? chip(special?.view === 'add-photos') : { ...chip(special?.view === 'add-photos'), minHeight: 44 }}
+      aria-pressed={special?.view === 'add-photos'}
+      aria-label="Add photos"
+      title="Add photos to the book's photo tray, checked against the book first"
+      data-add-photos-toggle
+    >
+      {/* The label, or a photo with a plus when the expanded panel leaves the toolbar narrow. */}
+      <span className={wide && tight ? 'hidden' : 'inline'}>Add photos</span>
+      <svg className={wide && tight ? 'block' : 'hidden'} width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <rect x="1" y="2.5" width="9.5" height="8" rx="1" fill="none" stroke="currentColor" strokeWidth="1.3" />
+        <path d="M2.5 9l2.3-2.6 1.8 1.8 1.4-1.4 1.6 2.2" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+        <path d="M11.5 1v4M9.5 3h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      </svg>
+    </button>
+  )
   const leftOutToggle = areaAt >= 0 && (
     <button
       onClick={() => setIndex(inArea ? Math.max(0, spreads.length - 1) : areaAt)}
@@ -654,6 +680,7 @@ export default function BookPreview() {
               <circle cx="4.5" cy="4.5" r="1.1" fill="currentColor" />
             </svg>
           </button>
+          {wide && addPhotosButton}
           {/* A phone keeps one toolbar row with the page count: the word Cover shows from 768 px. */}
           <span className={tight ? 'hidden' : 'hidden md:inline'} style={{ fontSize: 12, opacity: 0.7 }}>
             Cover
@@ -666,9 +693,10 @@ export default function BookPreview() {
           </button>
         </div>
       </div>
-      {/* A phone keeps the toolbar to one row: Left out and Preview as get a row of their own, only when there is one. */}
-      {!wide && !mini && (versionSelect || leftOutToggle) && (
+      {/* A phone keeps the toolbar to one row: Add photos, Left out and Preview as get a row of their own. */}
+      {!wide && !mini && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 16px 8px' }}>
+          {addPhotosButton}
           {leftOutToggle}
           <div style={{ marginLeft: 'auto' }}>{versionSelect}</div>
         </div>
@@ -857,7 +885,9 @@ export default function BookPreview() {
                         ? 'Snapshots'
                         : special.view === 'colors'
                           ? 'Mix up the colors'
-                          : special.kind === 'trip'
+                          : special.view === 'add-photos'
+                            ? 'Add photos'
+                            : special.kind === 'trip'
                       ? 'Trip chapter page'
                       : 'Blank page'}
             </div>
@@ -874,7 +904,9 @@ export default function BookPreview() {
                         ? 'Save the book as it is, or go back to one'
                         : special.view === 'colors'
                           ? 'Fewer white pages in a row'
-                          : `Page ${special.page}`}
+                          : special.view === 'add-photos'
+                            ? 'Into the photo tray, nothing on a page changes'
+                            : `Page ${special.page}`}
             </div>
           </div>
         ) : (
@@ -961,6 +993,24 @@ export default function BookPreview() {
                   bookPhotos={bookPhotos ?? []}
                   photoById={photoById}
                   onManage={() => openView('audiences')}
+                  onUndoable={showPanelUndo}
+                  initialFilter={special.filter}
+                  key={special.filter ?? 'all'}
+                />
+              ) : special.view === 'add-photos' ? (
+                <AddPhotosPanel
+                  book={book}
+                  items={items ?? []}
+                  bookPhotos={bookPhotos ?? []}
+                  photoById={photoById}
+                  parts={simParts}
+                  pagination={pagination}
+                  dayOfItem={dayOfItem}
+                  cover={coverData!.cover}
+                  blocked={!!version}
+                  onMaster={() => setAs(MASTER)}
+                  onGo={goToPage}
+                  onTagPhotos={(f) => openView('tagging', f)}
                   onUndoable={showPanelUndo}
                 />
               ) : special.view === 'check' ? (

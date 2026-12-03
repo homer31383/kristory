@@ -33,6 +33,9 @@ import { AudienceWording } from './VersionWording'
 import { SnapshotFirst } from './Snapshots'
 import { useSnapshotFirst, useSnapshotWrites } from '../../hooks/useBookSnapshots'
 import { hasOwnWording } from '../versions'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { batchesKey, fetchBatches, setLeftOut } from '../addPhotosData'
+import { leaveOutSplit, newTrayRows } from '../addPhotos'
 
 /**
  * Audiences and photo tags in the Preview panel (053, Stage 3): the
@@ -356,6 +359,7 @@ export function TaggingPanel({
   photoById,
   onManage,
   onUndoable,
+  initialFilter = 'all',
 }: {
   book: Book
   items: BookItem[]
@@ -363,8 +367,20 @@ export function TaggingPanel({
   photoById: Map<string, BookPhoto>
   onManage: () => void
   onUndoable: (u: PanelUndo) => void
+  /** 'new', 'left', 'batch:<id>' (Add photos) or an audience filter. */
+  initialFilter?: string
 }) {
   const { audiences, photoTags, loading, error } = useBookAudiences(book.id)
+  const qc = useQueryClient()
+  // Import batches (057): read best effort, none before it runs.
+  const batchesQ = useQuery({ queryKey: batchesKey(book.id), queryFn: () => fetchBatches(book.id), staleTime: 0, retry: false })
+  const batches = batchesQ.data ?? []
+  const freshKeys = useMemo(() => new Set(newTrayRows(bookPhotos, items).map((r) => `b:${r.id}`)), [bookPhotos, items])
+  const leftKeys = useMemo(() => new Set(bookPhotos.filter((r) => r.left_out).map((r) => `b:${r.id}`)), [bookPhotos])
+  const batchKeys = (id: string) => new Set(bookPhotos.filter((r) => r.import_batch_id === id).map((r) => `b:${r.id}`))
+  /** The audience filters (filterKeys) plus New, Left out and one import batch. */
+  const keysFor = (keys: string[], f: TrayFilter): string[] =>
+    f === 'new' ? keys.filter((k) => freshKeys.has(k)) : f === 'left' ? keys.filter((k) => leftKeys.has(k)) : f.startsWith('batch:') ? keys.filter((k) => batchKeys(f.slice(6)).has(k)) : filterKeys(keys, f, tags)
   const writes = useAudienceWrites(book.id)
   const snaps = useSnapshotWrites(book.id)
   const [snapFirst, setSnapFirst] = useSnapshotFirst()
@@ -378,9 +394,10 @@ export function TaggingPanel({
         .map((key) => ({ key, day: photoById.get(key)!.entry_date ?? '' })),
     [items, bookPhotos, photoById],
   )
-  const [filter, setFilter] = useState<TrayFilter>('all')
-  const shownFor = (f: TrayFilter) => new Set(filterKeys(photos.map((p) => p.key), f, tags))
-  const shown = useMemo(() => new Set(filterKeys(photos.map((p) => p.key), filter, tags)), [photos, filter, tags])
+  const [filter, setFilter] = useState<TrayFilter>(initialFilter)
+  const shownFor = (f: TrayFilter) => new Set(keysFor(photos.map((p) => p.key), f))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shown = useMemo(() => new Set(keysFor(photos.map((p) => p.key), filter)), [photos, filter, tags, freshKeys, leftKeys, bookPhotos])
   const days = useMemo(() => trayDays(photos.filter((p) => shown.has(p.key))), [photos, shown])
   const order = useMemo(() => days.flatMap((d) => d.keys), [days])
   const [picks, setSelected] = useState<Set<string>>(() => new Set())
@@ -480,11 +497,48 @@ export function TaggingPanel({
     }
   }
 
+  /** Leave out of the book (057): tray photos only; placed photos stay on their pages, journal photos are never touched. */
+  const leaveOut = async (value: boolean) => {
+    setBusy(true)
+    setNote(null)
+    try {
+      const split = value ? leaveOutSplit(picked, bookPhotos, items) : null
+      const ids = split ? split.ids : picked.filter((k) => leftKeys.has(k)).map((k) => k.slice(2))
+      const skipped = split
+        ? [split.placed ? `${plural(split.placed, 'photo')} on pages stay${split.placed === 1 ? 's' : ''} (take ${split.placed === 1 ? 'it' : 'them'} off the page first)` : '', split.journal ? `${plural(split.journal, 'journal photo')} not changed` : '', split.already ? `${split.already} already left out` : '']
+            .filter(Boolean)
+            .join('; ')
+        : ''
+      if (ids.length === 0) return setNote(value ? `Nothing to leave out: ${skipped || 'no tray photo selected'}.` : 'No selected photo is left out.')
+      await setLeftOut(book.id, ids, value)
+      await qc.invalidateQueries({ queryKey: ['book-photos', book.id] })
+      const msg = value ? `Left out ${plural(ids.length, 'photo')} of the book.` : `Put back ${plural(ids.length, 'photo')} in the tray.`
+      setNote(skipped ? `${msg} ${skipped[0].toUpperCase()}${skipped.slice(1)}.` : null)
+      onUndoable({
+        message: msg,
+        run: async () => {
+          await setLeftOut(book.id, ids, !value)
+          await qc.invalidateQueries({ queryKey: ['book-photos', book.id] })
+        },
+      })
+    } catch (e) {
+      setNote((e as { message?: string })?.message ?? 'Could not save.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const pickedLeft = picked.filter((k) => leftKeys.has(k)).length
+
   const untagged = photos.filter((p) => !tags.get(p.key)?.size).length
   const filters: { id: TrayFilter; label: string; color?: string }[] = [
     { id: 'all', label: `All (${photos.length})` },
     { id: 'untagged', label: `Untagged (${untagged})` },
     ...list.map((a) => ({ id: a.id, label: `${a.name} (${photos.filter((p) => tags.get(p.key)?.has(a.id)).length})`, color: a.color })),
+    ...(freshKeys.size ? [{ id: 'new', label: `New (${freshKeys.size})` }] : []),
+    ...batches
+      .map((b) => ({ id: `batch:${b.id}`, label: `${b.name} (${batchKeys(b.id).size})` }))
+      .filter((f) => !f.label.endsWith('(0)')),
+    ...(leftKeys.size ? [{ id: 'left', label: `Left out (${leftKeys.size})` }] : []),
   ]
   const has = audience ? selectionHas(picked, audience.id, tags) : 0
 
@@ -582,6 +636,11 @@ export function TaggingPanel({
                       <span className="absolute left-1 bottom-1">
                         <AudienceDots audiences={photoAudiences(key, tags, list)} />
                       </span>
+                      {(freshKeys.has(key) || leftKeys.has(key)) && (
+                        <span className="absolute left-1 top-1 text-[9px] font-semibold uppercase rounded px-1 text-white" style={{ background: leftKeys.has(key) ? '#6B6460' : 'var(--accent)' }} data-tag-badge>
+                          {leftKeys.has(key) ? 'Out' : 'New'}
+                        </span>
+                      )}
                       {on && (
                         <span className="absolute top-1 right-1 text-[11px] leading-none rounded-full text-white flex items-center justify-center" style={{ width: 18, height: 18, background: 'var(--accent)' }} aria-hidden="true">
                           ✓
@@ -618,6 +677,20 @@ export function TaggingPanel({
             </button>
           )}
         </div>
+        {picked.length > 0 && (
+          <div className="flex gap-2 mb-1.5" data-tag-leave-row>
+            {pickedLeft < picked.length && (
+              <button onClick={() => void leaveOut(true)} disabled={busy} className={`${button} flex-1`} style={buttonStyle} data-tag-leave-out>
+                Leave out of the book
+              </button>
+            )}
+            {pickedLeft > 0 && (
+              <button onClick={() => void leaveOut(false)} disabled={busy} className={`${button} flex-1`} style={buttonStyle} data-tag-put-back>
+                Put back ({pickedLeft})
+              </button>
+            )}
+          </div>
+        )}
         {list.length === 0 ? (
           <div className="flex items-center gap-2">
             <span className="text-xs flex-1" style={muted}>

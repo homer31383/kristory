@@ -80,13 +80,15 @@ export type PanelTarget =
   /** The book's audiences (053): add, rename, colour, order, delete. */
   | { view: 'audiences' }
   /** Tag photos for audiences (053): every photo of the book, by day. */
-  | { view: 'tagging' }
+  | { view: 'tagging'; filter?: string }
   /** Book check (Stage 5): counts and cost per version, the review list with Go to page. */
   | { view: 'check' }
   /** Snapshots of the book layer (055): take, restore, delete. */
   | { view: 'snapshots' }
   /** Mix up the colors (056): page colors so no more than N white pages print in a row. */
   | { view: 'colors' }
+  /** Add photos (057): into the tray as New, checked against the book; then Place new photos on their days. */
+  | { view: 'add-photos' }
 
 export interface ItemInfo {
   custom: boolean
@@ -169,6 +171,7 @@ export function selectorsFor(t: PanelTarget): string[] {
   if (t.view === 'check') return ['[data-panel-check]']
   if (t.view === 'snapshots') return ['[data-panel-snapshots]']
   if (t.view === 'colors') return ['[data-panel-mix]']
+  if (t.view === 'add-photos') return ['[data-add-photos]']
   const section = (id: string) => `[data-panel-section=${quote(id)}]`
   switch (t.section) {
     case 'text':

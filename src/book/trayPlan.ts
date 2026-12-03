@@ -26,7 +26,8 @@ export interface TrayPhoto {
 /** The book photos no item uses (Include off and kept-off slots count as used: they belong to their item). */
 export function trayRows(rows: BookPhotoRow[], items: Pick<BookItem, 'photo_ids'>[]): BookPhotoRow[] {
   const used = new Set(items.flatMap((i) => (i.photo_ids ?? []).map((s) => s.photo_id)))
-  return rows.filter((r) => !used.has(bookPhotoKey(r.id)))
+  // A photo left out of the book (057) stays stored but is not offered.
+  return rows.filter((r) => !r.left_out && !used.has(bookPhotoKey(r.id)))
 }
 
 /** taken_at as the wall time the import uses ("2025-07-17T23:30:00"), from what the database returns; null when it is not a time. */

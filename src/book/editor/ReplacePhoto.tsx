@@ -96,7 +96,7 @@ export function ReplacePhoto({
   }, [pagination])
   const trayIds = useMemo(() => {
     const used = new Set(items.flatMap((i) => (i.id === itemId ? current?.photo_ids ?? [] : i.photo_ids ?? []).map((s) => s.photo_id)))
-    return new Set(bookPhotos.map((r) => `b:${r.id}`).filter((k) => !used.has(k)))
+    return new Set(bookPhotos.filter((r) => !r.left_out).map((r) => `b:${r.id}`).filter((k) => !used.has(k)))
   }, [items, bookPhotos, itemId, current])
 
   // A new selection, item or page ends a pending swap or picker.

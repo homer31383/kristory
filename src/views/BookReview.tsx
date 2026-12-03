@@ -433,6 +433,16 @@ export default function BookReview() {
             >
               Import photos
             </button>
+            {/* Add photos (057): into the tray only, nothing on a page changes; placed as a second step in the Preview. */}
+            <button
+              onClick={() => navigate(`/book/${book.id}/preview?add=1`)}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+              style={{ borderColor: 'var(--border-card)', color: 'var(--accent)' }}
+              title="Add photos to the photo tray without changing any page"
+              data-add-photos-link
+            >
+              Add photos to the tray
+            </button>
             {trayDated > 0 && (
               <button
                 onClick={() => navigate(`/book/${book.id}/place-tray`)}

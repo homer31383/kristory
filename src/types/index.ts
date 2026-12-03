@@ -438,6 +438,19 @@ export interface BookPhotoRow {
   created_at: string
   /** 400 px thumbnail (040); null until made, missing before the migration. */
   thumb_path?: string | null
+  /** The "Add photos" batch it came in with (057); null for other ways in, missing before 057. */
+  import_batch_id?: string | null
+  /** "Leave out of the book" for a tray photo (057): kept, but no longer offered by the tray. Missing before 057. */
+  left_out?: boolean
+}
+
+/** One "Add photos" run into a book (057). */
+export interface BookImportBatch {
+  id: string
+  book_id: string
+  name: string
+  created_by: string | null
+  created_at: string
 }
 
 /**

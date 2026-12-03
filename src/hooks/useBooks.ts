@@ -281,7 +281,10 @@ export function useDuplicateBook() {
         const photoRows = photos.map(({ id: oldId, created_at: _pc, ...p }) => {
           const id = crypto.randomUUID()
           idMap.set(bookPhotoKey(oldId), bookPhotoKey(id))
-          return { ...p, id, book_id: copy.id }
+          // A batch (057) belongs to the source book: the copy's photos have none.
+          const row: Record<string, unknown> = { ...p, id, book_id: copy.id }
+          if ('import_batch_id' in row) row.import_batch_id = null
+          return row
         })
         for (const part of chunk(photoRows, 200)) {
           const { error: e } = await supabase.from('book_photos').insert(part)
@@ -432,6 +435,8 @@ export interface BookPhotoMeta {
   taken_at?: string | null
   /** SHA-256 of the original, when the caller already worked it out (the import's exact-copy check). */
   content_hash?: string | null
+  /** The "Add photos" batch (057); left out, the column is not written (it works before 057). */
+  import_batch_id?: string | null
 }
 
 /** SHA-256 of a file as hex: book_photos.content_hash, and the import's exact-copy check. */
@@ -484,6 +489,7 @@ export async function uploadBookPhoto(bookId: string, file: File, meta: BookPhot
         content_hash: hash,
         created_by: userId,
         thumb_path: thumbPath,
+        ...(meta.import_batch_id ? { import_batch_id: meta.import_batch_id } : {}),
       })
       .select()
       .single()

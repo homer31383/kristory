@@ -78,6 +78,7 @@ async function fetchData(onProgress: ProgressCallback) {
     bookItemAudiences,
     bookItemAudienceText,
     bookSnapshots,
+    bookImportBatches,
   ] = await Promise.all([
     fetchAll('users', '*', 'name'),
     fetchAll('journal_entries', '*', 'entry_date'),
@@ -122,6 +123,8 @@ async function fetchData(onProgress: ProgressCallback) {
     fetchAllOptional('book_item_audience_text', '*', 'updated_at'),
     // 055: the list of snapshots only (what each holds is a copy of the book layer, already in data.json).
     fetchAllOptional('book_snapshots', 'id, book_id, name, kind, summary, created_by, created_at', 'created_at'),
+    // 057: Add photos' import batches (name and date); each book photo carries its batch and left_out.
+    fetchAllOptional('book_import_batches', '*', 'created_at'),
   ])
 
   return {
@@ -134,7 +137,7 @@ async function fetchData(onProgress: ProgressCallback) {
     journalMedia,
     books, bookItems, bookPhotos, bookDictionary, bookPhotoFaces,
     bookAudiences, bookPhotoAudiences, bookItemAudiences, bookItemAudienceText,
-    bookSnapshots,
+    bookSnapshots, bookImportBatches,
   }
 }
 
@@ -409,7 +412,13 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
           height: p.height,
           taken_at: p.taken_at,
           original_name: p.original_name,
+          // 057: the Add photos batch it came in with (name), and "Leave out of the book".
+          import_batch: p.import_batch_id ? raw.bookImportBatches.find((x: any) => x.id === p.import_batch_id)?.name ?? null : null,
+          left_out: p.left_out ?? false,
         })),
+      import_batches: raw.bookImportBatches
+        .filter((x: any) => x.book_id === b.id)
+        .map((x: any) => ({ name: x.name, created_at: x.created_at })),
       items: raw.bookItems
         .filter((i: any) => i.book_id === b.id)
         .map((i: any) => ({
@@ -1401,6 +1410,28 @@ grant select, insert, update, delete on public.book_photo_faces to authenticated
 -- the book, so a tag can only point at the same book's photo, page and audience.
 ALTER TABLE book_photos ADD CONSTRAINT book_photos_id_book_key UNIQUE (id, book_id);
 ALTER TABLE book_items ADD CONSTRAINT book_items_id_book_key UNIQUE (id, book_id);
+-- Import batches (057): Add photos runs; each book photo may name its batch,
+-- and "Leave out of the book" keeps a tray photo stored but not offered.
+CREATE TABLE IF NOT EXISTS book_import_batches (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  book_id uuid NOT NULL REFERENCES book_books(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 1 AND 120),
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT book_import_batches_id_book_key UNIQUE (id, book_id)
+);
+CREATE INDEX IF NOT EXISTS book_import_batches_book_idx ON book_import_batches (book_id, created_at desc);
+ALTER TABLE book_import_batches ENABLE ROW LEVEL SECURITY;
+CREATE POLICY household_only ON book_import_batches FOR ALL TO authenticated
+  USING (public.is_household()) WITH CHECK (public.is_household());
+revoke all on public.book_import_batches from anon, public;
+grant select, insert, update, delete on public.book_import_batches to authenticated, service_role;
+revoke truncate, references, trigger on public.book_import_batches from authenticated;
+ALTER TABLE book_photos ADD COLUMN IF NOT EXISTS import_batch_id uuid;
+ALTER TABLE book_photos ADD COLUMN IF NOT EXISTS left_out boolean NOT NULL DEFAULT false;
+ALTER TABLE book_photos ADD CONSTRAINT book_photos_import_batch_fk
+  FOREIGN KEY (import_batch_id, book_id) REFERENCES book_import_batches (id, book_id)
+  ON DELETE SET NULL (import_batch_id);
 CREATE TABLE IF NOT EXISTS book_audiences (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   book_id uuid NOT NULL REFERENCES book_books(id) ON DELETE CASCADE,
@@ -1650,6 +1681,10 @@ a) MANUAL SQL APPROACH:
     32. book_items.page_colors (data.json each item's "page_colors": seg,
         page, color and mix as they are; photos by storage_path, as the
         page's photo ids; done with step 26)
+    33. book_import_batches and book_photos.import_batch_id, left_out
+        (data.json each book's "import_batches": name, created_at; each
+        book photo's "import_batch" by name and "left_out"; done with
+        step 26)
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned
