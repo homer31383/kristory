@@ -148,7 +148,7 @@ export function CoverReplace({
                   }}
                   data-cover-upload={side}
                 >
-                  Upload from computer
+                  Upload a photo
                 </button>
               </div>
               {picking === side && (

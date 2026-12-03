@@ -411,6 +411,8 @@ export default function BookPreview() {
   const panelOpen = editing || !!special
   // On a phone with the sheet expanded, only a small page stays at the top.
   const mini = panelOpen && expanded && !docked
+  // The expanded desktop panel leaves the viewer narrow: the toolbar shows the phone's icons, so it keeps one row where it can.
+  const tight = panelOpen && expanded && docked
   const editRow = mini ? 0 : EDIT_ROW
   const usableH = Math.max(0, stage.h - editRow)
   const scale = stage.w && usableH ? Math.min((stage.w - gap) / (cols * PAGE_PX), usableH / PAGE_PX) : 0
@@ -601,10 +603,11 @@ export default function BookPreview() {
         {/* The title gives way (ellipsis) before the row wraps, so a phone keeps one toolbar row. */}
         <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', alignItems: 'baseline', gap: 10 }}>
           <strong style={{ fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{book.title}</strong>
-          <span style={{ fontSize: 12, opacity: 0.7, whiteSpace: 'nowrap', flexShrink: 0 }} data-page-count>
-            {shown?.pages.length ?? 0} pages{measured ? '' : ', estimating'}
-          </span>
         </div>
+        {/* Its own item, so it never runs under the buttons: when the row is too narrow (the expanded desktop panel), the buttons wrap instead. */}
+        <span style={{ fontSize: 12, opacity: 0.7, whiteSpace: 'nowrap', flexShrink: 0 }} data-page-count>
+          {shown?.pages.length ?? 0} pages{measured ? '' : ', estimating'}
+        </span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
           {wide && versionSelect}
           <button
@@ -615,9 +618,9 @@ export default function BookPreview() {
             title="Show the 0.25 in safe line (and 0.5 in from the binding for photos) on every page"
             data-safe-toggle
           >
-            <span className="hidden md:inline">Safe line</span>
+            <span className={tight ? 'hidden' : 'hidden md:inline'}>Safe line</span>
             {/* A phone shows a dashed square: the words do not fit beside Cover A B. */}
-            <svg className="block md:hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <svg className={tight ? 'block' : 'block md:hidden'} width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <rect x="1.5" y="1.5" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.5 2" />
             </svg>
           </button>
@@ -629,9 +632,9 @@ export default function BookPreview() {
             title="Pages, photos and cost per version, and what to look at before printing"
             data-check-toggle
           >
-            <span className="hidden md:inline">Check</span>
+            <span className={tight ? 'hidden' : 'hidden md:inline'}>Check</span>
             {/* A phone shows a tick in a circle: the word does not fit beside Cover A B. */}
-            <svg className="block md:hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <svg className={tight ? 'block' : 'block md:hidden'} width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
               <path d="M4.4 7.2l1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -644,15 +647,15 @@ export default function BookPreview() {
             title="Tag photos for the book's audiences"
             data-tags-toggle
           >
-            <span className="hidden md:inline">Tags</span>
+            <span className={tight ? 'hidden' : 'hidden md:inline'}>Tags</span>
             {/* A phone shows a tag: the word does not fit beside Cover A B. */}
-            <svg className="block md:hidden" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <svg className={tight ? 'block' : 'block md:hidden'} width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <path d="M1.5 1.5h5l6 6-5 5-6-6z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
               <circle cx="4.5" cy="4.5" r="1.1" fill="currentColor" />
             </svg>
           </button>
           {/* A phone keeps one toolbar row with the page count: the word Cover shows from 768 px. */}
-          <span className="hidden md:inline" style={{ fontSize: 12, opacity: 0.7 }}>
+          <span className={tight ? 'hidden' : 'hidden md:inline'} style={{ fontSize: 12, opacity: 0.7 }}>
             Cover
           </span>
           <button onClick={() => setStyle('a')} style={chip(style === 'a')} aria-label="Cover style A" title="Cover style A">A</button>
@@ -914,12 +917,12 @@ export default function BookPreview() {
         <button
           onClick={() => setExpanded(!expanded)}
           className="px-2.5 py-1 rounded-lg border text-xs cursor-pointer flex-shrink-0"
-          style={{ borderColor: 'var(--border-card)' }}
+          style={{ borderColor: 'var(--border-card)', minHeight: docked ? undefined : 44 }}
           aria-pressed={expanded}
         >
           {expanded ? 'Collapse' : 'Expand'}
         </button>
-        <button onClick={close} className="px-2.5 py-1 rounded-lg text-xs font-medium text-white cursor-pointer flex-shrink-0" style={{ backgroundColor: 'var(--accent)' }}>
+        <button onClick={close} className="px-2.5 py-1 rounded-lg text-xs font-medium text-white cursor-pointer flex-shrink-0" style={{ backgroundColor: 'var(--accent)', minHeight: docked ? undefined : 44, minWidth: docked ? undefined : 44 }}>
           Done
         </button>
       </div>

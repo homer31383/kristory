@@ -9,7 +9,7 @@ import { fillBookPhoto } from './importData'
 import { displayDims, sameFiles, type BookPhotoFacts, type FileFacts, type FillField } from './importPlan'
 
 /**
- * "Upload from computer" in Replace photo: one file into the book through
+ * "Upload a photo" in Replace photo: one file into the book through
  * the import's own path. Its SHA-256 is compared with this book's photos
  * (sameFiles(), as Import does): an exact copy is not uploaded again, the
  * stored photo is used and its empty details filled in (fillBookPhoto(),

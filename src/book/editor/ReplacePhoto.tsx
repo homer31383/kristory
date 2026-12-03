@@ -31,7 +31,7 @@ type Mode = null | 'choose' | 'swap'
 
 /**
  * "Replace photo" for the selected photo (src/book/replacePhoto.ts): Choose
- * from the book, Upload from computer (the import's path, replaceUpload.ts)
+ * from the book, Upload a photo (the import's path, replaceUpload.ts)
  * or Swap with another photo on this page (tap it on the page, or below).
  * The slot keeps its place, size, page and layout (an automatic layout that
  * would change with the new photo's shape is kept as picked, as Lock does);
@@ -250,7 +250,7 @@ export function ReplacePhoto({
           }}
         />
         <button className={`${smallButton} text-left`} style={{ ...tap, borderColor: 'var(--border-card)' }} onClick={() => fileRef.current?.click()} disabled={busy || !page} data-replace-upload>
-          {busy ? 'Uploading...' : 'Upload from computer'}
+          {busy ? 'Uploading...' : 'Upload a photo'}
         </button>
         <button
           className={`${smallButton} text-left`}
