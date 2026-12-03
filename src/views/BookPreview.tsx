@@ -20,10 +20,12 @@ import { useItemDraft } from '../book/editor/useItemDraft'
 import { usePageEdits } from '../book/editor/usePageEdits'
 import { UndoToast } from '../book/UndoToast'
 import type { PanelUndo } from '../book/editor/panelUndo'
+import type { SwapMode } from '../book/editor/ReplacePhoto'
 import { regionOf, selectorsFor, targetFor, type Attrs, type PanelTarget } from '../book/editor/regions'
 import { lazyRetry } from '../lib/lazyRetry'
 import { SafeLine } from '../book/SafeLine'
 import { leftOutCount } from '../book/leaveOut'
+import { replacedPhotos } from '../book/replacePhoto'
 import { useBookAudiences } from '../hooks/useBookAudiences'
 import { buildVersion, EVERYONE, knownVersion, MASTER, versionChoices, type AudienceData, type MasterParts } from '../book/versions'
 import { usePanelPresence } from '../hooks/useBookSnapshots'
@@ -162,6 +164,8 @@ export default function BookPreview() {
 
   const [editingId, setEditingId] = useState<string | null>(() => params.get('edit'))
   const [selected, setSelected] = useState<string | null>(() => params.get('photo'))
+  // Replace photo's Swap, waiting for its second photo: the next tap on a photo goes to it.
+  const [swapMode, setSwapMode] = useState<SwapMode | null>(null)
   // Review's "Combine these days" (051): ?combine=<ids> opens the panel's preview of those days on one page.
   const [combinePick, setCombinePick] = useState<string[] | null>(() => params.get('combine')?.split(',').filter(Boolean) ?? null)
   // Preview as (Stage 4): 'everyone', an audience id, or null for the master. Session only (and ?as=), never written.
@@ -259,7 +263,13 @@ export default function BookPreview() {
 
   // The Left out area (050) comes after the back cover, as one more step, when anything is left out. Screen only;
   // not while previewing a version (it lists the master's).
-  const leftCount = version ? 0 : leftOutCount(views, pagination)
+  // The photo tray (book photos no item uses), for Replace photo on the covers.
+  const trayIds = useMemo(() => {
+    const used = new Set((items ?? []).flatMap((i) => (i.photo_ids ?? []).map((s) => s.photo_id)))
+    return new Set((bookPhotos ?? []).map((r) => `b:${r.id}`).filter((k) => !used.has(k)))
+  }, [items, bookPhotos])
+  // Photos replaced on a page (Replace photo) are listed there too, with Put back.
+  const leftCount = version ? 0 : leftOutCount(views, pagination) + replacedPhotos(views.map((v) => v.item)).length
   const areaAt = leftCount > 0 && spreads.length > 0 ? spreads.length : -1
   const last = Math.max(0, areaAt >= 0 ? areaAt : spreads.length - 1)
   const at = Math.min(index, last)
@@ -428,6 +438,12 @@ export default function BookPreview() {
     const photoId = el.dataset.photoId ?? ''
     const owner = ownerOf(page, photoId)
     if (!owner) return
+    if (swapMode && photoId !== selectedId) {
+      // Swap (Replace photo): this tap picks the photo to change places with, nothing else.
+      tapAt.current = null
+      swapMode.pick(photoId, owner)
+      return
+    }
     if (owner !== editingId || photoId !== selectedId) {
       // First tap selects; dragging starts on the selected photo.
       open(owner, photoId)
@@ -508,6 +524,7 @@ export default function BookPreview() {
 
   const pageStyleCss = `
     .bk-preview-page [data-photo-id] { cursor: pointer; }
+    ${swapMode ? swapMode.ids.map((id) => `.bk-preview-page [data-photo-id="${CSS.escape(id)}"] { outline: ${Math.max(3, 3 / (scale || 1))}px dashed ${GOLD}; outline-offset: -${Math.max(3, 3 / (scale || 1))}px; cursor: copy; }`).join(' ') : ''}
     ${selectedId ? `.bk-preview-page [data-photo-id="${CSS.escape(selectedId)}"] { outline: ${Math.max(3, 3 / (scale || 1))}px solid ${GOLD}; outline-offset: -${Math.max(3, 3 / (scale || 1))}px; touch-action: none; cursor: move; }` : ''}
   `
 
@@ -929,6 +946,8 @@ export default function BookPreview() {
                   book={book}
                   audience={aud.audiences.find((a) => a.id === as) ?? null}
                   version={as === EVERYONE ? 'Everyone only' : null}
+                  covers={{ views, photoById, bookPhotos: bookPhotos ?? [], trayIds, onUndoable: showPanelUndo }}
+                  onMaster={() => setAs(MASTER)}
                 />
               ) : special.view === 'audiences' ? (
                 <AudiencesPanel book={book} onTagPhotos={() => openView('tagging')} onUndoable={showPanelUndo} />
@@ -1016,6 +1035,7 @@ export default function BookPreview() {
                 onCombinePickDone={() => setCombinePick(null)}
                 onScreen={spread.map((s) => s?.page?.number ?? 0).filter(Boolean)}
                 onOpenAudiences={() => openView('audiences')}
+                onSwapMode={setSwapMode}
                 onShowPage={(n) => {
                   const i = spreadOf(n)
                   if (i >= 0) setIndex(i)

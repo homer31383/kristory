@@ -172,7 +172,7 @@ export function VersionPanel({
         )}
         <div className="rounded-lg p-3" style={card} data-version-blocked>
           <p className="text-xs mb-2" style={muted}>
-            Layout and photo edits are blocked while you preview a version, so a change never reaches every version by mistake. Tags, Lock, Who gets
+            Layout and photo edits (crops, Replace photo and Swap among them) are blocked while you preview a version, so a change never reaches every version by mistake. Tags, Lock, Who gets
             this page and this version's own text still work here.
           </p>
           <button onClick={onMaster} className={`${button} w-full`} style={primary} data-switch-master>

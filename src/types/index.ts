@@ -572,6 +572,25 @@ export interface BookPhotoSlot {
    * photo of the page carries it; one is enough to keep the page's order.
    */
   keep_order?: boolean
+  /**
+   * "Replace photo" (no migration for the mark): the photo this slot held
+   * before it was replaced, with that photo's own crop, caption and times
+   * here, so Put back (the Left out area) restores it exactly. One level:
+   * replacing again keeps only the photo replaced last. The old photo is in
+   * no slot, so a book photo is back in the photo tray (src/book/replacePhoto.ts).
+   */
+  replaced?: BookReplacedPhoto
+}
+
+/** The photo a slot held before "Replace photo", with its own per-placement values. */
+export interface BookReplacedPhoto {
+  photo_id: string
+  focal_x?: number
+  focal_y?: number
+  zoom?: number
+  caption?: string
+  show_time?: boolean
+  time?: string
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */

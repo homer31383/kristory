@@ -420,12 +420,24 @@ export function combineChanges(from: BookItem['combine'] | null | undefined, to:
   return parts.length ? parts.join(', ') : 'Combined days changed'
 }
 
-/** How the photos differ from `from` to `to`, in words: added, removed, moved, taken off the page or put back, crops, captions, times, bleed marks. */
+/** How the photos differ from `from` to `to`, in words: replaced, swapped, added, removed, moved, taken off the page or put back, crops, captions, times, bleed marks. */
 export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string | null {
   const a = new Map(from.map((s, k) => [s.photo_id, { s, k }]))
   const b = new Map(to.map((s, k) => [s.photo_id, { s, k }]))
-  const added = to.filter((s) => !a.has(s.photo_id)).length
-  const removed = from.filter((s) => !b.has(s.photo_id)).length
+  // Replace photo: a new photo in a slot that names the photo it replaced (or, the other way, a replaced photo put back).
+  const gone = new Set(from.filter((s) => !b.has(s.photo_id)).map((s) => s.photo_id))
+  let replaced = 0
+  for (const t of to) {
+    if (a.has(t.photo_id)) continue
+    const back = from.find((s) => gone.has(s.photo_id) && s.replaced?.photo_id === t.photo_id)
+    const old = t.replaced && gone.has(t.replaced.photo_id) ? t.replaced.photo_id : back?.photo_id
+    if (old) {
+      replaced++
+      gone.delete(old)
+    }
+  }
+  const added = to.filter((s) => !a.has(s.photo_id)).length - replaced
+  const removed = from.filter((s) => !b.has(s.photo_id)).length - replaced
   let moved = 0
   let crops = 0
   let captions = 0
@@ -442,9 +454,33 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
   const outChanged = from.some((s) => !!s.out !== !!b.get(s.photo_id)?.s.out)
   const keptA = from.filter((s) => b.has(s.photo_id)).map((s) => s.photo_id)
   const keptB = to.filter((s) => a.has(s.photo_id)).map((s) => s.photo_id)
+  // Swap: two photos that took each other's place (page and order); the bleed marks stay with the places.
+  const posA = new Map(keptA.map((id, k) => [id, `${placeOfSlot(a.get(id)!.s)}#${k}`]))
+  const posB = new Map(keptB.map((id, k) => [id, `${placeOfSlot(b.get(id)!.s)}#${k}`]))
+  const atA = new Map([...posA].map(([id, p]) => [p, id]))
+  const swapped = new Set<string>()
+  for (const id of keptA) {
+    if (swapped.has(id) || posA.get(id) === posB.get(id)) continue
+    const other = atA.get(posB.get(id)!)
+    if (other && other !== id && !swapped.has(other) && posB.get(other) === posA.get(id)) {
+      swapped.add(id)
+      swapped.add(other)
+    }
+  }
+  const swaps = swapped.size / 2
   for (const [id, { s }] of a) {
     const t = b.get(id)?.s
     if (!t) continue
+    if (swapped.has(id)) {
+      if (cropOfSlot(s) !== cropOfSlot(t)) crops++
+      // Keep my order belongs to the page: compared with the photo that held this place before.
+      const was = a.get(atA.get(posB.get(id)!)!)!.s
+      if (!!was.keep_order !== !!t.keep_order) {
+        if (t.keep_order) keptOn++
+        else keptOff++
+      }
+      continue
+    }
     // Taken off the page or put back (Remove from this page) is told apart from a move.
     if (!!s.off !== !!t.off) {
       if (t.off) takenOff++
@@ -465,6 +501,8 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     }
   }
   const parts = [
+    replaced && (replaced === 1 ? 'Replaced photo' : `Replaced ${replaced} photos`),
+    swaps && (swaps === 1 ? 'Swapped photos' : `Swapped photos (${swaps} pairs)`),
     added && `${plural(added, 'photo')} added`,
     removed && `${plural(removed, 'photo')} removed`,
     moved && `${plural(moved, 'photo')} moved`,

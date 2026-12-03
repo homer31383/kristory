@@ -56,6 +56,8 @@ export function placementOf(slot: BookPhotoSlot): BookPhotoSlot {
   if (slot.out) out.out = true
   // "Keep my order" (053): how its page prints, not its crop.
   if (slot.keep_order) out.keep_order = true
+  // Replace photo: the photo this slot held before, for Put back.
+  if (slot.replaced) out.replaced = slot.replaced
   return out
 }
 

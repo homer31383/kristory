@@ -94,7 +94,8 @@ export function duplicateItemRow(
   return {
     ...rest,
     ...(newId ? { id: newId } : {}),
-    photo_ids: remapSlots(rest.photo_ids),
+    // Replace photo: the photo a slot held before is a book photo id too.
+    photo_ids: remapSlots(rest.photo_ids).map((s) => (s.replaced ? { ...s, replaced: { ...s.replaced, photo_id: remapId(s.replaced.photo_id) } } : s)),
     hidden_text: (rest.hidden_text ?? []).map(section),
     text_copy: rest.text_copy ?? [],
     page_layouts: rest.page_layouts ?? [],

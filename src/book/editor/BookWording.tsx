@@ -7,6 +7,41 @@ import { bookDateLine } from '../layouts/cover'
 import { Section } from './parts'
 import type { Book, BookAudience } from '../../types'
 import { AudienceWording } from './VersionWording'
+import { CoverReplace } from './CoverReplace'
+import type { BookPhoto, ItemView } from '../model'
+import type { BookPhotoRow } from '../../types'
+import type { PanelUndo } from './panelUndo'
+
+/** What Cover photos (Replace photo on the covers) needs from the Preview. */
+export interface CoverParts {
+  views: ItemView[]
+  photoById: Map<string, BookPhoto>
+  bookPhotos: BookPhotoRow[]
+  trayIds: Set<string>
+  onUndoable: (undo: PanelUndo) => void
+}
+
+/** Cover photos while previewing a version: blocked like the other photo edits, with Switch to Master. */
+function CoverBlocked({ onMaster }: { onMaster?: () => void }) {
+  return (
+    <Section title="Cover photos" name="cover-photos">
+      <p className="text-xs mb-2" style={{ color: 'var(--text-secondary)' }} data-cover-blocked>
+        Cover photos are the master's. Replacing and swapping photos are blocked while you preview a version, so a change never reaches every
+        version by mistake.
+      </p>
+      {onMaster && (
+        <button
+          onClick={onMaster}
+          className="w-full rounded-lg text-sm font-medium cursor-pointer"
+          style={{ minHeight: 44, background: 'var(--accent)', color: '#fff' }}
+          data-switch-master
+        >
+          Switch to Master to edit
+        </button>
+      )}
+    </Section>
+  )
+}
 
 const SAVE_MS = 700
 
@@ -32,7 +67,19 @@ function cleanWording(patch: Partial<BookWording>): Partial<BookWording> {
  * that audience's own wording (054) instead; previewing as Everyone only, it
  * edits the master's, and says so.
  */
-export function BookWordingPanel({ book, audience, version }: { book: Book; audience?: BookAudience | null; version?: string | null }) {
+export function BookWordingPanel({
+  book,
+  audience,
+  version,
+  covers,
+  onMaster,
+}: {
+  book: Book
+  audience?: BookAudience | null
+  version?: string | null
+  covers?: CoverParts
+  onMaster?: () => void
+}) {
   if (audience) {
     return (
       <div className="space-y-4 min-w-0" data-panel-wording data-wording-audience={audience.id}>
@@ -43,13 +90,14 @@ export function BookWordingPanel({ book, audience, version }: { book: Book; audi
           </p>
           <AudienceWording key={audience.id} book={book} audience={audience} />
         </Section>
+        {covers && <CoverBlocked onMaster={onMaster} />}
       </div>
     )
   }
-  return <MasterWording book={book} version={version ?? null} />
+  return <MasterWording book={book} version={version ?? null} covers={covers} onMaster={onMaster} />
 }
 
-function MasterWording({ book, version }: { book: Book; version: string | null }) {
+function MasterWording({ book, version, covers, onMaster }: { book: Book; version: string | null; covers?: CoverParts; onMaster?: () => void }) {
   const update = useUpdateBook()
   const [value, setValue] = useState<BookWording>(() => wordingOf(book))
   const pending = useRef<Partial<BookWording> | null>(null)
@@ -89,8 +137,9 @@ function MasterWording({ book, version }: { book: Book; version: string | null }
           {update.isError ? `Could not save: ${(update.error as Error).message}` : update.isPending ? 'Saving...' : update.isSuccess ? 'Saved.' : ''}
         </p>
       </Section>
+      {covers && (version ? <CoverBlocked onMaster={onMaster} /> : <CoverReplace book={book} {...covers} />)}
       <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-        Cover photos, the cover style and the back cover quote are in{' '}
+        The cover photos' focal point and strength, the cover style and the back cover quote are in{' '}
         <Link to={`/book/${book.id}/settings`} className="underline" style={{ color: 'var(--accent)' }}>
           Book settings
         </Link>

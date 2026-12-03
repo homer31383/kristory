@@ -452,6 +452,21 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             out: slot.out,
             // "Keep my order" (053): its page prints in the stored order, not arranged to fit.
             keep_order: slot.keep_order,
+            // Replace photo: the photo this slot held before, with its own crop, caption and times (Put back in the Left out area).
+            replaced: slot.replaced
+              ? {
+                  storage_path:
+                    (typeof slot.replaced.photo_id === 'string' && slot.replaced.photo_id.startsWith('b:')
+                      ? bookPhotoPathById.get(slot.replaced.photo_id.slice(2))
+                      : photoPathById.get(slot.replaced.photo_id)) ?? null,
+                  zoom: slot.replaced.zoom,
+                  focal_x: slot.replaced.focal_x,
+                  focal_y: slot.replaced.focal_y,
+                  caption: slot.replaced.caption,
+                  show_time: slot.replaced.show_time,
+                  time: slot.replaced.time,
+                }
+              : undefined,
           })),
           hidden_text: (i.hidden_text ?? []).map((r: any) => ({
             author: sectionAuthorById.get(r.section_id) ?? null,

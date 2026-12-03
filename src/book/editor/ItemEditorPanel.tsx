@@ -30,6 +30,7 @@ import { dayLabel } from '../audiences'
 import { cleanText } from '../str'
 import { putBack } from '../removePhoto'
 import { RemovePhoto } from './RemovePhoto'
+import { ReplacePhoto, type SwapMode } from './ReplacePhoto'
 import { LayoutMismatch } from './LayoutChoice'
 import { TemplateGallery } from './TemplateGallery'
 import { layoutGroups, pickFieldsOf, targetPhotos, type PickFields, type PickTarget } from '../layoutChoice'
@@ -58,6 +59,7 @@ import { CombineDays } from './CombineDays'
 import { groupOf } from '../combine'
 import { applySizes, withEmpty } from '../sizes'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
+export type { SwapMode } from './ReplacePhoto'
 
 /**
  * The book's only editor: every control for one book item, shown in the
@@ -101,6 +103,7 @@ export function ItemEditorPanel({
   onScreen = [],
   onShowPage,
   onOpenAudiences,
+  onSwapMode,
 }: {
   bookId: string
   book: Book
@@ -143,6 +146,8 @@ export function ItemEditorPanel({
   onShowPage?: (pageNo: number) => void
   /** Opens the book's audiences in the panel (053). */
   onOpenAudiences?: () => void
+  /** Replace photo's Swap: the Preview sends the next tap on a photo to it. */
+  onSwapMode?: (mode: SwapMode | null) => void
 }) {
   const queryClient = useQueryClient()
   const { data: users = [] } = useKristoryUsers()
@@ -469,6 +474,25 @@ export function ItemEditorPanel({
           page={selPage}
           measured={!!fit}
           onChange={(next) => edit((f) => ({ ...f, photo_ids: f.photo_ids.map((s) => (s.photo_id === selected ? next(s) : s)) }))}
+        />
+      )}
+
+      {!isChapter && (
+        <ReplacePhoto
+          book={book}
+          itemId={itemId}
+          draft={draft}
+          views={views}
+          page={selPage}
+          selectedId={selected}
+          pagination={pagination}
+          photoById={photoById}
+          bookPhotos={bookPhotos}
+          day={dayStr}
+          paginateWith={paginateWith}
+          onSelect={onSelect}
+          onUndoable={onUndoable}
+          onSwapMode={onSwapMode}
         />
       )}
 

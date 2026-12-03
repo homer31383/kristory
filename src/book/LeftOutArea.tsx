@@ -13,6 +13,9 @@ import { itemLabel } from './editor/baseline'
 import { undoFields, type PanelUndo } from './editor/panelUndo'
 import type { ItemDraft } from './editor/useItemDraft'
 import { useCreateCustomItem, useDeleteCustomItem, useMoveBookItems } from '../hooks/useBooks'
+import { photoThumbUrl } from '../lib/helpers'
+import { putBackReplaced, replacedPhotos, type ReplacedEntry } from './replacePhoto'
+import { isBookPhotoId } from './model'
 
 const THUMB = 132
 const START = '__start'
@@ -90,6 +93,9 @@ export function LeftOutArea({
     }
     return out
   }, [views, pagination, book, fit, photoById])
+
+  // Photos replaced on a page (Replace photo) whose old photo is on no page now.
+  const replaced = useMemo(() => replacedPhotos(views.map((v) => (v.item.id === editingId && draft.current ? { ...v.item, ...draft.current } : v.item))), [views, editingId, draft])
 
   const order = useMemo(() => views.map((v) => orderItemOf(v.item, v.entry.entry_date)), [views])
   // Where a moved item or page can go: after any item that prints, or at the start.
@@ -184,6 +190,17 @@ export function LeftOutArea({
       })
     })
 
+  const putBackOld = (r: ReplacedEntry) =>
+    run(`replaced:${r.itemId}:${r.photoId}`, async () => {
+      const row = fieldsOf(r.itemId)
+      const patch = row ? putBackReplaced(row, r.photoId) : null
+      if (!row || !patch) throw new Error('That spot changed since; open the page to see it.')
+      const before: Partial<BookItem> = {}
+      for (const k of Object.keys(patch) as (keyof BookItem)[]) (before as Record<string, unknown>)[k] = row[k]
+      await save(r.itemId, patch)
+      onUndoable(undoFields(r.itemId, before, 'Replaced photo put back.'))
+    })
+
   const button = (primary = false) =>
     ({
       minHeight: 44,
@@ -233,7 +250,7 @@ export function LeftOutArea({
       <p style={{ fontSize: 13, opacity: 0.8, margin: '0 0 16px', lineHeight: 1.45 }}>
         These entries and pages are not in the printed book, the PDF or the page count. Add one back to print it again.
       </p>
-      {cards.length === 0 && <p style={{ fontSize: 13, opacity: 0.8 }}>Nothing is left out.</p>}
+      {cards.length === 0 && replaced.length === 0 && <p style={{ fontSize: 13, opacity: 0.8 }}>Nothing is left out.</p>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
         {cards.map((c) => {
           const v = c.view
@@ -302,6 +319,64 @@ export function LeftOutArea({
           )
         })}
       </div>
+      {replaced.length > 0 && (
+        <>
+          <h3 style={{ fontSize: 15, fontWeight: 600, margin: '20px 0 4px' }}>Replaced photos ({replaced.length})</h3>
+          <p style={{ fontSize: 13, opacity: 0.8, margin: '0 0 12px', lineHeight: 1.45 }}>
+            Photos taken off a page by Replace photo. Book photos are in the photo tray; journal photos are back with their day. Put back returns one
+            to its spot, with its own crop, caption and time.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
+            {replaced.map((r) => {
+              const key = `replaced:${r.itemId}:${r.photoId}`
+              const v = views.find((x) => x.item.id === r.itemId)
+              const oldPhoto = photoById.get(r.old.photo_id)
+              const newPhoto = photoById.get(r.photoId)
+              const pageNo = pagination.pages.find((p) => p.photoIds.includes(r.photoId))?.number
+              const thumb = (p: typeof oldPhoto, label: string) => (
+                <div style={{ width: 64, textAlign: 'center', fontSize: 11, opacity: 0.85 }}>
+                  {p ? (
+                    <img src={photoThumbUrl(p)} alt="" style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 6, display: 'block' }} />
+                  ) : (
+                    <div style={{ width: 64, height: 64, border: '1px dashed rgba(242,232,213,0.35)', borderRadius: 6 }} />
+                  )}
+                  {label}
+                </div>
+              )
+              return (
+                <div
+                  key={key}
+                  style={{ display: 'flex', gap: 12, padding: 12, borderRadius: 14, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(242,232,213,0.18)' }}
+                  data-leftout-card="replaced"
+                  data-item={r.itemId}
+                >
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start', flexShrink: 0 }}>
+                    {thumb(oldPhoto, 'Old')}
+                    <span style={{ alignSelf: 'center', opacity: 0.7 }}>to</span>
+                    {thumb(newPhoto, 'Now')}
+                  </div>
+                  <div style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' }}>{v ? itemLabel(v.item, v.entry.entry_date) : 'Page'}</div>
+                    <div style={{ fontSize: 12, opacity: 0.75, lineHeight: 1.4 }}>
+                      {pageNo ? `Replaced on page ${pageNo}. ` : 'Replaced on a page that does not print now. '}
+                      {isBookPhotoId(r.old.photo_id) ? 'In the photo tray.' : 'Back with its day in the journal.'}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 'auto' }}>
+                      <button style={button(true)} disabled={busy === key} onClick={() => void putBackOld(r)} data-leftout-put-back>
+                        Put back
+                      </button>
+                      <button style={button()} onClick={() => onOpen(r.itemId, 'replace')} data-leftout-edit>
+                        Edit
+                      </button>
+                    </div>
+                    {error?.key === key && <div style={{ fontSize: 12, color: '#F0A09C' }}>Could not save: {error.text}</div>}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
     </div>
   )
 }
