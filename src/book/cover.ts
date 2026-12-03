@@ -8,6 +8,7 @@ import type { BookPhoto, ItemView } from './model'
 import type { PagePhoto, Pagination } from './paginate'
 import { tokensText } from './text'
 import { edgeSafety } from './edge'
+import { titleFont } from './scriptFit'
 
 /** One cover's photo look with every default filled in. */
 export interface CoverLook {
@@ -72,13 +73,14 @@ export const DEFAULT_BYLINE = 'Chris & Krista'
 
 /** What bookWording() reads. Every field may be missing or null (an old row reads as empty). */
 export type BookWordingFields = {
-  [K in 'title' | 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'theme' | 'date_from' | 'date_to' | 'author_marks']?:
+  [K in 'title' | 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'theme' | 'date_from' | 'date_to' | 'author_marks' | 'cover_title_font' | 'cover_subtitle_script']?:
     | Book[K]
     | null
 }
 
 /** The words a book prints on its covers, title page and dedication. */
-export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 'subtitle' | 'byline' | 'dateLine' | 'dedication' | 'theme' | 'marks'> {
+export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 'subtitle' | 'byline' | 'dateLine' | 'dedication' | 'theme' | 'marks' | 'titleFont' | 'subtitleScript'> {
+  const font = titleFont(book.cover_title_font)
   return {
     title: cleanText(book.cover_title) || cleanText(book.title),
     subtitle: cleanText(book.subtitle),
@@ -88,6 +90,8 @@ export function bookWording(book: BookWordingFields): Pick<CoverData, 'title' | 
     dedication: cleanText(book.dedication),
     theme: cleanText(book.theme) || DEFAULT_THEME,
     marks: authorMarks(book.author_marks),
+    // 058: only a book set to the script carries the keys, so every other cover's data is exactly as before.
+    ...(font === 'script' ? { titleFont: font, subtitleScript: book.cover_subtitle_script === true } : {}),
   }
 }
 
@@ -186,5 +190,7 @@ export function wordingOf(book: Partial<Book>): BookWording {
     dedication: book.dedication ?? null,
     cover_date_line: book.cover_date_line ?? null,
     author_marks: authorMarks(book.author_marks),
+    cover_title_font: titleFont(book.cover_title_font),
+    cover_subtitle_script: book.cover_subtitle_script === true,
   }
 }

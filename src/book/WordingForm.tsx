@@ -4,7 +4,8 @@ import { BookDefs, type CoverData, type CoverStyle } from './layouts'
 import { ScaledCover, ScaledPage } from './ScaledPage'
 import { paginate, type BookPage } from './paginate'
 import { buildItemView, type BookEntry } from './model'
-import { AUTHOR_MARKS_OPTIONS, DEFAULT_THEME, type AuthorMarks } from './tokens'
+import { AUTHOR_MARKS_OPTIONS, DEFAULT_THEME, FONT, type AuthorMarks } from './tokens'
+import { TITLE_FONT_OPTIONS, titleFont } from './scriptFit'
 import { PreviewBoundary } from '../components/ErrorBoundary'
 import type { BookWording } from '../hooks/useBooks'
 import type { Book, BookItem } from '../types'
@@ -83,6 +84,7 @@ export function WordingFields({
           style={inputStyle}
         />
       </div>
+      <TitleFontField value={value} onChange={onChange} />
       <div>
         <Label>Byline</Label>
         <input
@@ -177,6 +179,65 @@ export function WordingFields({
   )
 }
 
+/**
+ * "Title font" (058): Cover default (the cover's own lettering) or Date
+ * heading script (Great Vibes), and "Use it for the subtitle too". The
+ * master's choice; audience versions print it too. 44 px targets.
+ */
+function TitleFontField({ value, onChange }: { value: BookWording; onChange: (patch: Partial<BookWording>) => void }) {
+  const font = titleFont(value.cover_title_font)
+  const script = font === 'script'
+  return (
+    <div data-wording-field="title-font">
+      <Label>Title font</Label>
+      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Title font">
+        {TITLE_FONT_OPTIONS.map((o) => {
+          const on = font === o.value
+          return (
+            <button
+              key={o.value}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              data-title-font={o.value}
+              onClick={() => onChange({ cover_title_font: o.value })}
+              className="px-3 rounded-lg border cursor-pointer text-left"
+              style={{
+                minHeight: 44,
+                borderColor: on ? 'var(--accent)' : 'var(--border-card)',
+                backgroundColor: on ? 'var(--accent)' : 'transparent',
+                color: on ? 'white' : 'var(--text-primary)',
+              }}
+            >
+              <span className="block text-xs font-medium">{o.label}</span>
+              {o.value === 'script' && <span style={{ fontFamily: FONT.script, fontSize: 22, lineHeight: 1.1 }}>Kristory</span>}
+            </button>
+          )
+        })}
+      </div>
+      <label
+        className="flex items-center gap-3 mt-2 text-sm cursor-pointer"
+        style={{ minHeight: 44, color: script ? 'var(--text-primary)' : 'var(--text-muted)' }}
+        data-title-font-subtitle
+      >
+        <input
+          type="checkbox"
+          checked={script && value.cover_subtitle_script === true}
+          disabled={!script}
+          onChange={(e) => onChange({ cover_subtitle_script: e.target.checked })}
+          style={{ width: 20, height: 20 }}
+        />
+        Use it for the subtitle too
+      </label>
+      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+        {script
+          ? 'The front cover title, and the back cover title on cover style A, in the script of the page date headings; a long title wraps to two lines and shrinks to stay inside the safe line. Cover style B already sets its subtitle and back cover title in this script. Every version of the book uses it.'
+          : 'The cover as designed. Every version of the book uses the same font.'}
+      </p>
+    </div>
+  )
+}
+
 function fixedPage(kind: 'title' | 'dedication'): BookPage {
   return {
     number: kind === 'title' ? 1 : 3,
@@ -229,6 +290,7 @@ const SAMPLE_BOOK: Book = {
   trim_size: '7x7', bleed_in: 0.125, page_limit: 140, cover_choice: null, created_by: null, created_at: '', updated_at: '',
   cover_title: null, subtitle: '', byline: '', dedication: null, cover_date_line: '', theme: DEFAULT_THEME,
   entry_source: 'journal', author_marks: 'colors', show_photo_times: false, edge_safety: 'off', auto_templates: false, face_crops: false, arrange_photos: false, page_multiple: 2, page_min: null, price_per_page: null, cover_price: null,
+  cover_title_font: 'cover', cover_subtitle_script: false,
 }
 
 export function samplePage(marks: AuthorMarks): BookPage | null {

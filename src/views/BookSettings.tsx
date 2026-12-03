@@ -192,6 +192,8 @@ function SettingsForm({
           dedication: wording.dedication?.trim() || null,
           cover_date_line: wording.cover_date_line == null ? null : wording.cover_date_line.trim(),
           author_marks: wording.author_marks,
+          cover_title_font: wording.cover_title_font ?? 'cover',
+          cover_subtitle_script: wording.cover_subtitle_script === true,
           cover_choice: withCoverPhotos(book.cover_choice, coverPick),
           show_photo_times: photoTimes,
           edge_safety: edge,

@@ -54,6 +54,8 @@ function cleanWording(patch: Partial<BookWording>): Partial<BookWording> {
   if ('dedication' in patch) out.dedication = patch.dedication?.trim() || null
   if ('cover_date_line' in patch) out.cover_date_line = patch.cover_date_line == null ? null : patch.cover_date_line.trim()
   if ('author_marks' in patch) out.author_marks = patch.author_marks
+  if ('cover_title_font' in patch) out.cover_title_font = patch.cover_title_font
+  if ('cover_subtitle_script' in patch) out.cover_subtitle_script = patch.cover_subtitle_script
   return out
 }
 
@@ -86,7 +88,7 @@ export function BookWordingPanel({
         <Section title={`Wording for ${audience.name}`} name="wording">
           <p className="text-[11px] mb-3" style={{ color: 'var(--text-muted)' }}>
             Previewing as {audience.name}. These replace the master's cover wording and dedication in {audience.name}'s version only. The author
-            marks and cover photos are the master's.
+            marks, title font and cover photos are the master's.
           </p>
           <AudienceWording key={audience.id} book={book} audience={audience} />
         </Section>

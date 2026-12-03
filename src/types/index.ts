@@ -401,6 +401,14 @@ export interface Book {
    */
   price_per_page: number | null
   cover_price: number | null
+  /**
+   * The cover title's font (058): 'cover' (the cover's own, as designed; every
+   * book before) or 'script' (Great Vibes, the page date headings' script).
+   * Missing (before 058) reads as 'cover'.
+   */
+  cover_title_font?: 'cover' | 'script'
+  /** "Use it for the subtitle too" (058): the subtitle in the script as well, with 'script' only. */
+  cover_subtitle_script?: boolean
   created_by: string | null
   created_at: string
   updated_at: string

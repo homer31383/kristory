@@ -72,6 +72,8 @@ export default function BookBuilder() {
     dedication: null,
     cover_date_line: null,
     author_marks: DEFAULT_AUTHOR_MARKS,
+    cover_title_font: 'cover',
+    cover_subtitle_script: false,
   })
   const [error, setError] = useState<string | null>(null)
 
@@ -123,6 +125,8 @@ export default function BookBuilder() {
       dedication: wording.dedication?.trim() || null,
       cover_date_line: wording.cover_date_line == null ? null : wording.cover_date_line.trim(),
       author_marks: wording.author_marks,
+      cover_title_font: wording.cover_title_font ?? 'cover',
+      cover_subtitle_script: wording.cover_subtitle_script === true,
     }
   }
 

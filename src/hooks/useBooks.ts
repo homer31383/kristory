@@ -166,7 +166,7 @@ export type NewBook = Pick<Book, 'title' | 'date_from' | 'date_to' | 'trip_id' |
  * The words a book prints on its covers, title page and dedication (036),
  * and how its pages mark who wrote what (038).
  */
-export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'author_marks'>
+export type BookWording = Pick<Book, 'cover_title' | 'subtitle' | 'byline' | 'dedication' | 'cover_date_line' | 'author_marks' | 'cover_title_font' | 'cover_subtitle_script'>
 
 /**
  * Creates the book (with Safe margins unless told otherwise), then drafts

@@ -5,6 +5,7 @@ import { Decor, Dot, Leaf, PageFrame, Sprig } from './parts'
 import { balance, lengthScale, photoUrl, splitWordmark } from './style'
 import { FONT, alpha, useBookTheme } from '../tokens'
 import { photoRectPx } from '../edge'
+import { ScriptTitle } from './ScriptTitle'
 
 /**
  * CoverScript.dc.html: cover option B, front. Navy, flowing script, a faint
@@ -63,15 +64,32 @@ export default function CoverScript({ cover }: { cover: CoverData }) {
         <Dot x={360} y={640} color={COLOR.coral} />
       </Decor>
       <div style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '120px 60px 52px 60px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        {mark.lead && <p style={{ margin: 0, fontFamily: FONT.script, fontSize: 56, lineHeight: 1, color: COLOR.cream }}>{mark.lead}</p>}
-        <h1 style={{ margin: 0, display: 'flex', alignItems: 'baseline', justifyContent: 'center', fontFamily: FONT.script, fontWeight: 400, lineHeight: 1 }}>
-          <span style={{ position: 'relative', display: 'inline-block', fontSize: initialSize, color: COLOR.gold, marginRight: 4 }}>
-            {mark.initial}
-            <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, color: 'transparent', WebkitTextStroke: `1.5px ${COLOR.white}`, filter: 'url(#bk-sk1)' }}>{mark.initial}</span>
-            <span aria-hidden="true" style={{ position: 'absolute', left: 2, top: 1, color: 'transparent', WebkitTextStroke: `0.8px ${alpha(COLOR.white, 0.75)}`, filter: 'url(#bk-sk2)' }}>{mark.initial}</span>
-          </span>
-          <span style={{ fontSize: Math.round(118 * k), color: COLOR.cream, ...balance }}>{mark.rest}</span>
-        </h1>
+        {cover.titleFont === 'script' ? (
+          // 058: the whole title in the date headings' script at one size (no oversized initial), the initial still gold,
+          // fitted inside the 552 px column (60 px from the trim, past the 0.25 in line).
+          // Centered in the height the wordmark takes (its "The" and the 230 px initial), so the cover keeps its balance.
+          <div style={{ minHeight: 210, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <ScriptTitle
+              text={cover.title}
+              max={104}
+              width={552}
+              color={COLOR.cream}
+              accent={mark.initial ? { index: mark.lead ? mark.lead.length + 1 : 0, color: COLOR.gold } : undefined}
+            />
+          </div>
+        ) : (
+          <>
+          {mark.lead && <p style={{ margin: 0, fontFamily: FONT.script, fontSize: 56, lineHeight: 1, color: COLOR.cream }}>{mark.lead}</p>}
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'baseline', justifyContent: 'center', fontFamily: FONT.script, fontWeight: 400, lineHeight: 1 }}>
+            <span style={{ position: 'relative', display: 'inline-block', fontSize: initialSize, color: COLOR.gold, marginRight: 4 }}>
+              {mark.initial}
+              <span aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, color: 'transparent', WebkitTextStroke: `1.5px ${COLOR.white}`, filter: 'url(#bk-sk1)' }}>{mark.initial}</span>
+              <span aria-hidden="true" style={{ position: 'absolute', left: 2, top: 1, color: 'transparent', WebkitTextStroke: `0.8px ${alpha(COLOR.white, 0.75)}`, filter: 'url(#bk-sk2)' }}>{mark.initial}</span>
+            </span>
+            <span style={{ fontSize: Math.round(118 * k), color: COLOR.cream, ...balance }}>{mark.rest}</span>
+          </h1>
+          </>
+        )}
         <svg aria-hidden="true" viewBox="0 0 340 20" width="300" height="18" style={{ marginTop: -4 }}>
           <path d="M2 12 C 60 2, 120 20, 180 9 S 296 4, 338 11" stroke={COLOR.gold} strokeWidth="2" fill="none" strokeLinecap="round" />
         </svg>

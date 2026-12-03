@@ -396,6 +396,9 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       // 055: print prices typed in book settings (null: not set).
       price_per_page: b.price_per_page ?? null,
       cover_price: b.cover_price ?? null,
+      // 058: the cover title's font ('cover' or 'script') and "Use it for the subtitle too".
+      cover_title_font: b.cover_title_font ?? 'cover',
+      cover_subtitle_script: b.cover_subtitle_script ?? false,
       // 055: the book's snapshots, newest last (names and counts only; restore needs the database rows, not this list).
       snapshots: (raw.bookSnapshots as BookSnapshot[])
         .filter((s) => s.book_id === b.id)
@@ -1280,6 +1283,8 @@ CREATE TABLE IF NOT EXISTS book_books (
   arrange_photos boolean NOT NULL DEFAULT false,
   page_multiple integer NOT NULL DEFAULT 2 CONSTRAINT book_books_page_multiple CHECK (page_multiple BETWEEN 1 AND 24),
   page_min integer CONSTRAINT book_books_page_min CHECK (page_min IS NULL OR page_min BETWEEN 1 AND 2000),
+  cover_title_font text NOT NULL DEFAULT 'cover' CONSTRAINT book_books_cover_title_font CHECK (cover_title_font IN ('cover', 'script')),
+  cover_subtitle_script boolean NOT NULL DEFAULT false,
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -1685,6 +1690,8 @@ a) MANUAL SQL APPROACH:
         (data.json each book's "import_batches": name, created_at; each
         book photo's "import_batch" by name and "left_out"; done with
         step 26)
+    34. book_books.cover_title_font and cover_subtitle_script (data.json
+        each book's "cover_title_font" and "cover_subtitle_script")
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

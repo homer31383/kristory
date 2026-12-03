@@ -26,6 +26,10 @@ export interface CoverData {
   backStrength?: number
   /** The back cover line. */
   backQuote: string
+  /** The cover title's font (058); missing: 'cover', the cover as designed. */
+  titleFont?: 'cover' | 'script'
+  /** With titleFont 'script': the subtitle in the script too (style A; style B's subtitle is already script). */
+  subtitleScript?: boolean
   /** The book's Edge safety (048); missing: 'off'. Strict brings the faint cover photo and the decorations inside the 0.25 in line. */
   edge?: EdgeSafety
 }
