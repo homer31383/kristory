@@ -14,9 +14,12 @@ import { CoverReplace } from './CoverReplace'
 import type { BookPhoto, ItemView } from '../model'
 import type { BookPhotoRow } from '../../types'
 import type { PanelUndo } from './panelUndo'
+import type { FrontMatterState } from '../frontMatter'
 
 // Photo-only covers: its own chunk, loaded when Book wording opens on a cover.
 const CoverLookSection = lazyRetry(() => import('./CoverLook'))
+// "Title and dedication on one page" (061): its own chunk too.
+const FrontMatterSection = lazyRetry(() => import('./FrontMatter'))
 
 /** What Cover photos (Replace photo on the covers) needs from the Preview. */
 export interface CoverParts {
@@ -28,6 +31,19 @@ export interface CoverParts {
   /** The covers as they print (the version shown), for Cover look. */
   cover?: CoverData
   style?: CoverStyle
+  /** "Title and dedication on one page" (061): the master's state, and the version shown with its own. */
+  front?: FrontMatterState
+  shownFront?: { name: string; state?: FrontMatterState }
+}
+
+/** Title and dedication (061), lazy; read only in a version. */
+function FrontMatterPart({ book, covers, readOnly, onMaster }: { book: Book; covers?: CoverParts; readOnly: boolean; onMaster?: () => void }) {
+  if (!covers) return null
+  return (
+    <Suspense fallback={<p className="text-xs" style={{ color: 'var(--text-muted)' }}>Loading...</p>}>
+      <FrontMatterSection book={book} state={covers.front} shown={covers.shownFront} readOnly={readOnly} onMaster={onMaster} onUndoable={covers.onUndoable} />
+    </Suspense>
+  )
 }
 
 /** Cover look (photo-only covers), lazy; read only in a version. */
@@ -111,6 +127,7 @@ export function BookWordingPanel({
           </p>
           <AudienceWording key={audience.id} book={book} audience={audience} />
         </Section>
+        <FrontMatterPart book={book} covers={covers} readOnly onMaster={onMaster} />
         {covers && <CoverBlocked onMaster={onMaster} />}
         <CoverLookPart book={book} covers={covers} readOnly onMaster={onMaster} />
       </div>
@@ -159,6 +176,7 @@ function MasterWording({ book, version, covers, onMaster }: { book: Book; versio
           {update.isError ? `Could not save: ${(update.error as Error).message}` : update.isPending ? 'Saving...' : update.isSuccess ? 'Saved.' : ''}
         </p>
       </Section>
+      <FrontMatterPart book={book} covers={covers} readOnly={!!version} onMaster={onMaster} />
       {covers && (version ? <CoverBlocked onMaster={onMaster} /> : <CoverReplace book={book} {...covers} />)}
       <CoverLookPart book={book} covers={covers} readOnly={!!version} onMaster={onMaster} />
       <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>

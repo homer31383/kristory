@@ -981,7 +981,7 @@ export default function BookPreview() {
                   book={book}
                   audience={aud.audiences.find((a) => a.id === as) ?? null}
                   version={as === EVERYONE ? 'Everyone only' : null}
-                  covers={{ views, photoById, bookPhotos: bookPhotos ?? [], trayIds, onUndoable: showPanelUndo, cover: shownCover?.cover, style: shownCover?.style }}
+                  covers={{ views, photoById, bookPhotos: bookPhotos ?? [], trayIds, onUndoable: showPanelUndo, cover: shownCover?.cover, style: shownCover?.style, front: pagination?.frontMatter, shownFront: version ? { name: as === EVERYONE ? 'Everyone only' : aud.audiences.find((a) => a.id === as)?.name ?? 'This version', state: version.pagination.frontMatter } : undefined }}
                   onMaster={() => setAs(MASTER)}
                 />
               ) : special.view === 'audiences' ? (

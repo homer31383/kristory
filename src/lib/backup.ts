@@ -402,6 +402,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       // 060: "Book text size", the base of the journal text and of captions, percent of the design.
       text_size: b.text_size ?? 100,
       caption_size: b.caption_size ?? 100,
+      // 061: front-matter settings ("Title and dedication on one page": combine, color, size), {} as before.
+      front_matter: b.front_matter ?? {},
       // 055: the book's snapshots, newest last (names and counts only; restore needs the database rows, not this list).
       snapshots: (raw.bookSnapshots as BookSnapshot[])
         .filter((s) => s.book_id === b.id)
@@ -1305,6 +1307,7 @@ CREATE TABLE IF NOT EXISTS book_books (
   cover_subtitle_script boolean NOT NULL DEFAULT false,
   text_size integer NOT NULL DEFAULT 100 CONSTRAINT book_books_text_size CHECK (text_size BETWEEN 80 AND 130),
   caption_size integer NOT NULL DEFAULT 100 CONSTRAINT book_books_caption_size CHECK (caption_size BETWEEN 80 AND 140),
+  front_matter jsonb NOT NULL DEFAULT '{}'::jsonb CONSTRAINT book_books_front_matter_object CHECK (jsonb_typeof(front_matter) = 'object'),
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -1726,6 +1729,8 @@ a) MANUAL SQL APPROACH:
         are; photos by storage_path, as the page's photo ids; done with
         step 26). Each photo slot's "rotate" and "straighten" go back on
         its slot in photo_ids with step 26
+    37. book_books.front_matter (data.json each book's "front_matter" as it
+        is: combine, color, size)
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

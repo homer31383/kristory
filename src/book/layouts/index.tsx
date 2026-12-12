@@ -30,6 +30,7 @@ import PhotoTemplate from './PhotoTemplate'
 import SplitDay from './SplitDay'
 import TextDay from './TextDay'
 import Title from './Title'
+import TitleDedication from './TitleDedication'
 import TwoAuthors from './TwoAuthors'
 import TwoQuiet from './TwoQuiet'
 import CombinedDays from './CombinedDays'
@@ -107,6 +108,8 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
       <AuthorMarksContext.Provider value={cover.marks}>
       {page.layout === 'title' ? (
         <Title cover={cover} />
+      ) : page.layout === 'title-dedication' ? (
+        <TitleDedication page={page} cover={cover} />
       ) : page.layout === 'dedication' ? (
         <Dedication cover={cover} />
       ) : (

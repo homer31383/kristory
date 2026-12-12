@@ -346,6 +346,16 @@ export interface BookCoverChoice {
   back?: BookCoverLook
 }
 
+/** The book's front matter (061, book_books.front_matter); every key left out at its default. */
+export interface BookFrontMatter {
+  /** "Title and dedication on one page". */
+  combine?: boolean
+  /** That page's color (056's colors); missing: white, as the title page. */
+  color?: 'white' | 'pale' | 'mid' | 'navy'
+  /** The dedication's size there, percent of the book's caption size (060); missing: 100. */
+  size?: number
+}
+
 export interface Book {
   id: string
   title: string
@@ -428,6 +438,8 @@ export interface Book {
    */
   text_size?: number
   caption_size?: number
+  /** 061: front-matter settings ("Title and dedication on one page"); missing: {} (as before). */
+  front_matter?: BookFrontMatter | null
   created_by: string | null
   created_at: string
   updated_at: string

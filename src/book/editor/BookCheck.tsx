@@ -1,3 +1,4 @@
+import { savesLine } from '../frontMatter'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { bookChecks, checkLine, LEVEL_LOOK, money, nextProblem, versionCount, type CheckInput, type CheckItem, type VersionCount } from '../checks'
@@ -188,6 +189,7 @@ export function BookCheckPanel({
               </div>
               <div className="text-[11px] tabular-nums" style={muted} data-check-figures>
                 {n ? `${plural(n.pages, 'page')}, ${plural(n.photos, 'photo')}` : 'Working out...'}
+                {n && n.saves > 0 ? ` · ${savesLine(n.saves)} (title and dedication)` : ''}
                 {n && (n.fix || n.check) ? ` · ${[n.fix ? `${n.fix} to fix` : null, n.check ? `${n.check} to check` : null].filter(Boolean).join(', ')}` : ''}
               </div>
             </button>

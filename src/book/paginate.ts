@@ -36,6 +36,9 @@ import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
 import { CAPTION_BAND_PX, CAPTION_FONT_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
 import { applySizes, unusedSizes, type EmptySlots, type PageSizes } from './sizes'
 import { colorPages, type PageColor } from './pageColor'
+import { frontMatterOf, dedicationPercent, sharedFit, stepBackPercent, type FrontMatterState } from './frontMatter'
+import { bookDateLine } from './layouts/cover'
+import { cleanText } from './str'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
 import { cmpPos, inLeftOut, rangeAt, stopsOf, type TextPos } from './leftOutRanges'
 import { apartGroup, runFrom, tripsInForce, type CombinedGroup, type CombinedPhoto } from './combine'
@@ -267,6 +270,8 @@ export interface Pagination {
    * page with the same signature the same layout, so removing a page never changes the pages after it.
    */
   autoLayouts: Map<string, LayoutId>
+  /** "Title and dedication on one page" (061, frontMatter.ts); missing: the book has no dedication. */
+  frontMatter?: FrontMatterState
 }
 
 /**
@@ -1269,9 +1274,39 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     return members.length
   }
 
-  push({ kind: 'title', layout: 'title', itemIds: [], photoIds: [], photos: [], blocks: [], badges: [], facts: [], chapter: '' })
-  // A dedication goes on page 3, a right page, with page 2 left blank.
+  // "Title and dedication on one page" (061): one page when the dedication fits under the title, else the pages as before.
+  let front: Omit<FrontMatterState, 'saves'> | undefined
   if (book.dedication?.trim()) {
+    const fm = frontMatterOf(book)
+    const words = {
+      title: cleanText(book.cover_title) || cleanText(book.title),
+      subtitle: cleanText(book.subtitle),
+      dateLine: book.cover_date_line == null ? bookDateLine(book.date_from, book.date_to) : cleanText(book.cover_date_line),
+      byline: cleanText(book.byline),
+      dedication: cleanText(book.dedication),
+    }
+    const percent = dedicationPercent(book)
+    const fits = sharedFit(words, percent).fits
+    front = { on: fm.combine, combined: fm.combine && fits, percent, long: fm.combine && !fits ? { percent, stepBack: stepBackPercent(words, percent) } : null }
+  }
+  if (front?.combined) {
+    const fm = frontMatterOf(book)
+    push({
+      kind: 'title',
+      layout: 'title-dedication',
+      itemIds: [],
+      photoIds: [],
+      photos: [],
+      blocks: [],
+      badges: [],
+      facts: [],
+      chapter: '',
+      ...(fm.color ? { color: fm.color } : {}),
+      ...(front.percent !== 100 ? { captionSize: front.percent / 100 } : {}),
+    })
+  } else push({ kind: 'title', layout: 'title', itemIds: [], photoIds: [], photos: [], blocks: [], badges: [], facts: [], chapter: '' })
+  // A dedication goes on page 3, a right page, with page 2 left blank.
+  if (book.dedication?.trim() && !front?.combined) {
     push(blank())
     push({ kind: 'dedication', layout: 'dedication', itemIds: [], photoIds: [], photos: [], blocks: [], badges: [], facts: [], chapter: '' })
   }
@@ -1414,8 +1449,14 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
   // The printer's page rule (054): blank pages at the end up to a multiple of page_multiple (an even count by
   // default, as before) and at least page_min.
+  const content = pages.length
   const target = pageTarget(pages.length, book.page_multiple, book.page_min)
   while (pages.length < target) push(blank())
+  // What sharing the page saves: page 2 and 3 go and every later page keeps its side, so the content is two pages shorter.
+  const frontMatter: FrontMatterState | undefined = front && {
+    ...front,
+    saves: front.combined ? pageTarget(content + 2, book.page_multiple, book.page_min) - pages.length : pages.length - pageTarget(content - 2, book.page_multiple, book.page_min),
+  }
 
   // Groups whose lead does not print, or prints inside another group: their days print on their own.
   for (const v of views) {
@@ -1488,6 +1529,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     leftOutPhotos,
     combined,
     autoLayouts,
+    ...(frontMatter ? { frontMatter } : {}),
   }
 }
 

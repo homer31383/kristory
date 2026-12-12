@@ -17,7 +17,7 @@ import type { BookPage } from '../paginate'
  * Pure: the preview walks the DOM, the tests walk rendered markup.
  */
 
-export type RegionKind = 'photo-caption' | 'photo' | 'text' | 'heading' | 'page-caption' | 'folio' | 'empty-slot' | 'space'
+export type RegionKind = 'dedication' | 'photo-caption' | 'photo' | 'text' | 'heading' | 'page-caption' | 'folio' | 'empty-slot' | 'space'
 
 export interface Region {
   kind: RegionKind
@@ -48,6 +48,7 @@ export function regionOf(chain: Attrs[]): Region {
       else if (photo) found = { kind: 'photo', photoId: photo }
       else if (section) found = { kind: 'text', sectionId: section }
       else if (region === 'heading' || region === 'page-caption' || region === 'empty-slot') found = { kind: region }
+      else if (region === 'dedication') found = { kind: 'dedication' }
       else if (el.get('data-folio') !== null) found = { kind: 'folio' }
     }
     if (!itemId) itemId = el.get('data-item')
@@ -114,7 +115,8 @@ export function targetFor(
 ): PanelTarget | null {
   if (cover) return { view: 'wording', field: 'cover' }
   if (!page) return null
-  if (page.kind === 'title') return { view: 'wording', field: 'title' }
+  // The title and dedication page (061): the dedication opens its field, anything else the title.
+  if (page.kind === 'title') return { view: 'wording', field: page.layout === 'title-dedication' && region.kind === 'dedication' ? 'dedication' : 'title' }
   if (page.kind === 'dedication') return { view: 'wording', field: 'dedication' }
   if (page.itemIds.length === 0) {
     return page.kind === 'chapter'

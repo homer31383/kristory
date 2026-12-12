@@ -1,3 +1,4 @@
+import { savesLine } from './frontMatter'
 import { chapterGeometry, moreLine } from './chapterPage'
 import { format, parse } from 'date-fns'
 import type { Book, BookAudience, BookItemAudience, BookPhotoAudience } from '../types'
@@ -26,6 +27,8 @@ import { coverDpi, coverDraw, isStrong } from './coverLook'
 export type CheckLevel = 'fix' | 'check' | 'note'
 export type CheckKind =
   | 'over-limit'
+  | 'front-saves'
+  | 'front-long'
   | 'estimating'
   | 'small-photo'
   | 'low-dpi'
@@ -166,6 +169,20 @@ export function bookChecks(input: CheckInput): CheckItem[] {
       label: `${pages.length} pages: ${pages.length - limit} over the page limit of ${limit}`,
       detail: 'Leave out pages or entries, or raise the page limit in book settings.',
       page: limit + 1,
+      itemId: null,
+      photoId: null,
+    })
+  // "Title and dedication on one page" (061): what it saves, or why it cannot share the page.
+  const fm = input.pagination.frontMatter
+  if (fm?.combined)
+    add({ level: 'note', kind: 'front-saves', label: `Title and dedication on one page: ${savesLine(fm.saves).toLowerCase()}`, detail: 'The dedication prints under the title on page 1.', page: 1, itemId: null, photoId: null })
+  if (fm?.long)
+    add({
+      level: 'check',
+      kind: 'front-long',
+      label: 'Dedication is too long to share this page',
+      detail: `It prints on its own page, as before.${fm.long.stepBack !== null ? ` At ${fm.long.stepBack}% it would fit under the title.` : ' Shorten it, or use separate pages.'} Book wording has Step back and Use separate pages.`,
+      page: 1,
       itemId: null,
       photoId: null,
     })
@@ -538,6 +555,8 @@ export interface VersionCount {
   cost: PrintCost
   fix: number
   check: number
+  /** Pages "Title and dedication on one page" saves (061); 0 when it is off or cannot. */
+  saves: number
 }
 
 /** One row of the counts table. */
@@ -551,6 +570,7 @@ export function versionCount(input: CheckInput, name: string): VersionCount {
     pages,
     photos: new Set(input.pagination.pages.flatMap((p) => p.photoIds)).size,
     cost: printCost(pages, input.book),
+    saves: input.pagination.frontMatter?.combined ? input.pagination.frontMatter.saves : 0,
     fix: c.fix,
     check: c.check,
   }

@@ -26,6 +26,7 @@ export type LayoutId =
   | 'back-b'
   | 'title'
   | 'dedication'
+  | 'title-dedication'
   | 'opener'
   | 'blank'
   | 'two-quiet'
@@ -114,6 +115,8 @@ export const LAYOUTS: Record<LayoutId, LayoutDef> = {
   'back-b': { id: 'back-b', label: 'Back cover B', file: 'BackScript.dc.html', slots: [px(0, 0, 672, 672)], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'navy' },
   title: { id: 'title', label: 'Title page', file: 'Title.dc.html', slots: [], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'white' },
   dedication: { id: 'dedication', label: 'Dedication', file: null, slots: [], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'white' },
+  // 061: the title page and the dedication on one page (frontMatter.ts); the title page's design, the dedication under it.
+  'title-dedication': { id: 'title-dedication', label: 'Title and dedication', file: 'Title.dc.html', slots: [], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'white' },
   opener: { id: 'opener', label: 'Trip opener', file: 'Opener.dc.html', slots: [px(52, 254, 568, 340)], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'navy' },
   blank: { id: 'blank', label: 'Blank page', file: null, slots: [], textBox: null, text: 'none', facts: false, textWords: 0, tone: 'white' },
   'two-quiet': { id: 'two-quiet', label: 'Two quiet days', file: null, slots: [], textBox: px(60, 40, 564, 592), text: 'body', facts: false, textWords: 90, tone: 'navy' },

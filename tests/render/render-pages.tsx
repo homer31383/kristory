@@ -21,6 +21,18 @@ const configs = [
   { edge_safety: 'strict', auto_templates: true, arrange_photos: false, author_marks: 'badge_colors' },
   { edge_safety: 'safe', auto_templates: true, arrange_photos: true, face_crops: true, show_photo_times: true },
 ] as const
+// A dedication (title, blank, dedication), and the same with front-matter settings that are off (061): as before.
+const frontCases = [
+  { edge_safety: 'safe', auto_templates: true, arrange_photos: false, dedication: 'For our little one, who made every page worth writing.' },
+  { edge_safety: 'off', auto_templates: false, arrange_photos: false, dedication: 'For our little one.', front_matter: { color: 'navy', size: 90 } },
+] as const
+for (const [n, c] of frontCases.entries()) {
+  const f = makeFixture(c as never)
+  const views = await viewsOf(f, model)
+  const pag = paginate(f.book, views, null, null)
+  const { cover } = buildCoverData(f.book, views, f.photoById, pag)
+  for (const p of pag.pages) out[`front-extra:${n}:page:${p.number}:${p.itemIds.join(',')}`] = renderToStaticMarkup(<BookPageView page={p} cover={cover} />)
+}
 
 for (const [n, c] of configs.entries()) {
   const f = makeFixture(c as never)

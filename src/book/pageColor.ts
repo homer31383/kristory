@@ -205,6 +205,20 @@ export function pageLook(theme: BookTheme, page: Pick<BookPage, 'color' | 'layou
   }
 }
 
+/**
+ * The title and dedication page's look (061) in a picked color: the title
+ * page's palette moved as any light layout's, and its gold (goldDeep, which
+ * the light layouts do not recolor) to the color's gold. Null: white, as designed.
+ */
+export function frontMatterLook(theme: BookTheme, to: PageColor | null | undefined): { theme: BookTheme; look: PageLook } | null {
+  if (!to || to === 'white') return null
+  const color = { ...recolorPalette(theme.color, 'white', to), goldDeep: roleColor(theme.color, to, 'gold') }
+  return {
+    theme: { ...theme, color },
+    look: { color: to, tone: toneOfColor(to), background: backgroundOf(theme, to), text: roleColor(theme.color, to, 'text'), mat: matOfColor(to) },
+  }
+}
+
 // ── Contrast ─────────────────────────────────────────────────────────────────
 
 function channel(v: number): number {

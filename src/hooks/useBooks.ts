@@ -370,7 +370,7 @@ export function useDuplicateBook() {
 export function useUpdateBook() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: Partial<NewBook & Pick<Book, 'cover_choice' | 'show_photo_times' | 'text_size' | 'caption_size'>> }) => {
+    mutationFn: async ({ id, patch }: { id: string; patch: Partial<NewBook & Pick<Book, 'cover_choice' | 'show_photo_times' | 'text_size' | 'caption_size' | 'front_matter'>> }) => {
       const { data, error } = await supabase
         .from('book_books')
         .update({ ...patch, updated_at: new Date().toISOString() })
