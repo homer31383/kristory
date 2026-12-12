@@ -531,6 +531,8 @@ export interface BookItemAudienceText {
   item_id: string
   custom_title: string | null
   custom_body: string | null
+  /** A chapter page's own subtitle line in this audience's version (059); null or missing: the master's. */
+  custom_subtitle?: string | null
   updated_by: string | null
   updated_at?: string
 }
@@ -751,6 +753,21 @@ export interface BookCombine {
   rest?: 'off' | null
 }
 
+/**
+ * 059: a chapter page (a custom chapter item with this set; src/book/chapterPage.ts). Its title is
+ * custom_title, its intro custom_body (plain paragraphs). Every key is left out at its default.
+ */
+export interface BookChapterPage {
+  /** The line under the title. Missing or null: the dates of the pages that follow; '' prints none. */
+  subtitle?: string | null
+  /** 'off': no "What's next" list. Missing: the list prints. */
+  list?: 'off' | null
+  /** Thumbnails beside the list's dates. Missing: on when the list has 6 rows or fewer. */
+  thumbs?: boolean | null
+  /** Row labels typed by hand, by the row's day (yyyy-MM-dd); '' prints the date alone. */
+  labels?: { date: string; label: string }[]
+}
+
 export interface BookItem {
   id: string
   book_id: string
@@ -794,6 +811,8 @@ export interface BookItem {
    * Stored on the group's first day only; null when it leads no group.
    */
   combine: BookCombine | null
+  /** 059: set on a custom chapter item that is a chapter page (title, subtitle, intro, What's next); null otherwise. */
+  chapter_page?: BookChapterPage | null
   /**
    * 045: book-only heading for a journal entry (src/book/heading.ts). null:
    * the journal's (no title); text: printed as the title.

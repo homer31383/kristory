@@ -41,6 +41,8 @@ export const REVERT_FIELDS = [
   'custom_show_date',
   'custom_author',
   'custom_body',
+  'chapter_page',
+  'pin_side',
 ] as const
 
 export type RevertField = (typeof REVERT_FIELDS)[number]
@@ -73,6 +75,8 @@ export function snapshotOf(i: BookItem): Snapshot {
     custom_show_date: i.custom_show_date ?? true,
     custom_author: i.custom_author,
     custom_body: i.custom_body ?? null,
+    chapter_page: i.chapter_page ?? null,
+    pin_side: i.pin_side ?? null,
   }
 }
 
@@ -350,6 +354,8 @@ export const FIELD_LABEL: Record<RevertField, string> = {
   custom_show_date: 'Show date',
   custom_author: 'Author',
   custom_body: 'Text',
+  chapter_page: 'Chapter page',
+  pin_side: 'Side',
 }
 
 /** The changed fields in words, once each ("Photos (2 crops)", "Layout", "1 page left out", ...). */

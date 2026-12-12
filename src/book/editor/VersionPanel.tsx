@@ -1,3 +1,4 @@
+import { INTRO_MAX, introHtml, introText, isChapterPage } from '../chapterPage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import RichTextEditor from '../../components/RichTextEditor'
 import { sanitizeHtml } from '../../lib/helpers'
@@ -267,7 +268,13 @@ function VersionText({ book, audience, item, unavailable }: { book: Book; audien
   const writes = useAudienceWrites(book.id)
   const row = itemTexts.find((r) => r.audience_id === audience.id && r.item_id === item.id) ?? null
   const chapter = item.custom_style === 'chapter'
-  const [value, setValue] = useState(() => ({ custom_title: row?.custom_title ?? null, custom_body: row?.custom_body ?? null }))
+  // A chapter page (059) also has its own subtitle line and its intro (custom_body, plain).
+  const chapterPage = isChapterPage(item)
+  const [value, setValue] = useState<{ custom_title: string | null; custom_body: string | null; custom_subtitle?: string | null }>(() => ({
+    custom_title: row?.custom_title ?? null,
+    custom_body: row?.custom_body ?? null,
+    ...(chapterPage ? { custom_subtitle: row?.custom_subtitle ?? null } : {}),
+  }))
   const [status, setStatus] = useState<string>('')
   const pending = useRef<typeof value | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -320,6 +327,52 @@ function VersionText({ book, audience, item, unavailable }: { book: Book; audien
         <p className="text-xs mb-2" style={muted}>
           Master: {cleanText(item.custom_title) || 'no title'}
         </p>
+      )}
+      {chapterPage && (
+        <>
+          <Switch
+            on={value.custom_subtitle != null}
+            onChange={(on) => change({ custom_subtitle: on ? item.chapter_page?.subtitle ?? '' : null })}
+            label="Own line under the title"
+            data="data-own-subtitle"
+          />
+          {value.custom_subtitle != null ? (
+            <input
+              spellCheck
+              lang="en-US"
+              value={value.custom_subtitle}
+              onChange={(e) => change({ custom_subtitle: e.target.value })}
+              placeholder="Empty prints no line"
+              maxLength={200}
+              className="w-full px-3 rounded-lg border text-sm mb-2"
+              style={field}
+              data-version-subtitle
+            />
+          ) : (
+            <p className="text-xs mb-2" style={muted}>
+              Master: {item.chapter_page?.subtitle != null ? cleanText(item.chapter_page.subtitle) || 'no line' : 'the dates that follow in this version'}
+            </p>
+          )}
+          <Switch on={value.custom_body !== null} onChange={(on) => change({ custom_body: on ? item.custom_body ?? '' : null })} label="Own intro" data="data-own-body" />
+          {value.custom_body !== null ? (
+            <textarea
+              spellCheck
+              lang="en-US"
+              defaultValue={introText(value.custom_body)}
+              onChange={(e) => change({ custom_body: introHtml(e.target.value) ?? '' })}
+              placeholder="Empty prints no intro"
+              maxLength={INTRO_MAX}
+              rows={3}
+              className="w-full px-3 py-2 rounded-lg border text-sm"
+              style={field}
+              data-version-intro
+            />
+          ) : (
+            <p className="text-xs" style={muted}>
+              Master: {introText(item.custom_body).slice(0, 140) || 'no intro'}
+            </p>
+          )}
+        </>
       )}
       {!chapter && (
         <>

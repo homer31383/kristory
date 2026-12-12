@@ -1,3 +1,4 @@
+import { emptyChapters, isChapterPage } from './chapterPage'
 import { buildItemView, customEntry, type BookEntry, type BookMilestone, type BookPhoto, type BookTrip, type ItemView } from './model'
 import { paginate, type BookPage, type FitFn, type Pagination, type VersionHints, type VersionPick } from './paginate'
 import { buildCoverData } from './cover'
@@ -126,6 +127,8 @@ export function versionItem(
     photo_ids: hide ? item.photo_ids.map((s) => (s.off || photoInVersion(s.photo_id, as, tags) ? s : { ...s, off: true })) : item.photo_ids,
     ...(own && own.custom_title != null ? { custom_title: own.custom_title } : {}),
     ...(own && own.custom_body != null ? { custom_body: own.custom_body } : {}),
+    // A chapter page's own subtitle line (059).
+    ...(own && own.custom_subtitle != null && item.chapter_page ? { chapter_page: { ...item.chapter_page, subtitle: own.custom_subtitle } } : {}),
   }
 }
 
@@ -253,6 +256,12 @@ export function buildVersion(master: MasterParts, as: VersionId, data: AudienceD
       }
     }
     views = views.map((v) => (leave.has(v.item.id) && isEmptyView(v) ? { ...v, item: { ...v.item, included: false } } : v))
+  }
+  // A chapter page (059) whose chapter prints nothing in this version drops out.
+  if (as !== MASTER && views.some((v) => isChapterPage(v.item))) {
+    const on = new Set(views.filter((v) => v.item.included).map((v) => v.item.id))
+    const empty = emptyChapters(views.map((v) => v.item), (id) => on.has(id), (id) => !!masterById.get(id)?.item.included)
+    if (empty.size) views = views.map((v) => (empty.has(v.item.id) ? { ...v, item: { ...v.item, included: false } } : v))
   }
   const dropped = new Set(views.filter((v) => !v.item.included && masterById.get(v.item.id)?.item.included).map((v) => v.item.id))
   views = versionCombine(views, new Set([...dropped, ...leave]))

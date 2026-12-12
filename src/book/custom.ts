@@ -1,4 +1,4 @@
-import type { BookCustomAuthor, BookCustomStyle, BookItem } from '../types'
+import type { BookChapterPage, BookCustomAuthor, BookCustomStyle, BookItem } from '../types'
 import { DAY_SORT_SPAN, dateSortKey, keyBetween } from './model'
 
 /**
@@ -11,7 +11,7 @@ import { DAY_SORT_SPAN, dateSortKey, keyBetween } from './model'
  * items between the two surrounding entries are respaced evenly.
  */
 
-export type Placement = { at: 'start' } | { at: 'end' } | { at: 'after'; itemId: string }
+export type Placement = { at: 'start' } | { at: 'end' } | { at: 'after'; itemId: string } | { at: 'before'; itemId: string }
 
 /** Smallest key a date-derived (journal-era) key can have: yyyymmdd * 10000 for year 1000. */
 const DATED_MIN = 10000101 * DAY_SORT_SPAN
@@ -89,6 +89,12 @@ export function placeKey(items: BookItem[], place: Placement): KeyPlan {
   }
   const at = sorted.findIndex((i) => i.id === place.itemId)
   if (at < 0) return between(sorted, sorted[sorted.length - 1], null, null)
+  // Before an item ("Add a page here", Before this page): just after the item before it, or at the start.
+  if (place.at === 'before') {
+    if (at === 0) return between(sorted, null, sorted[0], null)
+    const prev = sorted[at - 1]
+    return between(sorted, prev, sorted[at], prev.sort_key >= DATED_MIN ? dayEnd(prev.sort_key) : null)
+  }
   const before = sorted[at]
   const after = sorted[at + 1] ?? null
   return between(sorted, before, after, before.sort_key >= DATED_MIN ? dayEnd(before.sort_key) : null)
@@ -112,19 +118,38 @@ export function keyForDate(items: BookItem[], selfId: string, date: string): Key
   return key !== null ? { key, moves: [] } : between(others, before, after, hi)
 }
 
-/** What a new custom item starts as, by the page type picked in "Add page". */
-export type NewPageType = 'text' | 'photo' | 'chapter'
+/**
+ * What a new custom item starts as, by the page type picked in Review's "Add page" or the Preview panel's
+ * "Add a page here". 'chapter-page' (059) is a chapter divider with chapter_page set (src/book/chapterPage.ts);
+ * only it sends chapter_page, so the other types insert as before.
+ */
+export type NewPageType = 'text' | 'photo' | 'chapter' | 'chapter-page'
 
 export function newCustomFields(type: NewPageType): {
   custom_style: BookCustomStyle
   custom_author: BookCustomAuthor
   custom_title: string | null
   custom_body: string | null
+  chapter_page?: BookChapterPage
 } {
+  const chapter = type === 'chapter' || type === 'chapter-page'
   return {
-    custom_style: type === 'chapter' ? 'chapter' : 'page',
+    custom_style: chapter ? 'chapter' : 'page',
     custom_author: 'none',
-    custom_title: type === 'chapter' ? 'New chapter' : null,
+    custom_title: chapter ? 'New chapter' : null,
     custom_body: null,
+    ...(type === 'chapter-page' ? { chapter_page: {} } : {}),
   }
+}
+
+/** Page types "Add a page here" offers; a new type is one more row (title and picture pages later). */
+export const ADD_HERE_TYPES: { value: NewPageType; label: string; hint: string }[] = [
+  { value: 'chapter-page', label: 'Chapter page', hint: 'Title, a line under it, a short intro and what comes next' },
+  { value: 'text', label: 'Text page', hint: 'Your own words, with an optional title and date' },
+  { value: 'photo', label: 'Photo page', hint: 'Photos from the journal or the photo tray' },
+]
+
+/** Where "Add a page here" puts the new page: before or after this item (all of its pages). */
+export function addHerePlacement(itemId: string, where: 'before' | 'after'): Placement {
+  return { at: where, itemId }
 }

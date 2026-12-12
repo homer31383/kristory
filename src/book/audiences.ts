@@ -274,8 +274,18 @@ export function duplicateItemTexts(
   for (const r of rows) {
     const audience = ids.get(r.audience_id)
     const item = itemId(r.item_id)
-    if (!audience || !item || (r.custom_title == null && r.custom_body == null)) continue
-    out.push({ id: newId(), book_id: copyId, audience_id: audience, item_id: item, custom_title: r.custom_title, custom_body: r.custom_body, updated_by: userId })
+    if (!audience || !item || (r.custom_title == null && r.custom_body == null && r.custom_subtitle == null)) continue
+    out.push({
+      id: newId(),
+      book_id: copyId,
+      audience_id: audience,
+      item_id: item,
+      custom_title: r.custom_title,
+      custom_body: r.custom_body,
+      // A chapter page's own subtitle (059), only when there is one, so a copy made before 059 still inserts.
+      ...(r.custom_subtitle != null ? { custom_subtitle: r.custom_subtitle } : {}),
+      updated_by: userId,
+    })
   }
   return out
 }

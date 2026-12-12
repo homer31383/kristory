@@ -38,6 +38,7 @@ export type BookItemPatch = Partial<
     | 'custom_show_date'
     | 'custom_author'
     | 'custom_body'
+    | 'chapter_page'
   >
 >
 

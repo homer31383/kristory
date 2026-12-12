@@ -1,3 +1,4 @@
+import { chapterGeometry, moreLine } from './chapterPage'
 import { format, parse } from 'date-fns'
 import type { Book, BookAudience, BookItemAudience, BookPhotoAudience } from '../types'
 import { DPI_SOFT, LAYOUTS, MIN_PHOTO_PX, PAGE_WIDTH_PX } from './catalog'
@@ -38,6 +39,8 @@ export type CheckKind =
   | 'blank'
   | 'page-rule'
   | 'item-flag'
+  | 'chapter-empty'
+  | 'chapter-more'
 
 export interface CheckItem {
   /** Stable within one list (kind, page, item, photo). */
@@ -114,7 +117,7 @@ export function pageList(numbers: number[]): string {
 /** Why the book put a blank page here: what comes after it. */
 function blankReason(next: BookPage | undefined): string {
   if (next?.kind === 'dedication') return 'so the dedication prints on a right page'
-  if (next?.kind === 'chapter') return 'so the chapter page prints on a right page'
+  if (next?.kind === 'chapter') return `so the chapter page prints on a ${next.side} page`
   return 'so the next page prints on the side picked for it'
 }
 
@@ -297,6 +300,31 @@ export function bookChecks(input: CheckInput): CheckItem[] {
         itemId: page.itemIds[0] ?? null,
         photoId: null,
       })
+    // Chapter pages (059): one with nothing after it, and a "What's next" list too long for the page.
+    const cp = page.chapterPage
+    if (cp && cp.rows.length === 0)
+      add({
+        level: 'check',
+        kind: 'chapter-empty',
+        label: 'Chapter page with nothing after it',
+        detail: 'No dated or titled page follows before the next chapter page or the end of the book.',
+        page: page.number,
+        itemId: cp.itemId,
+        photoId: null,
+      })
+    else if (cp && cp.list) {
+      const g = chapterGeometry(cp, page.photos.length > 0)
+      if (g.more > 0)
+        add({
+          level: 'note',
+          kind: 'chapter-more',
+          label: `What's next shows ${g.shown} of ${cp.rows.length} days`,
+          detail: `The page ends with "${moreLine(g.more)}". A shorter intro, no photo or dates only make room for more.`,
+          page: page.number,
+          itemId: cp.itemId,
+          photoId: null,
+        })
+    }
   }
 
   // Blank pages: the ones at the end come from the printer's page rule, the others put a page on its side.

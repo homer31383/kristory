@@ -1,3 +1,4 @@
+import type { ChapterPageView } from '../book/chapterPage'
 import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams } from 'react-router-dom'
@@ -629,6 +630,7 @@ export default function BookReview() {
                   view={v}
                   flags={flagsOf(v)}
                   pages={pageRange(pagination?.pagesByItem.get(v.item.id))}
+                  chapterLine={chapterLineOf(pagination?.allByItem.get(v.item.id)?.[0]?.chapterPage)}
                   leftOut={leftOutLine(pagination?.allByItem.get(v.item.id) ?? [])}
                   leftWords={pagination?.leftOutWords.get(v.item.id) ?? 0}
                   leftPhotos={pagination?.leftOutPhotos.get(v.item.id)?.size ?? 0}
@@ -763,6 +765,7 @@ function AddPageButton({ label, onClick }: { label: string; onClick: () => void 
 const PAGE_TYPES: { value: NewPageType | 'dedication'; label: string; hint: string }[] = [
   { value: 'text', label: 'Text page', hint: 'Your own words, with an optional title and date' },
   { value: 'photo', label: 'Photo page', hint: 'Photos from the journal or your device' },
+  { value: 'chapter-page', label: 'Chapter page', hint: 'Title, a line under it, an intro and what comes next' },
   { value: 'chapter', label: 'Chapter divider', hint: 'A title page on the right, like a trip opener' },
   { value: 'dedication', label: 'Dedication', hint: 'One per book, on page 3; opens the book settings' },
 ]
@@ -924,6 +927,13 @@ function BulkActions({ views, onSetIncluded }: { views: ItemView[]; onSetInclude
 
 // ── One entry row ────────────────────────────────────────────────────────────
 
+/** A chapter page's Review line (059): its line under the title and how many days its list names. Stable strings, so rows stay memoized. */
+function chapterLineOf(cp: ChapterPageView | undefined): string | null {
+  if (!cp) return null
+  const list = !cp.list ? 'no list' : cp.rows.length === 0 ? 'nothing after it' : `${cp.rows.length} ${cp.rows.length === 1 ? 'day' : 'days'} listed${cp.thumbs ? ' with photos' : ''}`
+  return [cp.subtitle, list].filter(Boolean).join(' · ')
+}
+
 const SWIPE_COMMIT_PX = 80
 
 const EntryRow = memo(EntryRowInner, (a, b) =>
@@ -931,6 +941,7 @@ const EntryRow = memo(EntryRowInner, (a, b) =>
   a.view === b.view &&
   a.flags === b.flags &&
   a.pages === b.pages &&
+  a.chapterLine === b.chapterLine &&
   a.leftOut === b.leftOut &&
   a.leftWords === b.leftWords &&
   a.leftPhotos === b.leftPhotos &&
@@ -951,6 +962,7 @@ function EntryRowInner({
   view,
   flags,
   pages,
+  chapterLine = null,
   leftOut,
   leftWords,
   leftPhotos,
@@ -975,6 +987,8 @@ function EntryRowInner({
   view: ItemView
   flags: ItemFlag[]
   pages: string | null
+  /** A chapter page (059): what its line under the title and its "What's next" list hold, or null. */
+  chapterLine?: string | null
   /** "2 of 4 pages left out" (050), or null. */
   leftOut: string | null
   /** Words and photos on those pages: the counts below are what prints. */
@@ -1082,13 +1096,16 @@ function EntryRowInner({
               {view.custom ? (
                 <>
                   <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium" style={{ backgroundColor: 'var(--accent)', color: 'white' }}>
-                    {chapter ? 'Chapter' : 'Custom'}
+                    {chapterLine !== null ? 'Chapter page' : chapter ? 'Chapter' : 'Custom'}
                   </span>
                   <button onClick={onEdit} className="text-sm font-semibold cursor-pointer hover:underline text-left" style={{ color: 'var(--text-primary)' }}>
                     {title}
                   </button>
                   {item.custom_title?.trim() && dateLabel && (
                     <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{dateLabel}</span>
+                  )}
+                  {chapterLine && (
+                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }} data-chapter-line>{chapterLine}</span>
                   )}
                 </>
               ) : (

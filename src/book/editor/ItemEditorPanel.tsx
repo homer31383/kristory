@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
+import { lazyRetry } from '../../lib/lazyRetry'
+import { isChapterPage, withChapter } from '../chapterPage'
 import { useQueryClient } from '@tanstack/react-query'
 import { ensurePhotoSize, invalidateBookPhotos, useDeleteCustomItem, useKristoryUsers } from '../../hooks/useBooks'
 import { FlagChip } from '../components'
@@ -61,6 +63,11 @@ import { groupOf } from '../combine'
 import { applySizes, withEmpty } from '../sizes'
 import type { Book, BookPhotoRow, BookPhotoSlot } from '../../types'
 export type { SwapMode } from './ReplacePhoto'
+
+// Chapter pages (059) and "Add a page here": their own chunk, loaded when the panel shows them.
+const AddPageHere = lazyRetry(() => import('./ChapterPanel').then((m) => ({ default: m.AddPageHere })))
+const ChapterPageFields = lazyRetry(() => import('./ChapterPanel').then((m) => ({ default: m.ChapterPageFields })))
+const MakeChapterPage = lazyRetry(() => import('./ChapterPanel').then((m) => ({ default: m.MakeChapterPage })))
 
 /**
  * The book's only editor: every control for one book item, shown in the
@@ -174,6 +181,8 @@ export function ItemEditorPanel({
 
   const isCustom = saved.kind === 'custom'
   const isChapter = isCustom && saved.custom_style === 'chapter'
+  // A chapter page (059): a chapter with chapter_page set (the draft's, so a new one shows at once).
+  const chapterPage = isChapter && isChapterPage({ ...saved, ...current })
   const dayStr = isCustom ? current.custom_date : entry?.entry_date ?? null
   const slots = current.photo_ids
   const used = new Set(slots.map((s) => s.photo_id))
@@ -676,6 +685,10 @@ export function ItemEditorPanel({
 
       <PagePosition key={itemId} itemId={itemId} views={views} pagination={pagination} draft={draft} onMoved={onMoved} />
 
+      <Suspense fallback={null}>
+        <AddPageHere bookId={bookId} itemId={itemId} items={draft.itemsQ.data ?? []} pageCount={pages.filter((p) => !p.leftOut).length} onAdded={onOpenItem} />
+      </Suspense>
+
       {view && !isCustom && entry && (
         <HeadingEditor
           value={current}
@@ -714,7 +727,24 @@ export function ItemEditorPanel({
         />
       )}
 
-      {isCustom && (
+      {chapterPage && (
+        <Suspense fallback={null}>
+          <ChapterPageFields
+            key={itemId}
+            value={current}
+            view={pages[0]?.chapterPage ?? null}
+            hasPhoto={(pages[0]?.photos.length ?? 0) > 0}
+            onChange={(fn) => edit((f) => ({ ...f, ...fn(f) }))}
+          />
+        </Suspense>
+      )}
+      {isChapter && !chapterPage && 'chapter_page' in saved && (
+        <Suspense fallback={null}>
+          <MakeChapterPage onMake={() => edit((f) => ({ ...f, chapter_page: withChapter(null, {}) }))} />
+        </Suspense>
+      )}
+
+      {isCustom && !chapterPage && (
         <CustomFields
           chapter={isChapter}
           value={current}

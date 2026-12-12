@@ -2,6 +2,7 @@ import { getStorageUrl } from '../../lib/helpers'
 import { dateRangeLabel } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Photo, Sprig, type LayoutProps } from './parts'
 import { FONT, useBookTheme } from '../tokens'
+import ChapterPage from './ChapterPage'
 
 /**
  * Opener.dc.html: navy trip chapter opener, always on a right-hand page.
@@ -9,6 +10,12 @@ import { FONT, useBookTheme } from '../tokens'
  * (page.opener).
  */
 export default function Opener({ page }: LayoutProps) {
+  // A chapter page (059) starts from this design and adds its subtitle, intro and "What's next" list.
+  if (page.chapterPage) return <ChapterPage page={page} cp={page.chapterPage} />
+  return <OpenerPage page={page} />
+}
+
+function OpenerPage({ page }: LayoutProps) {
   const { color: COLOR, bg: BG } = useBookTheme()
   const trip = page.trip
   const label = page.opener ? page.opener.label : 'A trip'

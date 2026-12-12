@@ -39,6 +39,7 @@ import { bandCap, combinedRectsPx, lookOf, type CombinedLook } from './combinedL
 import { focalOf, type FaceBox } from './faceCrop'
 import { AUTO_CROP_LIMIT, bestArrangement, bestTemplate, facesShow, type SlotScore } from './templateChoice'
 import { planPhotoDays, type PdPlan } from './photoDays'
+import { chapterView, fillChapterPages, isChapterPage, type ChapterPageView } from './chapterPage'
 
 /**
  * Pages are never stored. This turns the book's items into pages, the same
@@ -125,6 +126,11 @@ export interface BookPage {
   dateLine?: string | null
   /** What an opener page prints: trip openers and custom chapter dividers. */
   opener?: { label: string; title: string; dateLine: string }
+  /**
+   * A chapter page (059, src/book/chapterPage.ts): its title, subtitle, intro and "What's next" rows, filled in
+   * once the book is laid out (fillChapterPages()). Missing on every other page, chapter dividers included.
+   */
+  chapterPage?: ChapterPageView
   milestone?: { title: string } | null
   trip?: BookTrip
   quiet?: QuietHalf[]
@@ -1249,10 +1255,13 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // A custom chapter divider: the opener layout on a right page, with the
   // item's first photo, title and date.
   const customOpener = (v: ItemView) => {
-    ensureSide('right')
+    const chapterPage = isChapterPage(v.item)
+    // A chapter page (059) may be pinned to a left page; older dividers always go on the right, as before.
+    ensureSide(chapterPage ? v.item.pin_side ?? 'right' : 'right')
     const title = v.item.custom_title?.trim() || ''
     const first = v.photos[0]
     push({
+      ...(chapterPage ? { chapterPage: chapterView(v.item, []) } : {}),
       kind: 'chapter',
       layout: 'opener',
       itemIds: [v.item.id],
@@ -1351,6 +1360,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
 
     placeEntry(v)
   }
+
+  // Chapter pages (059): their "What's next" rows come from the pages that print after them.
+  if (pages.some((p) => p.chapterPage)) fillChapterPages(pages, new Map(included.map((v) => [v.item.id, v])))
 
   // The printer's page rule (054): blank pages at the end up to a multiple of page_multiple (an even count by
   // default, as before) and at least page_min.

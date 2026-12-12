@@ -218,10 +218,16 @@ export function useAudienceWrites(bookId: string) {
    * null is deleted. Returns the row as it was before (null: none), for Undo.
    */
   const setItemText = useCallback(
-    async (audienceId: string, itemId: string, next: { custom_title: string | null; custom_body: string | null }): Promise<BookItemAudienceText | null> => {
+    async (
+      audienceId: string,
+      itemId: string,
+      next: { custom_title: string | null; custom_body: string | null; custom_subtitle?: string | null },
+    ): Promise<BookItemAudienceText | null> => {
       const rows = qc.getQueryData<BookItemAudienceText[]>(itemTextsKey(bookId)) ?? []
       const before = rows.find((r) => r.audience_id === audienceId && r.item_id === itemId) ?? null
-      if (next.custom_title === null && next.custom_body === null) {
+      // A chapter page's own subtitle (059): sent only when this text has one or had one, so other pages save before 059.
+      const subtitle = next.custom_subtitle !== undefined ? next.custom_subtitle : before?.custom_subtitle ?? undefined
+      if (next.custom_title === null && next.custom_body === null && (subtitle ?? null) === null) {
         const { error } = await supabase.from('book_item_audience_text').delete().eq('audience_id', audienceId).eq('item_id', itemId)
         if (error) throw error
         patchCache<BookItemAudienceText>(itemTextsKey(bookId), (old) => old.filter((r) => !(r.audience_id === audienceId && r.item_id === itemId)))
@@ -233,6 +239,7 @@ export function useAudienceWrites(bookId: string) {
           item_id: itemId,
           custom_title: next.custom_title,
           custom_body: next.custom_body,
+          ...(subtitle !== undefined ? { custom_subtitle: subtitle } : {}),
           updated_by: userId,
           updated_at: new Date().toISOString(),
         }

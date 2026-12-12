@@ -538,6 +538,8 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
                 rest: i.combine.rest ?? null,
               }
             : null,
+          // 059: a chapter page's choices (subtitle, list, thumbnails, row labels by day) as they are; null otherwise.
+          chapter_page: i.chapter_page ?? null,
           // 049: photo sizes picked by hand, per page (the page's photos in slot order and its layout).
           // 056: page colors, one per page picked: the part and place, a later page's photos by storage path, and
           // whether "Mix up the colors" suggested it.
@@ -587,7 +589,7 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             .filter((t) => t.audience_id === a.id)
             .map((t) => {
               const it = (raw.bookItems as BookItem[]).find((x) => x.id === t.item_id)
-              return it ? { sort_key: it.sort_key, custom_title: it.custom_title ?? null, own_title: t.custom_title, own_body: t.custom_body } : null
+              return it ? { sort_key: it.sort_key, custom_title: it.custom_title ?? null, own_title: t.custom_title, own_body: t.custom_body, own_subtitle: t.custom_subtitle ?? null } : null
             })
             .filter(Boolean),
           photos: (raw.bookPhotoAudiences as BookPhotoAudience[])
@@ -1317,6 +1319,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   page_colors jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_colors_array CHECK (jsonb_typeof(page_colors) = 'array'),
   left_out jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_left_out_array CHECK (jsonb_typeof(left_out) = 'array'),
   combine jsonb CONSTRAINT book_items_combine_object CHECK (combine IS NULL OR jsonb_typeof(combine) = 'object'),
+  chapter_page jsonb CONSTRAINT book_items_chapter_page_object CHECK (chapter_page IS NULL OR jsonb_typeof(chapter_page) = 'object'),
   heading_title text,
   heading_date text,
   heading_hide_date boolean NOT NULL DEFAULT false,
@@ -1516,13 +1519,15 @@ CREATE TABLE IF NOT EXISTS book_item_audience_text (
   item_id uuid NOT NULL,
   custom_title text,
   custom_body text,
+  custom_subtitle text,
   updated_by uuid REFERENCES users(id) ON DELETE SET NULL,
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT book_item_audience_text_audience FOREIGN KEY (audience_id, book_id) REFERENCES book_audiences (id, book_id) ON DELETE CASCADE,
   CONSTRAINT book_item_audience_text_item FOREIGN KEY (item_id, book_id) REFERENCES book_items (id, book_id) ON DELETE CASCADE,
   CONSTRAINT book_item_audience_text_key UNIQUE (audience_id, item_id),
-  CONSTRAINT book_item_audience_text_some CHECK (custom_title IS NOT NULL OR custom_body IS NOT NULL),
-  CONSTRAINT book_item_audience_text_length CHECK (coalesce(char_length(custom_title), 0) <= 200 AND coalesce(char_length(custom_body), 0) <= 20000)
+  CONSTRAINT book_item_audience_text_some CHECK (custom_title IS NOT NULL OR custom_body IS NOT NULL OR custom_subtitle IS NOT NULL),
+  CONSTRAINT book_item_audience_text_length CHECK (coalesce(char_length(custom_title), 0) <= 200 AND coalesce(char_length(custom_body), 0) <= 20000),
+  CONSTRAINT book_item_audience_text_subtitle_length CHECK (coalesce(char_length(custom_subtitle), 0) <= 200)
 );
 CREATE INDEX IF NOT EXISTS book_item_audience_text_book ON book_item_audience_text (book_id);
 CREATE INDEX IF NOT EXISTS book_item_audience_text_item ON book_item_audience_text (item_id);
@@ -1692,6 +1697,10 @@ a) MANUAL SQL APPROACH:
         step 26)
     34. book_books.cover_title_font and cover_subtitle_script (data.json
         each book's "cover_title_font" and "cover_subtitle_script")
+    35. book_items.chapter_page (data.json each item's "chapter_page" as
+        it is: subtitle, list, thumbs, labels by day; done with step 26)
+        and book_item_audience_text.custom_subtitle (each audience's
+        "page_text" "own_subtitle"; done with step 30)
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned
