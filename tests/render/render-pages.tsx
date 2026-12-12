@@ -40,4 +40,31 @@ for (const [n, c] of configs.entries()) {
   for (const which of ['front', 'back'] as const)
     for (const style of ['a', 'b'] as const) out[`${n}:cover:${which}:${style}`] = renderToStaticMarkup(<BookCoverView which={which} style={style} cover={cover} />)
 }
+// Covers in more settings (2026-12-12, photo-only covers): the title font, subtitles, strengths up to the old 60, No photo,
+// Strict, and a cover photo turned and straightened on its page; none of them uses the new keys, so each must render as before.
+const coverCases: [string, Record<string, unknown>, ((f: ReturnType<typeof makeFixture>) => void)?][] = [
+  ['script', { cover_title_font: 'script', cover_subtitle_script: true, subtitle: 'Summer at the lake', cover_date_line: 'July 2026' }],
+  ['strength0', { cover_choice: { front: { strength: 0 }, back: { strength: 0 } } }],
+  ['strength60', { cover_choice: { front: { strength: 60, focal_x: 0.2 }, back: { strength: 30, focal_y: 0.8 } } }],
+  ['none', { cover_choice: { front: { none: true }, back: { none: true } }, byline: '' }],
+  ['strict', { edge_safety: 'strict', cover_choice: { front: { strength: 45 } } }],
+  [
+    'turned',
+    { cover_choice: { photo_id: 'p1-1', back_photo_id: 'p2-1', front: { strength: 40 } } },
+    (f) => {
+      f.items = f.items.map((i) =>
+        i.id === 'i1' ? { ...i, photo_ids: i.photo_ids.map((s) => ({ ...s, rotate: 90 })) } : i.id === 'i2' ? { ...i, photo_ids: i.photo_ids.map((s) => ({ ...s, straighten: 6 })) } : i,
+      )
+    },
+  ],
+]
+for (const [name, over, edit] of coverCases) {
+  const f = makeFixture(over as never)
+  edit?.(f)
+  const views = await viewsOf(f, model)
+  const pag = paginate(f.book, views, null, null)
+  const { cover } = buildCoverData(f.book, views, f.photoById, pag)
+  for (const which of ['front', 'back'] as const)
+    for (const style of ['a', 'b'] as const) out[`cover-extra:${name}:${which}:${style}`] = renderToStaticMarkup(<BookCoverView which={which} style={style} cover={cover} />)
+}
 process.stdout.write(JSON.stringify(out))

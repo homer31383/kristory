@@ -130,7 +130,7 @@ export function CoverPhotos({
         </div>
         {style === 'a' && (
           <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
-            Cover A prints no photo. The choices below are kept and print when the book uses cover B.
+            Cover A prints no photo as designed. The choices below print with cover B, and on cover A once its photo strength is raised (Preview, tap the cover: Cover look).
           </p>
         )}
       </div>

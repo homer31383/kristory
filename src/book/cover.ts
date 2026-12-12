@@ -1,4 +1,4 @@
-import type { Book, BookCoverChoice, BookCoverLook } from '../types'
+import type { Book, BookCoverChoice, BookCoverLook, CoverTextKey } from '../types'
 import type { CoverStyle, CoverData } from './layouts'
 import { COVER_STRENGTH_DEFAULT, COVER_STRENGTH_MAX, bookDateLine } from './layouts/cover'
 import { DEFAULT_THEME, authorMarks, bookTheme } from './tokens'
@@ -9,14 +9,24 @@ import type { PagePhoto, Pagination } from './paginate'
 import { tokensText } from './text'
 import { edgeSafety } from './edge'
 import { titleFont } from './scriptFit'
+import { COVER_TEXTS, isCoverText, isStrong, type CoverSide } from './coverLook'
+import { focalOf } from './faceCrop'
 
 /** One cover's photo look with every default filled in. */
 export interface CoverLook {
   focalX: number
   focalY: number
-  /** Percent opacity, 0 to 60. */
+  /** Style B's photo, percent opacity, 0 to 100. */
   strength: number
   none: boolean
+  /** Style A's photo, percent opacity, 0 to 100 (0: none, as designed). */
+  aStrength: number
+  /** Words turned off (coverLook.ts). */
+  textOff: CoverTextKey[]
+  decor: boolean
+  scrim: boolean
+  /** A focal point was set (stored); else a strong photo with faces centers on them. */
+  focalSet: boolean
 }
 
 const num = (v: unknown, fallback: number, lo: number, hi: number) =>
@@ -29,6 +39,11 @@ export function coverLook(look: BookCoverLook | null | undefined): CoverLook {
     focalY: num(look?.focal_y, 0.5, 0, 1),
     strength: Math.round(num(look?.strength, COVER_STRENGTH_DEFAULT, 0, COVER_STRENGTH_MAX)),
     none: look?.none === true,
+    aStrength: Math.round(num(look?.a_strength, 0, 0, 100)),
+    textOff: Array.isArray(look?.text_off) ? [...new Set(look.text_off.filter(isCoverText))] : [],
+    decor: look?.decor_off !== true,
+    scrim: look?.scrim_off !== true,
+    focalSet: typeof look?.focal_x === 'number' || typeof look?.focal_y === 'number',
   }
 }
 
@@ -39,12 +54,29 @@ export function storedLook(look: CoverLook): BookCoverLook | undefined {
   if (look.focalY !== 0.5) out.focal_y = Math.round(look.focalY * 1000) / 1000
   if (look.strength !== COVER_STRENGTH_DEFAULT) out.strength = look.strength
   if (look.none) out.none = true
+  if (look.aStrength) out.a_strength = look.aStrength
+  if (look.textOff?.length) out.text_off = [...look.textOff]
+  if (look.decor === false) out.decor_off = true
+  if (look.scrim === false) out.scrim_off = true
   return Object.keys(out).length ? out : undefined
 }
 
-function asSlot(photo: BookPhoto | undefined, look: CoverLook): PagePhoto | undefined {
-  return photo && !look.none ? { photo, focalX: look.focalX, focalY: look.focalY, zoom: 1 } : undefined
+function asSlot(photo: BookPhoto | undefined, look: CoverLook, strong: boolean): PagePhoto | undefined {
+  if (!photo || look.none) return undefined
+  // A strong photo (photo-only covers) with no focal point set centers on its faces (052) for the square cover.
+  if (strong && !look.focalSet && photo.face) return { photo, ...focalOf({ photo, focalX: look.focalX, focalY: look.focalY, zoom: 1, face: photo.face }, 672, 672), zoom: 1 }
+  return { photo, focalX: look.focalX, focalY: look.focalY, zoom: 1 }
 }
+
+/** The new keys of one side as the layouts read them; undefined while the side is as designed. */
+export function coverSide(look: CoverLook, which: 'front' | 'back'): CoverSide | undefined {
+  const off = look.textOff.filter((k) => COVER_TEXTS[which].includes(k))
+  if (!look.aStrength && !off.length && look.decor && look.scrim) return undefined
+  return { a: look.aStrength, off, decor: look.decor, scrim: look.scrim }
+}
+
+/** The strength the cover style prints this side's photo at. */
+export const styleStrength = (look: CoverLook, style: CoverStyle) => (style === 'a' ? look.aStrength : look.strength)
 
 /** Pages left out of the book (050), from the pagination: their photos and words print nowhere, so automatic covers never use them. */
 export type CoverLeftOut = Pick<Pagination, 'leftOutPhotos' | 'leftOutWords' | 'allByItem'>
@@ -135,6 +167,9 @@ export function buildCoverData(
   const { front, back } = coverPhotos(choice, views, photoById, left)
   const frontLook = coverLook(choice.front)
   const backLook = coverLook(choice.back)
+  const style: CoverStyle = choice.style === 'a' || choice.style === 'b' ? choice.style : bookTheme(book.theme).coverStyle
+  const frontSide = coverSide(frontLook, 'front')
+  const backSide = coverSide(backLook, 'back')
   // The back line: the last sentence that prints (050: not from a left-out page).
   const printedWords = (v: ItemView) => v.words - (left?.leftOutWords.get(v.item.id) ?? 0)
   const lastText = [...included].reverse().find((v) => printedWords(v) > 0)
@@ -147,13 +182,16 @@ export function buildCoverData(
           .join(' ')
       : lastText.sections.map((s) => s.visible).join(' ')
   return {
-    style: choice.style === 'a' || choice.style === 'b' ? choice.style : bookTheme(book.theme).coverStyle,
+    style,
     cover: {
       ...bookWording(book),
-      frontPhoto: asSlot(front, frontLook),
-      backPhoto: asSlot(back, backLook),
+      frontPhoto: asSlot(front, frontLook, isStrong(styleStrength(frontLook, style))),
+      backPhoto: asSlot(back, backLook, isStrong(styleStrength(backLook, style))),
       frontStrength: frontLook.strength,
       backStrength: backLook.strength,
+      // Photo-only covers: only a side that changes something new carries its keys, so every other cover's data is as before.
+      ...(frontSide ? { frontSide } : {}),
+      ...(backSide ? { backSide } : {}),
       backQuote: choice.back_quote || (lastWords ? lastSentence(lastWords) : ''),
       edge: edgeSafety(book.edge_safety),
     },

@@ -2,6 +2,7 @@ import { differenceInCalendarDays, format, parse } from 'date-fns'
 import type { PagePhoto } from '../paginate'
 import type { AuthorMarks } from '../tokens'
 import type { EdgeSafety } from '../edge'
+import type { CoverSide } from '../coverLook'
 
 /** What the title page, dedication and covers show. Built in src/book/cover.ts. */
 export interface CoverData {
@@ -21,9 +22,12 @@ export interface CoverData {
   marks: AuthorMarks
   frontPhoto?: PagePhoto
   backPhoto?: PagePhoto
-  /** How strongly each cover's faint photo shows, percent opacity (0 to 60); missing: 15. */
+  /** How strongly each cover's photo shows on style B, percent opacity (0 to 100: to 60 faint, above it in color); missing: 15. */
   frontStrength?: number
   backStrength?: number
+  /** Photo-only covers (coverLook.ts): style A's photo, text switches, decoration and scrim; missing: as designed. */
+  frontSide?: CoverSide
+  backSide?: CoverSide
   /** The back cover line. */
   backQuote: string
   /** The cover title's font (058); missing: 'cover', the cover as designed. */
@@ -34,9 +38,9 @@ export interface CoverData {
   edge?: EdgeSafety
 }
 
-/** The faint cover photo's strength (percent opacity) before anyone sets one, and the most it may be. */
+/** Style B's cover photo strength (percent opacity) before anyone sets one, and the most it may be (100: the photo in full, 2026-12-12; was 60). */
 export const COVER_STRENGTH_DEFAULT = 15
-export const COVER_STRENGTH_MAX = 60
+export const COVER_STRENGTH_MAX = 100
 
 /** "July 16 to 21, 2025", "July 28 to August 3, 2025", or across years. */
 export function dateRangeLabel(from: string | null | undefined, to: string | null | undefined): string {

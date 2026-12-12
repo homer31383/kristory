@@ -1,13 +1,16 @@
 import { chapterGeometry, moreLine } from './chapterPage'
 import { format, parse } from 'date-fns'
 import type { Book, BookAudience, BookItemAudience, BookPhotoAudience } from '../types'
-import { DPI_SOFT, LAYOUTS, MIN_PHOTO_PX, PAGE_WIDTH_PX } from './catalog'
-import { FULL_PAGE_LAYOUTS, SAFE_PX, edgeSafety, pagePhotoPx } from './edge'
+import { DPI_HARD, DPI_SOFT, LAYOUTS, MIN_PHOTO_PX, PAGE_WIDTH_PX } from './catalog'
+import { FULL_PAGE_LAYOUTS, SAFE_PX, edgeSafety, pagePhotoPx, photoRectPx } from './edge'
 import type { ItemView } from './model'
 import { cropFlag, cropLimit, cutCaptions, dpiFlag, photoReadings, printedShortPx, type BookPage, type FlagKind, type Pagination } from './paginate'
 import { EVERYONE, MASTER, type VersionGap, type VersionId } from './versions'
 import { pageColorOf } from './pageColor'
 import { sizeLimitPages } from './textSize'
+import type { CoverStyle } from './tokens'
+import { COVER_STRENGTH_DEFAULT, type CoverData } from './layouts/cover'
+import { coverDpi, coverDraw, isStrong } from './coverLook'
 
 /**
  * The book check (Stage 5): what to look at before printing one version of
@@ -44,6 +47,7 @@ export type CheckKind =
   | 'chapter-more'
   | 'size-long'
   | 'size-limit'
+  | 'cover-dpi'
 
 export interface CheckItem {
   /** Stable within one list (kind, page, item, photo). */
@@ -75,6 +79,22 @@ export interface CheckInput {
   masterViews?: ItemView[]
   /** Locked pages whose photos share the space (a version only). */
   gaps?: Map<number, VersionGap>
+  /** The version's covers (photo-only covers: a strong cover photo's DPI and bleed); missing: the covers are not checked. */
+  cover?: { cover: CoverData; style: CoverStyle }
+}
+
+/** The covers whose photo prints strong (over 60 percent, to the edge), with their DPI at the cover size. */
+export function strongCovers(c: { cover: CoverData; style: CoverStyle } | undefined): { which: 'front' | 'back'; label: string; dpi: number | null; photoId: string }[] {
+  if (!c) return []
+  const out: { which: 'front' | 'back'; label: string; dpi: number | null; photoId: string }[] = []
+  for (const which of ['front', 'back'] as const) {
+    const photo = which === 'front' ? c.cover.frontPhoto : c.cover.backPhoto
+    const d = coverDraw(c.style, which, (which === 'front' ? c.cover.frontStrength : c.cover.backStrength) ?? COVER_STRENGTH_DEFAULT, which === 'front' ? c.cover.frontSide : c.cover.backSide, !!photo)
+    if (!photo || !isStrong(d.strength)) continue
+    const box = photoRectPx(which === 'front' ? 'cover-b' : 'back-b', 0, 'right', edgeSafety(c.cover.edge))!
+    out.push({ which, label: which === 'front' ? 'the front cover' : 'the back cover', dpi: coverDpi(photo.photo, box, photo.focalX, photo.focalY), photoId: photo.photo.id })
+  }
+  return out
 }
 
 const RANK: Record<CheckLevel, number> = { fix: 0, check: 1, note: 2 }
@@ -200,17 +220,33 @@ export function bookChecks(input: CheckInput): CheckItem[] {
   // Colored backgrounds (056): every page whose background is not white runs its color to the trim, so it
   // needs bleed; the PDF has none yet, so the printer has to add it. One line for the book.
   const colored = pages.filter((p) => p.kind !== 'blank' && pageColorOf(p) !== 'white').map((p) => p.number)
-  if (colored.length)
+  // Photo-only covers: a cover whose photo prints strong runs it to the edge, full bleed.
+  const covers = strongCovers(input.cover)
+  const coverWords = covers.length === 2 ? 'The front and back covers print their photo' : covers.length ? `${covers[0].label.replace(/^the/, 'The')} prints its photo` : ''
+  if (colored.length || covers.length)
     add({
       level: 'check',
       kind: 'bleed',
       label: `Needs bleed on the printer's side`,
-      detail: `${plural(colored.length, 'page')} ${colored.length === 1 ? 'has' : 'have'} a colored background to the edge (${pageList(colored)}). The PDF has no bleed yet, so the printer has to extend the color past the trim, or a thin white edge can show where the page is cut. Decide about bleed in Book settings.`,
-      page: colored[0],
+      detail: `${colored.length ? `${plural(colored.length, 'page')} ${colored.length === 1 ? 'has' : 'have'} a colored background to the edge (${pageList(colored)}). ` : ''}${covers.length ? `${coverWords} to the edge, full bleed. ` : ''}The PDF has no bleed yet, so the printer has to extend the ${colored.length && covers.length ? 'color and the cover photo' : colored.length ? 'color' : 'photo'} past the trim, or a thin white edge can show where the ${colored.length ? 'page' : 'cover'} is cut. Decide about bleed in Book settings.`,
+      page: colored[0] ?? null,
       itemId: null,
       photoId: null,
       link: { label: 'Book settings: bleed', href: `/book/${book.id}/settings#bleed` },
     })
+
+  // A strong cover photo prints over the whole cover: its DPI at the cover size, as a page photo's (200 soft, 150 hard).
+  for (const c of covers)
+    if (c.dpi !== null && c.dpi < DPI_SOFT)
+      add({
+        level: c.dpi < DPI_HARD ? 'fix' : 'check',
+        kind: 'cover-dpi',
+        label: `Low resolution on ${c.label}: ${Math.round(c.dpi)} DPI`,
+        detail: `The cover photo prints over the whole 7 in cover, so it needs ${DPI_SOFT} DPI or more. Choose a larger photo, or lower its strength so it prints faint.`,
+        page: null,
+        itemId: null,
+        photoId: c.photoId,
+      })
 
   // ── Page by page ──
   const uses = new Map<string, number[]>()

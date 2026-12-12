@@ -307,7 +307,8 @@ export type ThemeMode = 'light' | 'dark' | 'system'
 export type BookAuthors = 'both' | 'chris' | 'krista'
 
 /**
- * How one cover shows its faint photo (cover style B; style A prints none).
+ * How one cover shows its photo and text (the faint photo of cover style B,
+ * style A's photo, text switches, decoration and the scrim).
  * Every key may be missing: missing means the default (src/book/cover.ts,
  * coverLook()).
  */
@@ -315,11 +316,22 @@ export interface BookCoverLook {
   /** Focal point, 0 to 1, used like object-position; default 0.5. */
   focal_x?: number
   focal_y?: number
-  /** How strongly the photo shows: percent opacity, 0 to 60; default 15. */
+  /** How strongly the photo shows on cover style B: percent opacity, 0 to 100 (to 60 the faint look, above it the photo in full color); default 15. */
   strength?: number
   /** True: this cover prints no photo. */
   none?: boolean
+  /** Cover style A's photo (2026-12-12): percent opacity, 0 to 100; default 0, no photo (as designed). */
+  a_strength?: number
+  /** Cover text turned off (2026-12-12): 'title', 'subtitle', 'date', 'byline' (front), 'quote', 'title', 'byline' (back). */
+  text_off?: CoverTextKey[]
+  /** True: the cover's decoration (A: the frame; B: sprigs, leaves and dots) is off. */
+  decor_off?: true
+  /** True: no automatic scrim behind the text over a strong photo. */
+  scrim_off?: true
 }
+
+/** A text element a cover draws (see src/book/coverLook.ts). */
+export type CoverTextKey = 'title' | 'subtitle' | 'date' | 'byline' | 'quote'
 
 export interface BookCoverChoice {
   /** 'b' (CoverScript, the default) or 'a' (Main). */

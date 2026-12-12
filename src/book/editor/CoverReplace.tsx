@@ -24,7 +24,7 @@ const SIDE_LABEL = { front: 'Front cover', back: 'Back cover' } as const
  * keeps the cover's strength; "No photo" is turned off. Saved at once to
  * book_books.cover_choice with an 8 second Undo; like the rest of Book
  * wording it belongs to the whole book, so Revert page edits does not cover
- * it. Only cover style B prints a photo.
+ * it. Cover style B prints the photo faint as designed; style A only once its strength is raised (Cover look, CoverLook.tsx).
  */
 export function CoverReplace({
   book,
@@ -94,7 +94,7 @@ export function CoverReplace({
     <Section title="Cover photos" name="cover-photos">
       {styleA && (
         <p className="text-[11px] mb-2" style={{ color: 'var(--text-muted)' }}>
-          Cover style A prints no photo; these show with cover style B.
+          Cover style A prints no photo as designed; raise its photo strength in Cover look below to show these.
         </p>
       )}
       <input

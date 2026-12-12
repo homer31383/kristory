@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazyRetry } from '../../lib/lazyRetry'
+import type { CoverData } from '../layouts/cover'
+import type { CoverStyle } from '../tokens'
 import { Link } from 'react-router-dom'
 import { useUpdateBook, type BookWording } from '../../hooks/useBooks'
 import { WordingFields } from '../WordingForm'
@@ -12,6 +15,9 @@ import type { BookPhoto, ItemView } from '../model'
 import type { BookPhotoRow } from '../../types'
 import type { PanelUndo } from './panelUndo'
 
+// Photo-only covers: its own chunk, loaded when Book wording opens on a cover.
+const CoverLookSection = lazyRetry(() => import('./CoverLook'))
+
 /** What Cover photos (Replace photo on the covers) needs from the Preview. */
 export interface CoverParts {
   views: ItemView[]
@@ -19,6 +25,19 @@ export interface CoverParts {
   bookPhotos: BookPhotoRow[]
   trayIds: Set<string>
   onUndoable: (undo: PanelUndo) => void
+  /** The covers as they print (the version shown), for Cover look. */
+  cover?: CoverData
+  style?: CoverStyle
+}
+
+/** Cover look (photo-only covers), lazy; read only in a version. */
+function CoverLookPart({ book, covers, readOnly, onMaster }: { book: Book; covers?: CoverParts; readOnly: boolean; onMaster?: () => void }) {
+  if (!covers?.cover || !covers.style) return null
+  return (
+    <Suspense fallback={<p className="text-xs" style={{ color: 'var(--text-muted)' }}>Loading the cover look...</p>}>
+      <CoverLookSection book={book} cover={covers.cover} style={covers.style} readOnly={readOnly} onMaster={onMaster} onUndoable={covers.onUndoable} />
+    </Suspense>
+  )
 }
 
 /** Cover photos while previewing a version: blocked like the other photo edits, with Switch to Master. */
@@ -93,6 +112,7 @@ export function BookWordingPanel({
           <AudienceWording key={audience.id} book={book} audience={audience} />
         </Section>
         {covers && <CoverBlocked onMaster={onMaster} />}
+        <CoverLookPart book={book} covers={covers} readOnly onMaster={onMaster} />
       </div>
     )
   }
@@ -140,8 +160,9 @@ function MasterWording({ book, version, covers, onMaster }: { book: Book; versio
         </p>
       </Section>
       {covers && (version ? <CoverBlocked onMaster={onMaster} /> : <CoverReplace book={book} {...covers} />)}
+      <CoverLookPart book={book} covers={covers} readOnly={!!version} onMaster={onMaster} />
       <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-        The cover photos' focal point and strength, the cover style and the back cover quote are in{' '}
+        The cover style and the back cover quote are in{' '}
         <Link to={`/book/${book.id}/settings`} className="underline" style={{ color: 'var(--accent)' }}>
           Book settings
         </Link>

@@ -3,7 +3,9 @@ import { useContext } from 'react'
 import { EdgeContext, PhotoSourceContext } from './measure'
 import { COVER_STRENGTH_DEFAULT, type CoverData } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Sprig } from './parts'
-import { TurnedCoverPhoto } from './turned'
+import { CoverColorPhoto, Scrim, TurnedCoverPhoto } from './turned'
+import { SCRIM_HOST, TEXT_OFF, coverDraw } from '../coverLook'
+import type { CoverTextKey } from '../../types'
 import { balance, lengthScale, photoUrl } from './style'
 import { FONT, alpha, useBookTheme } from '../tokens'
 import { photoRectPx } from '../edge'
@@ -17,15 +19,19 @@ export default function BackScript({ cover }: { cover: CoverData }) {
   const photo = cover.backPhoto
   // Book settings: how strongly the faint photo shows (0 prints none).
   const strength = cover.backStrength ?? COVER_STRENGTH_DEFAULT
+  // Photo-only covers (coverLook.ts): above 60 the photo comes in in color; words, decoration and the scrim can be switched.
+  const d = coverDraw('b', 'back', strength, cover.backSide, !!photo)
+  const host = (k: CoverTextKey) => (d.show(k) ? (d.scrim ? SCRIM_HOST : {}) : TEXT_OFF)
+  const wash = (k: CoverTextKey) => (d.show(k) && d.scrim ? <Scrim tone={d.scrim} /> : null)
   const words = cleanText(cover.backQuote).split(/\s+/)
   const tail = words.length > 2 ? words.slice(-2).join(' ') : ''
   const head = tail ? words.slice(0, -2).join(' ') + ' ' : cover.backQuote
   return (
     <PageFrame background={BG.navy('50% 47%', '72% 64%')} color={COLOR.cream}>
-      {photo && strength > 0 && photo.photo.turn && (
-        <TurnedCoverPhoto photo={photo} box={box} src={photoUrl(photo.photo, source)} opacity={strength / 100} />
+      {photo && d.faint > 0 && photo.photo.turn && (
+        <TurnedCoverPhoto photo={photo} box={box} src={photoUrl(photo.photo, source)} opacity={d.faint} />
       )}
-      {photo && strength > 0 && !photo.photo.turn && (
+      {photo && d.faint > 0 && !photo.photo.turn && (
         <img
           src={photoUrl(photo.photo, source)}
           alt=""
@@ -40,11 +46,15 @@ export default function BackScript({ cover }: { cover: CoverData }) {
             objectPosition: `${Math.round(photo.focalX * 100)}% ${Math.round(photo.focalY * 100)}%`,
             filter: 'grayscale(1) brightness(0.62) contrast(1.15)',
             mixBlendMode: 'luminosity',
-            opacity: strength / 100,
+            opacity: d.faint,
           }}
         />
       )}
-      <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: 672, height: 672, background: `radial-gradient(ellipse 58% 50% at 50% 48%, ${alpha(COLOR.navyDeep, 0.62)} 0%, ${alpha(COLOR.navyDeep, 0.28)} 62%, ${alpha(COLOR.navyDeep, 0)} 100%)` }} />
+      {d.anyText && (
+        <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: 672, height: 672, background: `radial-gradient(ellipse 58% 50% at 50% 48%, ${alpha(COLOR.navyDeep, 0.62)} 0%, ${alpha(COLOR.navyDeep, 0.28)} 62%, ${alpha(COLOR.navyDeep, 0)} 100%)` }} />
+      )}
+      {photo && d.color > 0 && <CoverColorPhoto photo={photo} box={box} src={photoUrl(photo.photo, source)} opacity={d.color} />}
+      {d.decor && (
       <Decor>
         <Sprig x={110} y={150} r={20} s={1.2} color={COLOR.teal} fill />
         <Leaf x={70} y={230} r={-50} color={COLOR.coral} />
@@ -59,17 +69,19 @@ export default function BackScript({ cover }: { cover: CoverData }) {
         <Dot x={48} y={400} color={COLOR.teal} />
         <Dot x={624} y={420} color={COLOR.gold} />
       </Decor>
+      )}
       <div style={{ position: 'relative', height: '100%', boxSizing: 'border-box', padding: '150px 84px 56px 84px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between' }}>
-        <p style={{ margin: 0, fontStyle: 'italic', fontSize: 24, lineHeight: 1.45, textAlign: 'center', color: COLOR.cream, ...balance }}>
+        <p style={{ margin: 0, fontStyle: 'italic', fontSize: 24, lineHeight: 1.45, textAlign: 'center', color: COLOR.cream, ...balance, ...host('quote') }}>
+          {wash('quote')}
           {head}
           {tail && (
             <span style={{ fontFamily: FONT.script, fontStyle: 'normal', fontSize: 40, lineHeight: 1, color: COLOR.gold }}>{tail}</span>
           )}
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          <p style={{ margin: 0, fontFamily: FONT.script, fontSize: Math.round(44 * lengthScale(cover.title, 14, 0.5)), lineHeight: 1, textAlign: 'center', color: COLOR.gold, ...balance }}>{cover.title}</p>
+          <p style={{ margin: 0, fontFamily: FONT.script, fontSize: Math.round(44 * lengthScale(cover.title, 14, 0.5)), lineHeight: 1, textAlign: 'center', color: COLOR.gold, ...balance, ...host('title') }}>{wash('title')}{cover.title}</p>
           {cover.byline && (
-            <p style={{ margin: 0, fontSize: 12, letterSpacing: '0.32em', textTransform: 'uppercase', color: COLOR.cream }}>{cover.byline}</p>
+            <p style={{ margin: 0, fontSize: 12, letterSpacing: '0.32em', textTransform: 'uppercase', color: COLOR.cream, ...host('byline') }}>{wash('byline')}{cover.byline}</p>
           )}
         </div>
       </div>

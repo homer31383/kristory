@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { bookChecks, checkLine, LEVEL_LOOK, money, nextProblem, versionCount, type CheckInput, type CheckItem, type VersionCount } from '../checks'
 import { buildVersion, MASTER, type AudienceData, type MasterParts, type Version, type VersionId } from '../versions'
 import type { Book } from '../../types'
+import { buildCoverData } from '../cover'
 
 /**
  * Book check in the Preview panel (Stage 5): pages, photos and the print
@@ -70,6 +71,7 @@ function checkInput(master: MasterParts, as: VersionId, v: Version | null, audDa
     views: v?.views ?? master.views,
     masterViews: master.views,
     gaps: v?.gaps,
+    cover: v?.cover ?? buildCoverData(master.book, master.views, master.photoById, master.pagination),
   }
 }
 

@@ -46,6 +46,8 @@ delete b.__stats
 delete b.__endBlanks
 // 'placed': the page rule's blank pages at the end follow the page count, so they are counted, not compared.
 for (const k of endBlanks) delete a[k]
+// The extra cover renders (photo-only covers) are only in the base render.
+if (variant === 'imported' || variant === 'placed') for (const k of Object.keys(a)) if (k.startsWith('cover-extra:')) delete a[k]
 let fresh = 0
 for (const k of Object.keys(b)) if (k.includes(':new:')) {
   fresh++

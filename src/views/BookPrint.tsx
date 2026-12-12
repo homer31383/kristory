@@ -89,13 +89,14 @@ export default function BookPrint() {
             views: version?.views ?? views,
             masterViews: views,
             gaps: version?.gaps,
+            cover: shownCover ?? undefined,
             measured,
             audiences: aud.audiences,
             photoTags: aud.photoTags,
             itemAudiences: aud.itemAudiences,
           })
         : [],
-    [as, book, shown, version, views, measured, aud.audiences, aud.photoTags, aud.itemAudiences],
+    [as, book, shown, version, views, measured, aud.audiences, aud.photoTags, aud.itemAudiences, shownCover],
   )
   const counts = checkCounts(checks)
 
