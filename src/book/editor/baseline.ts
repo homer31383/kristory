@@ -1,5 +1,7 @@
 import { format, parse } from 'date-fns'
 import { LAYOUTS, type LayoutId } from '../catalog'
+import { sizeChanges } from '../textSize'
+import { turnOf } from '../rotate'
 import type { BookItem, BookLeftOut, BookPhotoSlot } from '../../types'
 import { colorChanges } from '../pageColor'
 
@@ -42,6 +44,7 @@ export const REVERT_FIELDS = [
   'custom_author',
   'custom_body',
   'chapter_page',
+  'page_sizes',
   'pin_side',
 ] as const
 
@@ -76,6 +79,7 @@ export function snapshotOf(i: BookItem): Snapshot {
     custom_author: i.custom_author,
     custom_body: i.custom_body ?? null,
     chapter_page: i.chapter_page ?? null,
+    ...('page_sizes' in i ? { page_sizes: i.page_sizes ?? [] } : {}),
     pin_side: i.pin_side ?? null,
   }
 }
@@ -203,6 +207,7 @@ export interface ItemChange {
   combine?: string | null
   /** Page colors (056) since the baseline, in words ("2 page colors changed"). */
   colors?: string | null
+  sizes?: string | null
 }
 
 export interface RevertPlan {
@@ -262,6 +267,7 @@ export function planRevert(s: Session, fresh: BookItem[]): RevertPlan {
       leftOut: fields.includes('left_out') ? leftOutChanges(t.before.left_out, now.left_out) : null,
       combine: fields.includes('combine') ? combineChanges(t.before.combine, now.combine) : null,
       colors: fields.includes('page_colors') ? colorChanges(t.before.page_colors, now.page_colors) : null,
+      sizes: fields.includes('page_sizes') ? sizeChanges(t.before.page_sizes, now.page_sizes) : null,
     })
   }
   return { steps: [...creates, ...updates], changes, conflicts, gone }
@@ -355,6 +361,7 @@ export const FIELD_LABEL: Record<RevertField, string> = {
   custom_author: 'Author',
   custom_body: 'Text',
   chapter_page: 'Chapter page',
+  page_sizes: 'Text sizes',
   pin_side: 'Side',
 }
 
@@ -365,6 +372,7 @@ export function changeLabels(
   leftOut: string | null = null,
   combine: string | null = null,
   colors: string | null = null,
+  sizes: string | null = null,
 ): string[] {
   const out: string[] = []
   for (const f of fields) {
@@ -380,7 +388,9 @@ export function changeLabels(
             ? combine
             : f === 'page_colors' && colors
               ? colors.charAt(0).toUpperCase() + colors.slice(1)
-              : FIELD_LABEL[f]
+              : f === 'page_sizes' && sizes
+                ? sizes.charAt(0).toUpperCase() + sizes.slice(1)
+                : FIELD_LABEL[f]
     if (!out.some((l) => l === label || (label.startsWith('Photos') && l.startsWith('Photos')))) out.push(label)
   }
   return out
@@ -449,6 +459,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
   let captions = 0
   let times = 0
   let bleeds = 0
+  let turns = 0
   let keptOn = 0
   let keptOff = 0
   let takenOff = 0
@@ -479,6 +490,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     if (!t) continue
     if (swapped.has(id)) {
       if (cropOfSlot(s) !== cropOfSlot(t)) crops++
+      if (canonJson(turnOf(s)) !== canonJson(turnOf(t))) turns++
       // Keep my order belongs to the page: compared with the photo that held this place before.
       const was = a.get(atA.get(posB.get(id)!)!)!.s
       if (!!was.keep_order !== !!t.keep_order) {
@@ -501,6 +513,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     if ((s.caption ?? '') !== (t.caption ?? '') || (s.show_time ?? null) !== (t.show_time ?? null)) captions++
     if ((s.time ?? null) !== (t.time ?? null)) times++
     if (!!s.bleed !== !!t.bleed) bleeds++
+    if (canonJson(turnOf(s)) !== canonJson(turnOf(t))) turns++
     if (!!s.keep_order !== !!t.keep_order) {
       if (t.keep_order) keptOn++
       else keptOff++
@@ -520,6 +533,7 @@ export function photoChanges(from: BookPhotoSlot[], to: BookPhotoSlot[]): string
     captions && plural(captions, 'caption'),
     times && `${plural(times, 'time')} set`,
     bleeds && `${plural(bleeds, 'bleed mark')} changed`,
+    turns && `${plural(turns, 'photo')} turned or straightened`,
     keptOn && 'Keep my order turned on',
     keptOff && 'Keep my order turned off',
   ].filter(Boolean) as string[]

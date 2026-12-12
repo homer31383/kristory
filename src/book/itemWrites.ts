@@ -1,5 +1,6 @@
 import type { supabase } from '../lib/supabase'
 import type { BookItem, BookPhotoSlot } from '../types'
+import { remapSizes as remapTextSizes } from './textSize'
 import type { Step } from './editor/baseline'
 import { remapSizes } from './sizes'
 import { renameLeftOutSection } from './leaveOut'
@@ -39,6 +40,7 @@ export type BookItemPatch = Partial<
     | 'custom_author'
     | 'custom_body'
     | 'chapter_page'
+    | 'page_sizes'
   >
 >
 
@@ -104,6 +106,8 @@ export function duplicateItemRow(
     seg_captions: rest.seg_captions ?? [],
     photo_sizes: remapSizes(rest.photo_sizes, remapId),
     page_colors: remapColors(rest.page_colors, remapId),
+    // 060: only when the row has the column (before 060 it does not).
+    ...('page_sizes' in rest ? { page_sizes: remapTextSizes(rest.page_sizes, remapId) } : {}),
     left_out: custom ? renameLeftOutSection(rest.left_out, from, to) : rest.left_out ?? [],
     combine: remapCombine(rest.combine, itemIdOf, remapId),
     heading_title: rest.heading_title ?? null,

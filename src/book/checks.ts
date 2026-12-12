@@ -7,6 +7,7 @@ import type { ItemView } from './model'
 import { cropFlag, cropLimit, cutCaptions, dpiFlag, photoReadings, printedShortPx, type BookPage, type FlagKind, type Pagination } from './paginate'
 import { EVERYONE, MASTER, type VersionGap, type VersionId } from './versions'
 import { pageColorOf } from './pageColor'
+import { sizeLimitPages } from './textSize'
 
 /**
  * The book check (Stage 5): what to look at before printing one version of
@@ -41,6 +42,8 @@ export type CheckKind =
   | 'item-flag'
   | 'chapter-empty'
   | 'chapter-more'
+  | 'size-long'
+  | 'size-limit'
 
 export interface CheckItem {
   /** Stable within one list (kind, page, item, photo). */
@@ -94,7 +97,7 @@ const shortDate = (d: string) => {
 }
 
 /** Item flags the check lists as they are (hard ones to fix, these soft ones to check); the rest it reads per page. */
-const PER_PAGE: FlagKind[] = ['low-dpi', 'crop-loss', 'small-photo', 'duplicate-photo', 'caption-cut', 'empty-slot', 'combine-overflow']
+const PER_PAGE: FlagKind[] = ['low-dpi', 'crop-loss', 'small-photo', 'duplicate-photo', 'caption-cut', 'empty-slot', 'combine-overflow', 'size-long']
 const SOFT_LISTED: FlagKind[] = ['empty-page', 'combine-apart', 'text-changed']
 
 /** Does this photo print within 0.25 in of the trim on any side? */
@@ -214,7 +217,31 @@ export function bookChecks(input: CheckInput): CheckItem[] {
   for (const page of pages) for (const id of page.photoIds) uses.set(id, [...(uses.get(id) ?? []), page.number])
   const seen = new Map<string, number>()
 
+  // Text sizes (060): pages whose own size would go past a limit at the book's base are held at the limit.
+  const held = sizeLimitPages(book, views, pages)
+  if (held.length)
+    add({
+      level: 'check',
+      kind: 'size-limit',
+      label: `${plural(held.length, 'page')} held at a text size limit`,
+      detail: `With the book's text size, ${pageList(held)} would go past the smallest or largest size, so ${held.length === 1 ? 'it is' : 'they are'} held at the limit. Open Text size in the panel to set ${held.length === 1 ? 'it' : 'them'} again.`,
+      page: held[0],
+      itemId: null,
+      photoId: null,
+    })
+
   for (const page of pages) {
+    // Text sizes (060): larger text that no longer fits its page runs onto the next one (never cut) until chosen.
+    if (page.sizeLong)
+      add({
+        level: 'fix',
+        kind: 'size-long',
+        label: 'Text is too long for this page at this size',
+        detail: `At ${page.sizeLong.at} percent the text runs onto the next page; it fits at ${page.sizeLong.fitsAt} percent. Continue it on the next page, or step the size back (Text size in the panel).`,
+        page: page.number,
+        itemId: page.itemIds[0] ?? null,
+        photoId: null,
+      })
     const readings = photoReadings(book, page)
     page.photos.forEach((p, i) => {
       const id = p.photo.id

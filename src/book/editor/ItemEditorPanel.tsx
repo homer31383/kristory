@@ -67,6 +67,8 @@ export type { SwapMode } from './ReplacePhoto'
 // Chapter pages (059) and "Add a page here": their own chunk, loaded when the panel shows them.
 const AddPageHere = lazyRetry(() => import('./ChapterPanel').then((m) => ({ default: m.AddPageHere })))
 const ChapterPageFields = lazyRetry(() => import('./ChapterPanel').then((m) => ({ default: m.ChapterPageFields })))
+const TextSizeSection = lazyRetry(() => import('./TextSize').then((m) => ({ default: m.TextSizeSection })))
+const RotatePhoto = lazyRetry(() => import('./RotatePhoto').then((m) => ({ default: m.RotatePhoto })))
 const MakeChapterPage = lazyRetry(() => import('./ChapterPanel').then((m) => ({ default: m.MakeChapterPage })))
 
 /**
@@ -456,6 +458,17 @@ export function ItemEditorPanel({
         />
       )}
 
+      {selected && selectedSlot && selPage && (
+        <Suspense fallback={null}>
+          <RotatePhoto
+            slot={selectedSlot}
+            hasFaces={!!book.face_crops && !!photoById.get(selected)?.face}
+            locked={!!selPage.locked || (selPage.segPage === 0 ? !!(selPage.seg ? (current.page_layouts ?? []).some((pl) => pl.seg === selPage.seg && pl.page === 0) : current.layout_override) : (current.page_layouts ?? []).some((pl) => pl.seg === (selPage.seg ?? 0) && pl.page === selPage.segPage))}
+            onChange={(next) => edit((f) => ({ ...f, photo_ids: f.photo_ids.map((s) => (s.photo_id === selected ? next(s) : s)) }))}
+          />
+        </Suspense>
+      )}
+
       {selected && selectedSlot && (
         <EdgeBleed
           edge={edgeSafety(book.edge_safety)}
@@ -594,6 +607,20 @@ export function ItemEditorPanel({
           onHandles={onSizeHandles}
         />
       )}
+
+      <Suspense fallback={null}>
+        <TextSizeSection
+          book={book}
+          itemId={itemId}
+          draft={draft}
+          pages={pages}
+          selPage={selPage}
+          pagination={pagination}
+          views={views}
+          onShowPage={onShowPage}
+          onUndoable={onUndoable}
+        />
+      </Suspense>
 
       <PageColorSection
         itemId={itemId}

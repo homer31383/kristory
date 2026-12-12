@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { getStorageUrl } from '../lib/helpers'
+import { turnedElement } from './rotate'
 import { BookCoverView, BookPageView, type CoverData, type CoverStyle } from './layouts'
 import { PAGE_PX } from './layouts/parts'
 import { PhotoSourceContext } from './layouts/measure'
@@ -70,7 +71,13 @@ export function SlotThumb({
         loading="lazy"
         draggable={false}
         style={
-          box
+          box && photo.turn
+            ? (() => {
+                // Turned in the book (rotate.ts): the file drawn turned to fill its turned box.
+                const el = turnedElement({ w: width, h: height }, box, photo.turn, c.zoom >= 1)
+                return { position: 'absolute', left: el.left, top: el.top, width: el.width, height: el.height, maxWidth: 'none', transform: el.transform }
+              })()
+            : box
             ? { position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h, maxWidth: 'none' }
             : { width: '100%', height: '100%', objectFit: 'cover' }
         }

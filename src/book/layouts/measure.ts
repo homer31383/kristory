@@ -13,12 +13,13 @@ export const MeasureContext = createContext(false)
 /**
  * What a page passes down to its parts without props, set by BookPageView:
  *  textScale  the body type scale (BookPage.textScale), read by TextBlocks
+ *  textSize, captionSize  the page's text sizes (060, BookPage.textSize, captionSize; missing 1), read by TextBlocks and the captions
  *  mat        the mat a zoomed-out photo sits on (from the layout's tone)
  *  empty      what a slot with no photo prints (BookPage.emptySlots): 'blank'
  *             the page color, else the faint placeholder of a page shown
  *             without its photos
  */
-export const PageContext = createContext<{ textScale: number; mat: MatTone; empty?: EmptySlots | null }>({ textScale: 1, mat: 'light' })
+export const PageContext = createContext<{ textScale: number; mat: MatTone; empty?: EmptySlots | null; textSize?: number; captionSize?: number }>({ textScale: 1, mat: 'light' })
 
 /**
  * Which file a photo loads: 'print' (the 3000 px print copy when there is

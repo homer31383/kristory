@@ -2,6 +2,7 @@ import { useContext } from 'react'
 import { EdgeContext, PhotoSourceContext } from './measure'
 import { COVER_STRENGTH_DEFAULT, type CoverData } from './cover'
 import { Decor, Dot, Leaf, PageFrame, Sprig } from './parts'
+import { TurnedCoverPhoto } from './turned'
 import { balance, lengthScale, photoUrl, splitWordmark } from './style'
 import { FONT, alpha, useBookTheme } from '../tokens'
 import { photoRectPx } from '../edge'
@@ -25,7 +26,10 @@ export default function CoverScript({ cover }: { cover: CoverData }) {
   const initialSize = Math.round(230 * Math.max(0.6, Math.sqrt(k)))
   return (
     <PageFrame background={BG.navy('50% 47%', '72% 64%')} color={COLOR.cream}>
-      {photo && strength > 0 && (
+      {photo && strength > 0 && photo.photo.turn && (
+        <TurnedCoverPhoto photo={photo} box={box} src={photoUrl(photo.photo, source)} opacity={strength / 100} />
+      )}
+      {photo && strength > 0 && !photo.photo.turn && (
         <img
           src={photoUrl(photo.photo, source)}
           alt=""

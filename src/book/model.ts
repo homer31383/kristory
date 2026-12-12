@@ -1,5 +1,6 @@
 import type { Book, BookAuthors, BookItem, BookPhotoRow, BookPhotoSlot, BookTextCopy, EntryPhoto } from '../types'
 import { hiddenTextChanged, sectionRich, tokensText, visibleTokens, wordCount, type RichText, type Token } from './text'
+import { turnFace, turnedPhoto, type PhotoTurn, type QuarterTurn } from './rotate'
 import { journalChangedSince } from './textCopy'
 import { resolveBreaks, splitSegments, type BreakState } from './breaks'
 import { PLAIN_HEADING, headingView, type HeadingView } from './heading'
@@ -43,7 +44,11 @@ export interface BookEntry {
  * set by useBookPagination only while the book's "Center crops on faces" is
  * on (052) and the detector found faces in it.
  */
-export type BookPhoto = EntryPhoto & { entry_date: string; book_photo?: BookPhotoRow; face?: FaceBox | null }
+/**
+ * `turn`: the photo as its slot turns it (rotate.ts; set only by buildItemView() and withItem() on a turned
+ * placement): width, height and faces are already the turned photo's, so readers see its printed shape.
+ */
+export type BookPhoto = EntryPhoto & { entry_date: string; book_photo?: BookPhotoRow; face?: FaceBox | null; turn?: PhotoTurn }
 
 /** Book photo ids in photo_ids and cover_choice carry this prefix; journal photo ids are bare uuids. */
 export const BOOK_PHOTO_PREFIX = 'b:'
@@ -298,12 +303,26 @@ const CUSTOM_AUTHORS: Record<BookItem['custom_author'], AuthorKey[]> = {
  * the view's own. Text, page breaks and the heading are not rebuilt; a
  * change to those needs buildItemView().
  */
+/** The photo as stored (a turned copy back to its own sizes and faces), for looking it up again. */
+function unturned(p: BookPhoto | undefined): BookPhoto | undefined {
+  if (!p || !p.turn) return p
+  const quarter = p.turn.rotate === 90 || p.turn.rotate === 270
+  const { turn: _t, ...rest } = p
+  void _t
+  return {
+    ...rest,
+    ...(quarter ? { width: p.height, height: p.width, print_width: p.print_height, print_height: p.print_width } : {}),
+    ...(p.face ? { face: turnFace(p.face, ((360 - p.turn.rotate) % 360) as QuarterTurn) } : {}),
+  }
+}
+
 export function withItem(view: ItemView, item: BookItem, photoById?: Map<string, BookPhoto>): ItemView {
   const own = new Map(view.photos.map((p) => [p.photo.id, p.photo]))
   const photos = item.photo_ids
     .filter((slot) => !slot.off)
-    .map((slot) => ({ slot, photo: photoById?.get(slot.photo_id) ?? own.get(slot.photo_id) }))
+    .map((slot) => ({ slot, photo: unturned(photoById?.get(slot.photo_id) ?? own.get(slot.photo_id)) }))
     .filter((x): x is { slot: BookPhotoSlot; photo: BookPhoto } => !!x.photo)
+    .map((x) => ({ slot: x.slot, photo: turnedPhoto(x.photo, x.slot) }))
   return {
     ...view,
     item,
@@ -359,6 +378,8 @@ export function buildItemView(
     .filter((slot) => !slot.off)
     .map((slot) => ({ slot, photo: photoById.get(slot.photo_id) }))
     .filter((x): x is { slot: BookPhotoSlot; photo: BookPhoto } => !!x.photo)
+    // Turned in the book (rotate.ts): the photo as it prints; with no turn the same object.
+    .map((x) => ({ slot: x.slot, photo: turnedPhoto(x.photo, x.slot) }))
 
   return {
     item,

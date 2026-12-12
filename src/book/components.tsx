@@ -1,7 +1,9 @@
 import { format, parse } from 'date-fns'
 import { photoThumbUrl } from '../lib/helpers'
+import { turnedElement } from './rotate'
+import { photoBox } from './crop'
 import { LAYOUTS, type PageTone } from './catalog'
-import type { AuthorKey } from './model'
+import { photoPixels, type AuthorKey } from './model'
 import type { BookPage, ItemFlag } from './paginate'
 import { alpha, useBookTheme, type BookTheme } from './tokens'
 import { pageSlot } from './edge'
@@ -105,6 +107,17 @@ export function PageThumb({
         if (!slot) return null
         // The focal point set by hand, or with faces (052) the default for this slot.
         const { focalX, focalY } = focalOf(pp, slot.w, slot.h)
+        // Turned in the book (rotate.ts): the file drawn turned inside the slot.
+        const px = photo.turn ? photoPixels(photo) : null
+        if (px && photo.turn) {
+          const frame = { w: slot.w * size, h: slot.h * size }
+          const el = turnedElement(frame, photoBox(px, frame, focalX, focalY, 1), photo.turn, true)
+          return (
+            <div key={photo.id + j} className="absolute overflow-hidden" style={{ left: pct(slot.x), top: pct(slot.y), width: pct(slot.w), height: pct(slot.h) }}>
+              <img src={photoThumbUrl(photo)} alt="" loading="lazy" style={{ position: 'absolute', left: el.left, top: el.top, width: el.width, height: el.height, maxWidth: 'none', transform: el.transform }} />
+            </div>
+          )
+        }
         return (
           <img
             key={photo.id + j}

@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import type { BookAudience, BookItem, BookItemAudience, BookItemAudienceText, BookLeftOut, BookPageBreak, BookPageColor, BookPhotoAudience, BookPhotoSize, BookSnapshot } from '../types'
+import type { BookAudience, BookItem, BookItemAudience, BookItemAudienceText, BookLeftOut, BookPageBreak, BookPageColor, BookPageSize, BookPhotoAudience, BookPhotoSize, BookSnapshot } from '../types'
 import { supabase } from './supabase'
 import { getStorageUrl } from './helpers'
 import { getMediaUrl } from './media'
@@ -399,6 +399,9 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
       // 058: the cover title's font ('cover' or 'script') and "Use it for the subtitle too".
       cover_title_font: b.cover_title_font ?? 'cover',
       cover_subtitle_script: b.cover_subtitle_script ?? false,
+      // 060: "Book text size", the base of the journal text and of captions, percent of the design.
+      text_size: b.text_size ?? 100,
+      caption_size: b.caption_size ?? 100,
       // 055: the book's snapshots, newest last (names and counts only; restore needs the database rows, not this list).
       snapshots: (raw.bookSnapshots as BookSnapshot[])
         .filter((s) => s.book_id === b.id)
@@ -464,6 +467,9 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             out: slot.out,
             // "Keep my order" (053): its page prints in the stored order, not arranged to fit.
             keep_order: slot.keep_order,
+            // Rotate 90 (clockwise quarter turns) and Straighten (degrees), as the book turns the photo.
+            rotate: slot.rotate,
+            straighten: slot.straighten,
             // Replace photo: the photo this slot held before, with its own crop, caption and times (Put back in the Left out area).
             replaced: slot.replaced
               ? {
@@ -540,6 +546,16 @@ function buildDataJson(raw: Awaited<ReturnType<typeof fetchData>>) {
             : null,
           // 059: a chapter page's choices (subtitle, list, thumbnails, row labels by day) as they are; null otherwise.
           chapter_page: i.chapter_page ?? null,
+          // 060: text sizes picked per page, keyed as page_colors: the part and place, a later page's photos by
+          // storage path, the journal text and caption percent of the book's base, and "Continue on the next page".
+          page_sizes: ((i.page_sizes ?? []) as BookPageSize[]).map((r) => ({
+            seg: r.seg ?? 0,
+            page: r.page ?? 0,
+            text: r.text ?? null,
+            caption: r.caption ?? null,
+            cont: !!r.cont,
+            photos: (r.photos ?? []).map((id) => (id.startsWith('b:') ? bookPhotoPathById.get(id.slice(2)) : photoPathById.get(id)) ?? null),
+          })),
           // 049: photo sizes picked by hand, per page (the page's photos in slot order and its layout).
           // 056: page colors, one per page picked: the part and place, a later page's photos by storage path, and
           // whether "Mix up the colors" suggested it.
@@ -1287,6 +1303,8 @@ CREATE TABLE IF NOT EXISTS book_books (
   page_min integer CONSTRAINT book_books_page_min CHECK (page_min IS NULL OR page_min BETWEEN 1 AND 2000),
   cover_title_font text NOT NULL DEFAULT 'cover' CONSTRAINT book_books_cover_title_font CHECK (cover_title_font IN ('cover', 'script')),
   cover_subtitle_script boolean NOT NULL DEFAULT false,
+  text_size integer NOT NULL DEFAULT 100 CONSTRAINT book_books_text_size CHECK (text_size BETWEEN 80 AND 130),
+  caption_size integer NOT NULL DEFAULT 100 CONSTRAINT book_books_caption_size CHECK (caption_size BETWEEN 80 AND 140),
   created_by uuid REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -1320,6 +1338,7 @@ CREATE TABLE IF NOT EXISTS book_items (
   left_out jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_left_out_array CHECK (jsonb_typeof(left_out) = 'array'),
   combine jsonb CONSTRAINT book_items_combine_object CHECK (combine IS NULL OR jsonb_typeof(combine) = 'object'),
   chapter_page jsonb CONSTRAINT book_items_chapter_page_object CHECK (chapter_page IS NULL OR jsonb_typeof(chapter_page) = 'object'),
+  page_sizes jsonb NOT NULL DEFAULT '[]'::jsonb CONSTRAINT book_items_page_sizes_array CHECK (jsonb_typeof(page_sizes) = 'array'),
   heading_title text,
   heading_date text,
   heading_hide_date boolean NOT NULL DEFAULT false,
@@ -1701,6 +1720,12 @@ a) MANUAL SQL APPROACH:
         it is: subtitle, list, thumbs, labels by day; done with step 26)
         and book_item_audience_text.custom_subtitle (each audience's
         "page_text" "own_subtitle"; done with step 30)
+    36. book_books.text_size and caption_size (data.json each book's
+        "text_size" and "caption_size") and book_items.page_sizes (each
+        item's "page_sizes": seg, page, text, caption and cont as they
+        are; photos by storage_path, as the page's photo ids; done with
+        step 26). Each photo slot's "rotate" and "straighten" go back on
+        its slot in photo_ids with step 26
 
 b) FUTURE RESTORE TOOL:
    - A "Restore from Backup" feature in Settings is planned

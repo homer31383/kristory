@@ -1,4 +1,4 @@
-import type { BookCombine, BookItem, BookPageColor, BookPhotoSize, BookPhotoSlot, BookReplacedPhoto } from '../types'
+import type { BookCombine, BookItem, BookPageColor, BookPageSize, BookPhotoSize, BookPhotoSlot, BookReplacedPhoto } from '../types'
 import { heroIdFor } from './model'
 import type { BookPage, Pagination } from './paginate'
 import type { PageLayoutState } from './pageLayouts'
@@ -24,7 +24,7 @@ import { lockPatch, lockState, slotsInPageOrder } from './lock'
  * order), so the two photos change places on the page as printed.
  */
 
-export type ReplaceFields = Pick<BookItem, 'photo_ids' | 'photo_sizes' | 'page_colors'>
+export type ReplaceFields = Pick<BookItem, 'photo_ids' | 'photo_sizes' | 'page_colors' | 'page_sizes'>
 
 export type ReplaceResult = { ok: true; patch: Partial<BookItem> } | { ok: false; reason: string }
 
@@ -37,6 +37,9 @@ function ownValues(s: BookPhotoSlot): BookReplacedPhoto {
   if (s.caption) out.caption = s.caption
   if (typeof s.show_time === 'boolean') out.show_time = s.show_time
   if (s.time) out.time = s.time
+  // Rotate and Straighten belong to the photo: a replacement starts unturned, Put back restores them.
+  if (s.rotate) out.rotate = s.rotate
+  if (s.straighten) out.straighten = s.straighten
   return out
 }
 
@@ -62,6 +65,9 @@ function sizesWith(list: BookPhotoSize[] | null | undefined, fn: (ids: string[])
 function colorsWith(list: BookPageColor[] | null | undefined, fn: (ids: string[]) => string[]): BookPageColor[] {
   return (list ?? []).map((r) => (r.photos ? { ...r, photos: fn(r.photos) } : r))
 }
+function textSizesWith(list: BookPageSize[] | null | undefined, fn: (ids: string[]) => string[]): BookPageSize[] {
+  return (list ?? []).map((r) => (r.photos ? { ...r, photos: fn(r.photos) } : r))
+}
 
 /**
  * The item's fields with `oldId` replaced by `newId` in its slot. Refused
@@ -79,6 +85,7 @@ export function replaceInItem(f: ReplaceFields, oldId: string, newId: string): R
   const patch: Partial<BookItem> = { photo_ids: next, hero_photo_id: heroIdFor(next) }
   if ((f.photo_sizes ?? []).some((r) => r.photos.includes(oldId))) patch.photo_sizes = sizesWith(f.photo_sizes, rename)
   if ((f.page_colors ?? []).some((r) => r.photos?.includes(oldId))) patch.page_colors = colorsWith(f.page_colors, rename)
+  if ((f.page_sizes ?? []).some((r) => r.photos?.includes(oldId))) patch.page_sizes = textSizesWith(f.page_sizes, rename)
   return { ok: true, patch }
 }
 
@@ -98,6 +105,7 @@ export function putBackReplaced(f: ReplaceFields, newId: string): Partial<BookIt
   const patch: Partial<BookItem> = { photo_ids: next, hero_photo_id: heroIdFor(next) }
   if ((f.photo_sizes ?? []).some((r) => r.photos.includes(newId))) patch.photo_sizes = sizesWith(f.photo_sizes, rename)
   if ((f.page_colors ?? []).some((r) => r.photos?.includes(newId))) patch.page_colors = colorsWith(f.page_colors, rename)
+  if ((f.page_sizes ?? []).some((r) => r.photos?.includes(newId))) patch.page_sizes = textSizesWith(f.page_sizes, rename)
   return patch
 }
 

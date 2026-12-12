@@ -1,4 +1,4 @@
-import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, Sprig, TextBlocks, type LayoutProps } from './parts'
+import { Decor, EntryHeader, Folio, Leaf, PageFrame, Photo, Sprig, TextBlocks, useCaptionPx, type LayoutProps } from './parts'
 import { pad } from './style'
 import { useBookTheme } from '../tokens'
 import { fitFrame } from '../edge'
@@ -6,6 +6,8 @@ import { fitFrame } from '../edge'
 /** NavyFrame.dc.html: navy, one framed portrait with a caption. */
 export default function NavyFrame({ page }: LayoutProps) {
   const { color: COLOR, bg: BG, shade: SHADE } = useBookTheme()
+  // Page caption size (060).
+  const capPx = useCaptionPx(12)
   // Edge safety: the text box ends 0.25 in above the trim (edge.ts).
   const f = fitFrame(page.edge, 40)
   return (
@@ -22,7 +24,7 @@ export default function NavyFrame({ page }: LayoutProps) {
           </div>
           <div style={{ flex: 1, paddingTop: 6 }}>
             {page.caption && (
-              <p data-region="page-caption" style={{ margin: '0 0 12px 0', fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.goldLabel, fontWeight: 600 }}>{page.caption}</p>
+              <p data-region="page-caption" style={{ margin: '0 0 12px 0', fontSize: capPx, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.goldLabel, fontWeight: 600 }}>{page.caption}</p>
             )}
             <TextBlocks blocks={page.blocks} tone="dark" baseStyle={{ color: COLOR.cream, fontStyle: 'italic' }} />
           </div>

@@ -16,7 +16,11 @@ import {
 } from './catalog'
 import { tokensText, type Token } from './text'
 import { TYPE, authorMarks } from './tokens'
-import { CROP_HARD, CROP_SOFT, DEFAULT_FOCAL, clampZoom, cropLabel, cropReading, shownDpi, visibleRegion, type CropReading } from './crop'
+import { CROP_HARD, CROP_SOFT, DEFAULT_FOCAL, clampZoom, cropLabel, photoBox, cropReading, shownDpi, visibleRegion, type CropReading } from './crop'
+import { coverScale } from './rotate'
+import { SIZE_STEP, longTextLimit, scaledPx, sizePages, textFactorAt } from './textSize'
+
+type SizeAt = ReturnType<typeof textFactorAt>
 import {
   isPortrait,
   photoPixels,
@@ -29,7 +33,7 @@ import {
 import { isPhotoPage, pageOf } from './photoPages'
 import { printedSeg, segCaption, segOf } from './breaks'
 import { applyPageLayouts, type PageLayoutState } from './pageLayouts'
-import { CAPTION_BAND_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
+import { CAPTION_BAND_PX, CAPTION_FONT_PX, captionCut, captionPlace, photoCaption, type CaptionPlace } from './captions'
 import { applySizes, unusedSizes, type EmptySlots, type PageSizes } from './sizes'
 import { colorPages, type PageColor } from './pageColor'
 import { edgeSafety, labelSpot, pagePhotoPx, pageSlot, type EdgeSafety, type LabelSpot } from './edge'
@@ -190,6 +194,21 @@ export interface BookPage {
   color?: PageColor
   /** The color is a suggestion of "Mix up the colors" (it may change it again). */
   colorMix?: boolean
+  /**
+   * Text sizes (060, src/book/textSize.ts): the journal text and caption
+   * factors (effective percent / 100) when not 1. The journal text is set
+   * while the page is laid out (it changes the words that fit), captions
+   * afterwards (sizePages()).
+   */
+  textSize?: number
+  captionSize?: number
+  /**
+   * The journal text is too long for this page at its size (060): at the
+   * design size it fits, at this size it runs onto the next page. `fitsAt`
+   * is the largest size (percent) that fits. Gone once "Continue on the
+   * next page" is chosen (the record's `cont`).
+   */
+  sizeLong?: { fitsAt: number; at: number }
 }
 
 /**
@@ -205,7 +224,7 @@ export type FitFn = ((page: BookPage) => number) & {
   room?: (page: BookPage) => number
 }
 
-export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot' | 'leftout-lost' | 'combine-overflow' | 'combine-apart' | 'small-photo'
+export type FlagKind = 'no-photo' | 'empty-page' | 'long-text' | 'low-dpi' | 'crop-loss' | 'duplicate-photo' | 'text-changed' | 'journal-changed' | 'layouts-paused' | 'break-lost' | 'caption-cut' | 'sizes-unused' | 'empty-slot' | 'leftout-lost' | 'combine-overflow' | 'combine-apart' | 'small-photo' | 'size-long'
 
 export interface ItemFlag {
   kind: FlagKind
@@ -330,7 +349,8 @@ export function pageFitBlocks(page: BookPage): PageBlock[] {
 
 function estimateFit(page: BookPage): number {
   const total = blockWords(pageFitBlocks(page))
-  const scale = page.textScale ?? 1
+  // A journal text size (060) holds fewer words in the same room, as a smaller shrink holds more.
+  const scale = (page.textScale ?? 1) * (page.textSize ?? 1)
   // Combined days (051): the page's words in all, less a few lines for each day's heading after the first.
   if (page.layout === 'combined-days') {
     const est = combinedEstimate(page)
@@ -537,13 +557,32 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   // the text). A short leftover is pulled onto the page at a slightly
   // smaller size; a longer one continues on the next page.
   // `cap` stops the page at the end of a left-out range (050), as if the text ended there.
-  const fillBody = (page: BookPage, cursor: Cursor, atLeastOne: boolean, cap = Infinity) => {
+  const fillBody = (page: BookPage, cursor: Cursor, atLeastOne: boolean, cap = Infinity, size?: SizeAt) => {
+    if (size && size.factor !== 1) page.textSize = size.factor
     const total = Math.min(remainingCount(cursor), cap)
     const n = Math.min(fitWords(page), total)
+    // All of the text fits at a factor (a short leftover at a slightly smaller size, as below).
+    const fitsAt = (f: number): boolean => {
+      const at = { ...page, textSize: f === 1 ? undefined : f }
+      const k = fitWords(at)
+      return k >= total || (total - k <= SHRINK_MAX_WORDS && SHRINK_SCALES.some((scale) => fitWords({ ...at, textScale: scale }) >= total))
+    }
+    // Text sizes (060): larger text that no longer fits this page is flagged (it continues on the next page, never cut),
+    // with the largest size that fits; unless "Continue on the next page" was chosen.
+    if (n < total && (page.textSize ?? 1) > 1 && !size?.rec?.cont) {
+      const now = Math.round((page.textSize ?? 1) * 100)
+      for (let pct = now - SIZE_STEP; pct >= 100; pct -= SIZE_STEP) {
+        if (fitsAt(pct / 100)) {
+          page.sizeLong = { fitsAt: pct, at: now }
+          break
+        }
+      }
+    }
     if (n < total && total - n <= SHRINK_MAX_WORDS) {
       for (const scale of SHRINK_SCALES) {
         if (fitWords({ ...page, textScale: scale }) >= total) {
           page.textScale = scale
+          delete page.sizeLong
           page.blocks = take(cursor, total)
           return
         }
@@ -551,6 +590,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     }
     page.blocks = take(cursor, atLeastOne ? Math.max(1, n) : n)
   }
+  // The journal text size of the page about to be drafted in this part (060): by its place among the part's pages so far.
+  const sizeHere = (v: ItemView, seg: number): SizeAt => textFactorAt(book, v.item, seg, collect?.length ?? 0)
 
   // The title of the last custom chapter divider, used as the folio label after it.
   let customChapter: string | null = null
@@ -725,7 +766,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         ...(version && override ? { locked: true } : {}),
       })
       const firstStart = posOf(cursor)
-      if (def.text === 'body' && firstPage.blocks.length) fillBody(firstPage, cursor, false, capOf(cursor))
+      const firstSize = sizeHere(v, S.seg)
+      if (def.text === 'body' && firstPage.blocks.length) fillBody(firstPage, cursor, false, capOf(cursor), firstSize)
       place(firstPage, firstStart)
 
       // Text that does not fit continues on text pages.
@@ -743,7 +785,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
           dropCap: false,
         })
         const start = posOf(cursor)
-        fillBody(page, cursor, true, capOf(cursor))
+        fillBody(page, cursor, true, capOf(cursor), sizeHere(v, S.seg))
         place(page, start)
       }
 
@@ -904,6 +946,8 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
     const owner = new Map(per.flat().map((q) => [q.photo.id, q.v.item.id]))
     const days = units.map((u) => ({ v: u[0], cursor: dayCursor(u[0]), started: false, bare: u[0].custom && isPhotoPage(u[0].item) }))
     const chapter = chapterLabel(units[0][0], customChapter)
+    // Text sizes (060): the whole group takes its lead's first-page size.
+    const comboSize = textFactorAt(book, units[0][0].item, 0, 0).factor
     const make = (halves: QuietHalf[], first: boolean, scale?: number): BookPage => {
       const photos: PagePhoto[] = []
       let quiet = halves
@@ -937,6 +981,7 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         quiet,
         combo,
         ...(scale ? { textScale: scale } : {}),
+        ...(comboSize !== 1 ? { textSize: comboSize } : {}),
       })
     }
     const out: BookPage[] = []
@@ -1350,6 +1395,9 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
         chapter: chapterLabel(v, customChapter),
         quiet: [half(v), half(next)],
       })
+      // Text sizes (060): a quiet pair takes its first day's first-page size.
+      const qs = textFactorAt(book, v.item, 0, 0).factor
+      if (qs !== 1) page.textSize = qs
       const total = blockWords(pageFitBlocks(page))
       if (fitWords(page) >= total) {
         push(page)
@@ -1394,6 +1442,12 @@ export function paginate(book: Book, views: ItemView[], bookTrip?: BookTrip | nu
   colorPages(
     seq.map((p0) => swapped.get(p0) ?? p0),
     new Map(views.map((v) => [v.item.id, v.item])),
+  )
+  // Caption sizes (060): inside the photo slots, so put on the pages afterwards, as colors are.
+  sizePages(
+    seq.map((p0) => swapped.get(p0) ?? p0),
+    new Map(views.map((v) => [v.item.id, v.item])),
+    book,
   )
   const allByItem = new Map<string, BookPage[]>()
   for (const p0 of seq) {
@@ -1541,7 +1595,9 @@ export function cutCaptions(page: BookPage, measured: boolean): number[] {
     if (!p.caption || !slot) return
     const place = captionPlace(page.layout, i, slot)
     const labelX = place === 'corner' ? labelSpot(page.layout, pagePhotoPx(page, i), page.side, page.edge).x : undefined
-    if (captionCut(p.caption, place, slot.w * PAGE_WIDTH_PX, measured, labelX)) out.push(i)
+    // A larger caption (060) is wider by the same share; the floor keeps a smaller one at its design size.
+    const grow = page.captionSize && page.captionSize !== 1 ? scaledPx(CAPTION_FONT_PX, page.captionSize) / CAPTION_FONT_PX : 1
+    if (captionCut(p.caption, place, (slot.w * PAGE_WIDTH_PX) / grow, measured, labelX === undefined ? undefined : labelX / grow)) out.push(i)
   })
   return out
 }
@@ -1552,10 +1608,12 @@ export function photoReadings(book: Book, page: BookPage): PhotoReading[] {
     const inches = printedSlotInches(book, page, index)
     if (!px || !inches) return { index, photoId: p.photo.id, dpi: null, crop: null }
     const f = focalOf(p, inches.w, inches.h)
+    // A straightened photo (rotate.ts) is scaled up to cover its frame, which spreads its pixels further.
+    const tilt = p.photo.turn?.straighten && clampZoom(p.zoom) >= 1 ? coverScale(inches, photoBox(px, inches, f.focalX, f.focalY, p.zoom), p.photo.turn.straighten) : 1
     return {
       index,
       photoId: p.photo.id,
-      dpi: shownDpi(px, inches, p.zoom),
+      dpi: shownDpi(px, inches, p.zoom) / tilt,
       crop: cropReading(px, inches, f.focalX, f.focalY, p.zoom),
     }
   })
@@ -1684,7 +1742,14 @@ function flagItems(
     }
     // The words that print: left-out pages (050) do not count.
     const words = v.words - (left.leftOutWords.get(v.item.id) ?? 0)
-    if (words > LONG_TEXT_WORDS) flags.push({ kind: 'long-text', severity: 'soft', label: `${words} words` })
+    // At a larger journal text size (060) the page holds fewer words, so the flag comes sooner (and later at a smaller one).
+    const first = (left.allByItem.get(v.item.id) ?? []).find((p) => !p.leftOut && p.blocks.length > 0)
+    const f = first?.textSize ?? 1
+    const limit = longTextLimit(LONG_TEXT_WORDS, f)
+    if (words > limit) flags.push({ kind: 'long-text', severity: 'soft', label: f === 1 ? `${words} words` : `${words} words (text at ${Math.round(f * 100)} percent)` })
+    // Text too long for its page at its size (060): never cut, it runs onto the next page until "Continue" or a smaller size.
+    const long = (left.allByItem.get(v.item.id) ?? []).filter((p) => !p.leftOut && p.sizeLong)
+    if (long.length) flags.push({ kind: 'size-long', severity: 'hard', label: `Text too long at this size (page ${long.map((p) => p.number).join(', ')})` })
     const dpi = minDpi.get(v.item.id)
     const dpiF = dpi !== undefined ? dpiFlag(dpi) : null
     if (dpiF) flags.push(dpiF)

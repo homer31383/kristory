@@ -1,5 +1,6 @@
 /* Editor sections for the preview's edit panel, the book's only editor (see ItemEditorPanel). */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { thumbTurnStyle } from '../rotate'
 import { addDays, endOfMonth, format, parse, startOfMonth } from 'date-fns'
 import { useNavigate } from 'react-router-dom'
 import { useJournalPhotos, useReplaceWithOriginal, useUploadBookPhotos } from '../../hooks/useBooks'
@@ -175,7 +176,7 @@ export function Thumb({ photo, size = 72, children }: { photo: BookPhoto | undef
   return (
     <div className="relative rounded-lg overflow-hidden flex-shrink-0" style={{ width: size, height: size, backgroundColor: 'var(--border-card)' }}>
       {photo && (
-        <img src={photoThumbUrl(photo)} alt="" loading="lazy" decoding="async" draggable={false} className="w-full h-full object-cover" />
+        <img src={photoThumbUrl(photo)} alt="" loading="lazy" decoding="async" draggable={false} className="w-full h-full object-cover" style={thumbTurnStyle(photo.turn)} />
       )}
       {children}
     </div>

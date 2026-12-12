@@ -3,6 +3,7 @@ import { focalOf } from '../faceCrop'
 import { CHAPTER, chapterGeometry, moreLine, rowDate, type ChapterPageView, type ChapterRow } from '../chapterPage'
 import { PhotoSourceContext } from './measure'
 import { Decor, Dot, Leaf, PageFrame, Photo, Sprig } from './parts'
+import { thumbTurnStyle } from '../rotate'
 import { photoUrl } from './style'
 import type { BookPage } from '../paginate'
 import { FONT, alpha, useBookTheme } from '../tokens'
@@ -115,7 +116,7 @@ function Row({ row, thumbs, height, width, rule }: { row: ChapterRow; thumbs: bo
               width={size}
               height={size}
               decoding="async"
-              style={{ display: 'block', width: size, height: size, objectFit: 'cover', objectPosition: `${focal.focalX * 100}% ${focal.focalY * 100}%` }}
+              style={{ display: 'block', width: size, height: size, objectFit: 'cover', objectPosition: `${focal.focalX * 100}% ${focal.focalY * 100}%`, ...thumbTurnStyle(row.photo.photo.turn) }}
             />
           )}
         </div>

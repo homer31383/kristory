@@ -285,6 +285,15 @@ function partPages(own: BookPage[], seg: number): BookPage[] {
 /** The page of `own` a pick lands on, or null (its photos are gone, or its place is). */
 export function pickTarget(r: BookPageColor, own: BookPage[]): BookPage | null {
   if (!r || !isPageColor(r.color)) return null
+  return placeTarget(r, own)
+}
+
+/**
+ * The page of `own` a record keyed by part, place and photos lands on (page
+ * colors, and text sizes in textSize.ts, which mirror them), or null.
+ */
+export function placeTarget(r: { seg?: number; page?: number; photos?: string[] }, own: BookPage[]): BookPage | null {
+  if (!r) return null
   const seg = Number(r.seg) || 0
   const at = Number(r.page) || 0
   const part = partPages(own, seg)

@@ -1,10 +1,12 @@
-import { Decor, Folio, Leaf, PageFrame, Photo, Sprig, type LayoutProps } from './parts'
+import { Decor, Folio, Leaf, PageFrame, Photo, Sprig, useCaptionPx, type LayoutProps } from './parts'
 import { balance, scriptDate } from './style'
 import { FONT, useBookTheme } from '../tokens'
 
 /** MidArch.dc.html: mid blue, one arch-cropped portrait, script pull quote. */
 export default function MidArch({ page }: LayoutProps) {
   const { color: COLOR, bg: BG } = useBookTheme()
+  // Page caption size (060).
+  const capPx = useCaptionPx(40)
   const sep = ' · '
   return (
     <PageFrame background={BG.mid} color={COLOR.ivory}>
@@ -17,7 +19,7 @@ export default function MidArch({ page }: LayoutProps) {
           <div style={{ position: 'absolute', left: -8, top: -8, width: 266, height: 346, boxSizing: 'border-box', border: `1.5px solid ${COLOR.gold}`, borderRadius: '133px 133px 4px 4px' }} />
           <Photo photo={page.photos[0]} width={250} height={330} style={{ borderRadius: '125px 125px 2px 2px', position: 'relative' }} />
         </div>
-        <p data-region="page-caption" style={{ margin: '34px 0 0 0', fontFamily: FONT.script, fontSize: 40, lineHeight: 1.2, textAlign: 'center', color: COLOR.ivory, ...balance }}>
+        <p data-region="page-caption" style={{ margin: '34px 0 0 0', fontFamily: FONT.script, fontSize: capPx, lineHeight: 1.2, textAlign: 'center', color: COLOR.ivory, ...balance }}>
           {page.quote}
         </p>
         <p data-region="heading" style={{ margin: '12px 0 0 0', fontSize: 12, letterSpacing: '0.22em', textTransform: 'uppercase', color: COLOR.goldPale, fontWeight: 600 }}>

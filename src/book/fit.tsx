@@ -52,6 +52,8 @@ function signature(page: BookPage): string {
       cap: page.caption ?? null,
       d: !!page.dropCap,
       s: page.textScale ?? 1,
+      // Text sizes (060): only when set, so the keys of a book without them are as before.
+      ...(page.textSize ? { ts: page.textSize } : {}),
       h: page.heading ?? null,
       dt: !!page.entryDate,
       dl: page.dateLine ?? null,

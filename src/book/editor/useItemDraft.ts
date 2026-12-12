@@ -35,6 +35,7 @@ export type Fields = Pick<
   | 'custom_author'
   | 'custom_body'
   | 'chapter_page'
+  | 'page_sizes'
   | 'pin_side'
 >
 
@@ -63,6 +64,8 @@ export const fieldsOf = (i: BookItem): Fields => ({
   pin_side: i.pin_side ?? null,
   // A chapter page (059). Rows read before 059 have no such column, so nothing is sent for it and saves still work.
   ...('chapter_page' in i ? { chapter_page: i.chapter_page ?? null } : {}),
+  // 060: only for rows that have the column, so saves work before it runs.
+  ...('page_sizes' in i ? { page_sizes: i.page_sizes ?? [] } : {}),
 })
 
 export const SAVE_DEBOUNCE_MS = 700

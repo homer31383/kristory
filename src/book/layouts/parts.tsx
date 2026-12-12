@@ -6,6 +6,8 @@ import { EdgeContext, MeasureContext, PageContext, PhotoSourceContext } from './
 import { hasSlot, lengthScale, photoUrl, pretty, ruleColor, scriptDate, type Tone } from './style'
 import { FONT, TYPE, alpha, useAuthorMarks, useBookTheme } from '../tokens'
 import { clampZoom, photoBox } from '../crop'
+import { turnedElement } from '../rotate'
+import { scaledPx } from '../textSize'
 import { CAPTION_BAND_PX, CAPTION_FONT_PX, CHIP_INSET_PX, LABEL_INSET_PX, LABEL_PAD_X } from '../captions'
 import { decorAt, pagePhotoPx } from '../edge'
 import { focalOf } from '../faceCrop'
@@ -271,7 +273,7 @@ export function TextBlocks({
   const tone = usePageTone(toneProp)
   // 'none': every author gets the neutral rule, like a page by no one.
   const neutral = useAuthorMarks() === 'none'
-  const scale = useContext(PageContext).textScale
+  const { textScale: scale, textSize = 1 } = useContext(PageContext)
   return (
     <>
       {blocks.map((b, i) => {
@@ -288,6 +290,8 @@ export function TextBlocks({
           ...blockStyle?.(i),
         }
         if (scale < 1) style.fontSize = scaledSize(Number(style.fontSize), scale)
+        // Journal text size (060), never under 9 pt.
+        if (textSize !== 1) style.fontSize = scaledPx(Number(style.fontSize), textSize)
         return (
           <p
             key={b.sectionId + i}
@@ -397,6 +401,11 @@ export function PhotoRows({ page, rows, gap }: { page: BookPage; rows: number[][
   )
 }
 
+/** A page caption's designed px at the page's caption size (060), never under 9 pt. */
+export function useCaptionPx(px: number): number {
+  return scaledPx(px, useContext(PageContext).captionSize ?? 1)
+}
+
 /** A photo filling its box with object-fit: cover around its focal point. */
 /**
  * A placed photo, cropped as stored. With a caption (src/book/captions.ts):
@@ -417,7 +426,7 @@ export function Photo({
 }) {
   const { shade: SHADE, color: COLOR } = useBookTheme()
   const measuring = useContext(MeasureContext)
-  const { mat, empty } = useContext(PageContext)
+  const { mat, empty, captionSize } = useContext(PageContext)
   if (!photo || measuring) {
     if (photo) return <div style={{ width, height, flexShrink: 0, ...style }} />
     // A slot the page has no photo for, left empty: the page color (a tap opens Layout, where that is chosen).
@@ -427,14 +436,18 @@ export function Photo({
   }
   const caption = photo.caption || null
   if (!caption) return <PhotoImage photo={photo} width={width} height={height} style={style} />
-  const line = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: FONT.body, fontStyle: 'italic', fontWeight: 400, fontSize: CAPTION_FONT_PX } as const
+  // Caption size (060): the font and its line grow inside the same band, so the photo keeps its size.
+  const cs = captionSize ?? 1
+  const font = scaledPx(CAPTION_FONT_PX, cs)
+  const lh = cs === 1 ? '13px' : `${Math.round(13 * (font / CAPTION_FONT_PX) * 100) / 100}px`
+  const line = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: FONT.body, fontStyle: 'italic', fontWeight: 400, fontSize: font } as const
   if ((photo.captionAt ?? (mat === 'light' ? 'under' : 'corner')) === 'under') {
     // Rounded corners belong to the photo, not the caption line.
     const { borderRadius, ...outer } = style ?? {}
     return (
       <div style={{ width, height, flexShrink: 0, ...outer }}>
         <PhotoImage photo={photo} width={width} height={Math.max(0, height - CAPTION_BAND_PX)} style={{ borderRadius }} />
-        <div data-caption data-caption-of={photo.photo.id} style={{ ...line, width, height: CAPTION_BAND_PX, boxSizing: 'border-box', paddingTop: 5, lineHeight: '13px', color: COLOR.slate }}>
+        <div data-caption data-caption-of={photo.photo.id} style={{ ...line, width, height: CAPTION_BAND_PX, boxSizing: 'border-box', paddingTop: cs === 1 ? 5 : Math.max(1, Math.round((CAPTION_BAND_PX - parseFloat(lh) - 1) * 10) / 10), lineHeight: lh, color: COLOR.slate }}>
           {caption}
         </div>
       </div>
@@ -460,7 +473,7 @@ export function Photo({
           boxSizing: 'border-box',
           padding: `3px ${LABEL_PAD_X}px`,
           borderRadius: 2,
-          lineHeight: '13px',
+          lineHeight: lh,
           background: chip ? alpha(COLOR.ink, 0.74) : alpha(COLOR.navyDeep, 0.55),
           color: chip ? COLOR.white : COLOR.cream,
         }}
@@ -478,6 +491,36 @@ function PhotoImage({ photo, width, height, style }: { photo: PagePhoto; width: 
   const px = photoPixels(photo.photo)
   // The focal point set by hand, or with faces (052) the default for this box.
   const { focalX, focalY } = focalOf(photo, width, height)
+  // Turned or tilted in the book (rotate.ts): the file drawn turned, its turned box from photoBox() as for any photo.
+  const turn = photo.photo.turn
+  if (px && turn) {
+    const frame = { w: width, h: height }
+    const zoomed = clampZoom(photo.zoom) < 1
+    const box = photoBox(px, frame, focalX, focalY, photo.zoom)
+    const el = turnedElement(frame, box, turn, !zoomed)
+    const m = MAT[mat]
+    return (
+      <div data-photo-id={photo.photo.id} style={{ position: 'relative', width, height, flexShrink: 0, overflow: 'hidden', ...(zoomed ? { background: m.color } : {}), ...style }}>
+        <img
+          src={photoUrl(photo.photo, source)}
+          alt=""
+          decoding="async"
+          style={{
+            position: 'absolute',
+            left: el.left,
+            top: el.top,
+            width: el.width,
+            height: el.height,
+            maxWidth: 'none',
+            transform: el.transform,
+            transformOrigin: '50% 50%',
+            display: 'block',
+            ...(zoomed ? { boxSizing: 'border-box', border: `${m.edgeWidth}px solid ${m.edge}`, boxShadow: m.shadow } : {}),
+          }}
+        />
+      </div>
+    )
+  }
   if (px && clampZoom(photo.zoom) < 1) {
     // Zoomed out below fill: the photo on a mat in the page color.
     const box = photoBox(px, { w: width, h: height }, focalX, focalY, photo.zoom)

@@ -110,7 +110,7 @@ export function BookPageView({ page, cover }: { page: BookPage; cover: CoverData
       ) : page.layout === 'dedication' ? (
         <Dedication cover={cover} />
       ) : (
-        <PageContext.Provider value={{ textScale: page.textScale ?? 1, mat: colored ? colored.look.mat : matTone(page.layout), empty: page.emptySlots ?? null }}>
+        <PageContext.Provider value={{ textScale: page.textScale ?? 1, mat: colored ? colored.look.mat : matTone(page.layout), empty: page.emptySlots ?? null, textSize: page.textSize, captionSize: page.captionSize }}>
           <PageLookContext.Provider value={colored ? colored.look : null}>
             <PageColorContext.Provider value={colored ? colored.look.color : designColor(page.layout)}>
               <Component page={withCaptionPlaces(page)} />

@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { getStorageUrl } from '../lib/helpers'
+import { coverScale } from './rotate'
 import { photoPixels, type BookPhoto } from './model'
 import { cropLabel, cropReading, fillShare, shownDpi, visibleRegion, DEFAULT_CROP, DEFAULT_FOCAL, DEFAULT_ZOOM, type CropValue, type Size } from './crop'
 import { cropFlag, dpiFlag } from './paginate'
@@ -32,7 +33,10 @@ export function CropControl({
   focalOnly?: boolean
 }) {
   const [natural, setNatural] = useState<Size | null>(null)
-  const px = photoPixels(photo) ?? natural
+  // A photo turned in the book (rotate.ts) has its turned sizes; the file's own sizes are turned to match.
+  const turn = photo.turn
+  const quarter = !!turn && (turn.rotate === 90 || turn.rotate === 270)
+  const px = photoPixels(photo) ?? (natural && quarter ? { w: natural.h, h: natural.w } : natural)
   // What shows: the faces' default when nobody has set a focal point (raw stays auto, so a zoom change keeps it).
   const value = resolveCrop(raw, photo, slotIn)
   const onFaces = !!raw.auto && !!photo.face && !focalOnly
@@ -78,7 +82,20 @@ export function CropControl({
           alt=""
           draggable={false}
           onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-          style={{ display: 'block', width: '100%', height: '100%', objectFit: 'fill' }}
+          style={
+            turn
+              ? {
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: quarter ? `${100 / aspect}%` : '100%',
+                  height: quarter ? `${100 * aspect}%` : '100%',
+                  maxWidth: 'none',
+                  objectFit: 'fill',
+                  transform: `translate(-50%, -50%) rotate(${turn.rotate + turn.straighten}deg) scale(${coverScale({ w: aspect, h: 1 }, { x: 0, y: 0, w: aspect, h: 1 }, turn.straighten)})`,
+                }
+              : { display: 'block', width: '100%', height: '100%', objectFit: 'fill' }
+          }
         />
         {region && (
           // Dim everything outside the part that prints.

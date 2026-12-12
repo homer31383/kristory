@@ -58,6 +58,9 @@ export function placementOf(slot: BookPhotoSlot): BookPhotoSlot {
   if (slot.keep_order) out.keep_order = true
   // Replace photo: the photo this slot held before, for Put back.
   if (slot.replaced) out.replaced = slot.replaced
+  // Rotate and Straighten (rotate.ts): a quarter turn changes the photo's shape, so the layout; kept with its place.
+  if (slot.rotate) out.rotate = slot.rotate
+  if (slot.straighten) out.straighten = slot.straighten
   return out
 }
 

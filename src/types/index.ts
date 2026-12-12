@@ -409,6 +409,13 @@ export interface Book {
   cover_title_font?: 'cover' | 'script'
   /** "Use it for the subtitle too" (058): the subtitle in the script as well, with 'script' only. */
   cover_subtitle_script?: boolean
+  /**
+   * "Book text size" (060, src/book/textSize.ts): the base size of the journal
+   * text and of captions, percent of the design (default 100; journal text 80
+   * to 130, captions 80 to 140). Missing (before 060) reads as 100.
+   */
+  text_size?: number
+  caption_size?: number
   created_by: string | null
   created_at: string
   updated_at: string
@@ -603,6 +610,10 @@ export interface BookPhotoSlot {
    * no slot, so a book photo is back in the photo tray (src/book/replacePhoto.ts).
    */
   replaced?: BookReplacedPhoto
+  /** Rotate 90 (no migration, src/book/rotate.ts): clockwise quarter turns, 90, 180 or 270; missing 0. */
+  rotate?: number
+  /** Straighten (no migration): degrees, -15 to +15 in 0.5 steps, clockwise; missing 0. */
+  straighten?: number
 }
 
 /** The photo a slot held before "Replace photo", with its own per-placement values. */
@@ -614,6 +625,8 @@ export interface BookReplacedPhoto {
   caption?: string
   show_time?: boolean
   time?: string
+  rotate?: number
+  straighten?: number
 }
 
 /** A passage hidden in the book, as offsets into a section's plain text. */
@@ -705,6 +718,24 @@ export interface BookPageColor {
   photos?: string[]
   /** Suggested by "Mix up the colors" (it may change it again); missing: picked by hand. */
   mix?: boolean
+}
+
+/**
+ * A text size picked for one page (060, book_items.page_sizes;
+ * src/book/textSize.ts), keyed exactly as page_colors: the part's first page
+ * (`page` 0) by its place, a later page with photos by its photos, a later
+ * page with no photos by its place. `text` and `caption` are percent of the
+ * book's base (book_books.text_size, caption_size); missing: the base.
+ * `cont`: "Continue on the next page" chosen while the text is too long at
+ * this size (the warning is gone).
+ */
+export interface BookPageSize {
+  seg: number
+  page: number
+  photos?: string[]
+  text?: number
+  caption?: number
+  cont?: boolean
 }
 
 /**
@@ -804,6 +835,8 @@ export interface BookItem {
   photo_sizes: BookPhotoSize[]
   /** 056: page colors picked by hand or by "Mix up the colors" (src/book/pageColor.ts). */
   page_colors: BookPageColor[]
+  /** 060: text sizes picked per page (src/book/textSize.ts); missing before 060. */
+  page_sizes?: BookPageSize[]
   /** 050: text pages left out of the printed book (photo pages: `out` on their slots). */
   left_out: BookLeftOut[]
   /**

@@ -108,9 +108,11 @@ export function coverPhotos(
   left?: CoverLeftOut,
 ): { front?: BookPhoto; back?: BookPhoto; autoFront: boolean; autoBack: boolean } {
   const withPhotos = views.filter((v) => v.item.included && printedPhotos(v, left).length > 0)
-  const chosenFront = choice?.photo_id ? photoById.get(choice.photo_id) : undefined
+  // A chosen photo turned on a page (rotate.ts) prints turned on the cover too.
+  const placed = (p: BookPhoto | undefined) => (p ? views.flatMap((v) => v.photos).find((x) => x.photo.id === p.id && x.photo.turn)?.photo ?? p : p)
+  const chosenFront = placed(choice?.photo_id ? photoById.get(choice.photo_id) : undefined)
   const front = chosenFront ?? heroOf(withPhotos[0], left)
-  const chosenBack = choice?.back_photo_id ? photoById.get(choice.back_photo_id) : undefined
+  const chosenBack = placed(choice?.back_photo_id ? photoById.get(choice.back_photo_id) : undefined)
   const back = chosenBack ?? heroOf([...withPhotos].reverse().find((v) => heroOf(v, left)?.id !== front?.id), left) ?? front
   return { front, back, autoFront: !chosenFront, autoBack: !chosenBack }
 }

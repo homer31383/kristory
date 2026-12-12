@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { getStorageUrl, photoThumbUrl } from '../lib/helpers'
+import { thumbTurnStyle } from './rotate'
 import { CropControl } from './CropControl'
 import { FlagChip } from './components'
 import { ScaledPage } from './ScaledPage'
@@ -33,6 +34,18 @@ function hasHard(flags: ItemFlag[] | undefined) {
 
 /** A small photo at a fixed size, loaded only when it scrolls near. */
 function Thumb({ photo, size }: { photo: BookPhoto; size: number }) {
+  // Turned in the book (rotate.ts): the same thumbnail turned inside a square that clips it.
+  if (photo.turn) {
+    return (
+      <span className="block overflow-hidden rounded-md" style={{ width: size, height: size }}>
+        <PlainThumb photo={photo} size={size} />
+      </span>
+    )
+  }
+  return <PlainThumb photo={photo} size={size} />
+}
+
+function PlainThumb({ photo, size }: { photo: BookPhoto; size: number }) {
   return (
     <img
       src={photoThumbUrl(photo)}
@@ -43,7 +56,7 @@ function Thumb({ photo, size }: { photo: BookPhoto; size: number }) {
       height={size}
       draggable={false}
       className="block object-cover rounded-md"
-      style={{ width: size, height: size, backgroundColor: 'var(--border-card)' }}
+      style={{ width: size, height: size, backgroundColor: 'var(--border-card)', ...thumbTurnStyle(photo.turn) }}
     />
   )
 }
