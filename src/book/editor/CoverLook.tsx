@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazyRetry } from '../../lib/lazyRetry'
+import { cleanTextPlace, placeInset, placedCount, type Rect } from '../coverPlace'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUpdateBook } from '../../hooks/useBooks'
 import { photoThumbUrl } from '../../lib/helpers'
@@ -25,9 +27,12 @@ import { useBookTheme, type CoverStyle } from '../tokens'
 import type { CoverData } from '../layouts/cover'
 import { COVER_STRENGTH_DEFAULT } from '../layouts/cover'
 import type { PagePhoto } from '../paginate'
-import type { Book, BookCoverChoice, CoverTextKey } from '../../types'
+import type { Book, BookCoverChoice, BookCoverPlaces, CoverTextKey } from '../../types'
 import { Section, smallButton } from './parts'
 import type { PanelUndo } from './panelUndo'
+
+// Move and size the words (2026-12-12): its own chunk, loaded with Cover look.
+const CoverTextPlace = lazyRetry(() => import('./CoverTextPlace'))
 
 const SIDE_LABEL: Record<CoverSideKey, string> = { front: 'Front cover', back: 'Back cover' }
 const ID_KEY = { front: 'photo_id', back: 'back_photo_id' } as const
@@ -76,12 +81,19 @@ function Toggle({ label, on, onChange, disabled, note, data }: { label: string; 
  * spotContrast()), read from the photo drawn on a small canvas. Empty while
  * it loads or when the photo cannot be read; `unreadable` says so.
  */
-function useContrast(photo: PagePhoto | undefined, style: CoverStyle, which: CoverSideKey, draw: ReturnType<typeof coverDraw>): { rows: ContrastResult[]; unreadable: boolean } {
+function useContrast(
+  photo: PagePhoto | undefined,
+  style: CoverStyle,
+  which: CoverSideKey,
+  draw: ReturnType<typeof coverDraw>,
+  /** Where each word prints now (measured in Move and size the words); missing: where the design puts it. */
+  at: Partial<Record<CoverTextKey, Rect>> = {},
+): { rows: ContrastResult[]; unreadable: boolean } {
   const { color: P } = useBookTheme()
   const [state, setState] = useState<{ key: string; rows: ContrastResult[]; unreadable: boolean }>({ key: '', rows: [], unreadable: false })
   const src = photo ? photoThumbUrl(photo.photo) : ''
   const shown = COVER_TEXTS[which].filter(draw.show)
-  const key = photo ? `${src}|${photo.focalX}|${photo.focalY}|${JSON.stringify(photo.photo.turn ?? null)}|${style}|${which}|${draw.faint}|${draw.color}|${draw.scrim}|${shown.join(',')}` : ''
+  const key = photo ? `${src}|${photo.focalX}|${photo.focalY}|${JSON.stringify(photo.photo.turn ?? null)}|${style}|${which}|${draw.faint}|${draw.color}|${draw.scrim}|${shown.join(',')}|${JSON.stringify(at)}` : ''
   useEffect(() => {
     if (!photo || !shown.length || (draw.faint === 0 && draw.color === 0)) return
     let stop = false
@@ -93,6 +105,7 @@ function useContrast(photo: PagePhoto | undefined, style: CoverStyle, which: Cov
         const base = style === 'a' ? P.plum : P.navy2
         const rows = coverTextSpots(style, which, P)
           .filter((s) => draw.show(s.key))
+          .map((s) => (at[s.key] ? { ...s, rect: at[s.key]! } : s))
           .map((s) => spotContrast(s, read(s), { style, base, faint: draw.faint, color: draw.color, glowOn: draw.anyText, glowColor: P.navyDeep, scrim: draw.scrim }))
         setState({ key, rows, unreadable: false })
       })
@@ -143,7 +156,9 @@ export default function CoverLookSection({
   const side = which === 'front' ? cover.frontSide : cover.backSide
   const draw = coverDraw(style, which, (which === 'front' ? cover.frontStrength : cover.backStrength) ?? COVER_STRENGTH_DEFAULT, side, !!photo)
   const strength = styleStrength(look, style)
-  const contrast = useContrast(photo, style, which, draw)
+  // Moved and sized words (coverPlace.ts): their measured places feed the contrast check, per side.
+  const [placed, setPlaced] = useState<{ which: CoverSideKey; style: CoverStyle; rects: Partial<Record<CoverTextKey, Rect>> } | null>(null)
+  const contrast = useContrast(photo, style, which, draw, placed && placed.which === which && placed.style === style ? placed.rects : undefined)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pending = useRef<BookCoverChoice | null>(null)
   const { mutate } = update
@@ -194,11 +209,27 @@ export default function CoverLookSection({
     withUndo(`${SIDE_LABEL[which]}: photo only.`, { ...value, [which]: storedLook(l) })
   }
   const resetLook = () => {
-    const l = { ...look, textOff: [], decor: true, scrim: true, ...(style === 'a' ? { aStrength: STRENGTH_DEFAULT.a } : { strength: STRENGTH_DEFAULT.b }) }
+    const l = { ...look, textOff: [], decor: true, scrim: true, place: cleanTextPlace({ ...look.place, [style]: undefined }), ...(style === 'a' ? { aStrength: STRENGTH_DEFAULT.a } : { strength: STRENGTH_DEFAULT.b }) }
     const next: BookCoverChoice = { ...value, [which]: storedLook(l) }
     if (!next[which]) delete next[which]
     withUndo(`${SIDE_LABEL[which]} back as designed.`, next)
   }
+
+  /** Moved and sized words for this style on this side; with a message, an Undo. */
+  const setPlace = useCallback(
+    (map: BookCoverPlaces | undefined, undo?: string) => {
+      const cur = coverLook((queryClient.getQueryData<Book>(['book', book.id])?.cover_choice ?? {})[which])
+      const placeNext = cleanTextPlace({ ...cur.place, [style]: map })
+      const fresh = queryClient.getQueryData<Book>(['book', book.id])?.cover_choice ?? {}
+      const next: BookCoverChoice = { ...fresh, [which]: storedLook({ ...cur, place: placeNext }) }
+      if (!next[which]) delete next[which]
+      if (undo) withUndo(undo, next)
+      else write(next)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [book.id, which, style],
+  )
+  const onRects = useCallback((rects: Partial<Record<CoverTextKey, Rect>>) => setPlaced({ which, style, rects }), [which, style])
 
   const strong = isStrong(strength)
   const box = photoRectPx(which === 'front' ? 'cover-b' : 'back-b', 0, 'right', edgeSafety(cover.edge))!
@@ -214,7 +245,8 @@ export default function CoverLookSection({
         <SideTabs which={which} onPick={setWhich} />
         <p className="text-xs mt-2 mb-2" style={{ color: 'var(--text-secondary)' }} data-cover-look-readonly>
           The cover look is the master's: photo at {strength}%{offList.length ? `, ${offList.join(', ')} off` : ', every word on'}
-          {draw.decor ? '' : ', decoration off'}. It is blocked while you preview a version, so a change never reaches every version by mistake.
+          {draw.decor ? '' : ', decoration off'}
+          {placedCount(look.place?.[style]) ? `, ${placedCount(look.place?.[style])} words moved or sized (the master's positions)` : ''}. It is blocked while you preview a version, so a change never reaches every version by mistake.
         </p>
         {onMaster && (
           <button onClick={onMaster} className="w-full rounded-lg text-sm font-medium cursor-pointer" style={{ minHeight: 44, background: 'var(--accent)', color: '#fff' }} data-switch-master>
@@ -233,7 +265,7 @@ export default function CoverLookSection({
       </p>
       <SideTabs which={which} onPick={setWhich} />
 
-      <div className="mt-3 grid gap-3" data-cover-look={which}>
+      <div className="mt-3 grid gap-3" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }} data-cover-look={which}>
         <button
           className="w-full rounded-lg text-sm font-medium cursor-pointer disabled:opacity-40 disabled:cursor-default"
           style={{ minHeight: 44, background: photoOnlyNow ? 'var(--bg-page)' : 'var(--accent)', color: photoOnlyNow ? 'var(--text-secondary)' : '#fff', border: '1px solid var(--border-card)' }}
@@ -323,7 +355,7 @@ export default function CoverLookSection({
           </div>
         )}
 
-        <div className="grid gap-2" data-cover-texts>
+        <div className="grid gap-2" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }} data-cover-texts>
           <div className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>Words on the cover</div>
           {COVER_TEXTS[which].map((k) => (
             <Toggle
@@ -345,6 +377,22 @@ export default function CoverLookSection({
             data="scrim"
           />
         </div>
+
+        {draw.anyText && (
+          <Suspense fallback={<p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Loading...</p>}>
+            <CoverTextPlace
+              key={`${which}:${style}`}
+              cover={cover}
+              style={style}
+              which={which}
+              place={look.place?.[style]}
+              shown={draw.show}
+              inset={placeInset(edgeSafety(cover.edge), strong && !!photo)}
+              onPlace={setPlace}
+              onRects={onRects}
+            />
+          </Suspense>
+        )}
 
         {poor.length > 0 && (
           <div className="rounded-lg px-3 py-2 text-xs" style={{ background: '#FBEFE3', border: '1px solid #E8C9A0', color: '#6B4A12' }} data-cover-contrast>

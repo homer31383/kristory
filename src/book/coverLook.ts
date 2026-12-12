@@ -1,4 +1,4 @@
-import type { CoverTextKey } from '../types'
+import type { BookCoverPlaces, CoverTextKey } from '../types'
 import type { CoverStyle } from './tokens'
 import { photoPixels, type BookPhoto } from './model'
 import { photoBox, shownDpi, type Size } from './crop'
@@ -60,6 +60,8 @@ export interface CoverSide {
   off: CoverTextKey[]
   decor: boolean
   scrim: boolean
+  /** Text moved and sized (coverPlace.ts), per cover style; missing: as designed. */
+  place?: { a?: BookCoverPlaces; b?: BookCoverPlaces }
 }
 
 /** What a cover layout needs to draw one side. */
@@ -72,6 +74,8 @@ export interface CoverDraw {
   decor: boolean
   /** The scrim behind each word, or null: on when words print over a strong photo, unless switched off. */
   scrim: 'dark' | 'light' | null
+  /** This style's moved and sized text (coverPlace.ts); undefined: as designed. */
+  place: BookCoverPlaces | undefined
 }
 
 /**
@@ -86,7 +90,7 @@ export function coverDraw(style: CoverStyle, which: CoverSideKey, bStrength: num
   const show = (k: CoverTextKey) => !off.has(k)
   const anyText = COVER_TEXTS[which].some(show)
   const scrim = anyText && hasPhoto && isStrong(strength) && (side?.scrim ?? true) ? (light ? 'dark' : 'light') : null
-  return { strength, ...layers, show, anyText, decor: side?.decor ?? true, scrim }
+  return { strength, ...layers, show, anyText, decor: side?.decor ?? true, scrim, place: side?.place?.[style] }
 }
 
 /** The scrim's color: a soft dark wash behind light words, a light one behind dark words. */

@@ -1,4 +1,4 @@
-import { createContext } from 'react'
+import { createContext, useContext } from 'react'
 import type { MatTone } from '../tokens'
 import type { EdgeSafety } from '../edge'
 import type { EmptySlots } from '../sizes'
@@ -35,3 +35,10 @@ export const PhotoSourceContext = createContext<PhotoSource>('print')
  * get the page: decorations move inside the 0.25 in line under 'strict'.
  */
 export const EdgeContext = createContext<EdgeSafety>('off')
+
+/** Set only by the panel's cover preview (CoverTextPlace): marks each piece of cover text (data-cover-piece) so the panel can measure where it prints. */
+export const CoverMeasureContext = createContext(false)
+
+export function useCoverMeasure(): boolean {
+  return useContext(CoverMeasureContext)
+}

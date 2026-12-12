@@ -328,7 +328,22 @@ export interface BookCoverLook {
   decor_off?: true
   /** True: no automatic scrim behind the text over a strong photo. */
   scrim_off?: true
+  /** Cover text moved and sized (2026-12-12, coverPlace.ts), per cover style; a piece at its default is left out. */
+  text_place?: { a?: BookCoverPlaces; b?: BookCoverPlaces }
 }
+
+/** A piece of cover text (coverPlace.ts): a word with a switch, or a piece linked to one ("The", the initial, the swash, the author dots). */
+export type CoverPieceKey = CoverTextKey | 'lead' | 'initial' | 'swash' | 'dots'
+
+/** Where a piece sits: x and y moved by percent of the cover (default 0), s its size in percent (default 100), sep its linked pieces edited separately. */
+export interface BookCoverPlace {
+  x?: number
+  y?: number
+  s?: number
+  sep?: true
+}
+
+export type BookCoverPlaces = Partial<Record<CoverPieceKey, BookCoverPlace>>
 
 /** A text element a cover draws (see src/book/coverLook.ts). */
 export type CoverTextKey = 'title' | 'subtitle' | 'date' | 'byline' | 'quote'

@@ -1,4 +1,5 @@
-import type { Book, BookCoverChoice, BookCoverLook, CoverTextKey } from '../types'
+import { cleanTextPlace } from './coverPlace'
+import type { Book, BookCoverChoice, BookCoverLook, BookCoverPlaces, CoverTextKey } from '../types'
 import type { CoverStyle, CoverData } from './layouts'
 import { COVER_STRENGTH_DEFAULT, COVER_STRENGTH_MAX, bookDateLine } from './layouts/cover'
 import { DEFAULT_THEME, authorMarks, bookTheme } from './tokens'
@@ -27,6 +28,8 @@ export interface CoverLook {
   scrim: boolean
   /** A focal point was set (stored); else a strong photo with faces centers on them. */
   focalSet: boolean
+  /** Text moved and sized per cover style (coverPlace.ts); undefined: as designed. */
+  place?: { a?: BookCoverPlaces; b?: BookCoverPlaces }
 }
 
 const num = (v: unknown, fallback: number, lo: number, hi: number) =>
@@ -44,6 +47,7 @@ export function coverLook(look: BookCoverLook | null | undefined): CoverLook {
     decor: look?.decor_off !== true,
     scrim: look?.scrim_off !== true,
     focalSet: typeof look?.focal_x === 'number' || typeof look?.focal_y === 'number',
+    place: cleanTextPlace(look?.text_place),
   }
 }
 
@@ -58,6 +62,8 @@ export function storedLook(look: CoverLook): BookCoverLook | undefined {
   if (look.textOff?.length) out.text_off = [...look.textOff]
   if (look.decor === false) out.decor_off = true
   if (look.scrim === false) out.scrim_off = true
+  const place = cleanTextPlace(look.place)
+  if (place) out.text_place = place
   return Object.keys(out).length ? out : undefined
 }
 
@@ -71,8 +77,9 @@ function asSlot(photo: BookPhoto | undefined, look: CoverLook, strong: boolean):
 /** The new keys of one side as the layouts read them; undefined while the side is as designed. */
 export function coverSide(look: CoverLook, which: 'front' | 'back'): CoverSide | undefined {
   const off = look.textOff.filter((k) => COVER_TEXTS[which].includes(k))
-  if (!look.aStrength && !off.length && look.decor && look.scrim) return undefined
-  return { a: look.aStrength, off, decor: look.decor, scrim: look.scrim }
+  const place = cleanTextPlace(look.place)
+  if (!look.aStrength && !off.length && look.decor && look.scrim && !place) return undefined
+  return { a: look.aStrength, off, decor: look.decor, scrim: look.scrim, ...(place ? { place } : {}) }
 }
 
 /** The strength the cover style prints this side's photo at. */
